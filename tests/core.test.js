@@ -19,6 +19,8 @@ import { checkPack, isSolved } from '../js/pack.js';
 import { expectedMs, isSlow, ownLevel, rateExam, showTime, splitByLevel } from '../js/level.js';
 import { pickQuestions } from '../js/runs.js';
 import { readLimit, readMinutes } from '../js/exam-time.js';
+import { bareQuestion, matchAnswers, promptFor, readReply, rightAnswer } from '../js/paper-work.js';
+import { fileNameOf } from '../js/share.js';
 import { wholeExams as countedExams } from '../js/stats.js';
 import { averageScore, hardForMe, lossesByLevel, lossesByTopic, planToday } from '../js/stats.js';
 
@@ -229,6 +231,22 @@ is('skipped questions are not work', (() => { const list = [{ on: '2027-01-01', 
 
 is('minutes typed by hand', [readMinutes(' 75 '), readMinutes('300'), readLimit(''), ...['0', '301', '7,5', '-5', 'abc', ''].map((t) => Number.isNaN(readMinutes(t)))], [75, 300, null, true, true, true, true, true, true]);
 is('extra time keeps an exam out of the total', countedExams([75, 90, 120, undefined].map((minutes, i) => ({ id: i, kind: 'exam', full: true, subject: 'toan', on: '2027-01-01', finishedAt: i, minutes, standard: 90 })), 'toan').map((a) => a.id), [3, 1, 0]);
+
+{
+  const reply = '**BÀI LÀM**\nPhần 1: BAC?\nPhần 2: ĐSĐĐ ĐS??\nPhần III: 4,8; ?\n\nĐÁP ÁN\nPhần 1 (4 câu): BACD\nPhần 2: ĐSĐS ĐSĐS\nPhần 3: 4.80; -2';
+  const read = readReply(reply);
+  is('reply from Claude', read, { mine: { choice: 'BAC?', truefalse: 'ĐSĐĐ ĐS??', short: '4,8; ?' }, key: { choice: 'BACD', truefalse: 'ĐSĐS ĐSĐS', short: '4.80; -2' } });
+  is('the request itself holds no answers', readReply(promptFor('toan')), { mine: {}, key: {} });
+  is('paper exam points', matchAnswers(read).items.map((i) => scoreQuestion('toan', i.question, i.answer).points), [0.25, 0.25, 0.25, 0, 0.5, 0.25, 0.5, 0]);
+  const texts = (mine, key) => ({ mine: { choice: '', truefalse: '', short: '', ...mine }, key: { choice: '', truefalse: '', short: '', ...key } });
+  const count = (t, p) => { const r = matchAnswers(t, p); return [r.items.length, r.problems.length]; };
+  is('paper exam: short key, long key, open key, unfinished statements', [count(texts({ choice: 'ABC' }, { choice: 'AB' })), count(texts({ choice: 'A' }, { choice: 'ABCD' })), count(texts({ choice: 'AB' }, { choice: 'A?' })), count(texts({}, { truefalse: 'ĐSĐ' }))], [[2, 1], [4, 0], [0, 1], [0, 1]]);
+  const paper = { questions: [bareQuestion('short', 1, '5'), bareQuestion('choice', 1, 'B'), bareQuestion('choice', 2, 'C')] };
+  is('paper in the app uses its own key', matchAnswers(texts({ choice: 'BA', short: '5' }, { choice: 'DDDD' }), paper).items.map((i) => [i.question.part, i.place, i.answer, rightAnswer(i.question)]), [['choice', 1, 'B', 'B'], ['choice', 2, 'A', 'C'], ['short', 1, '5', '5']]);
+  const done = (more) => ({ id: 'x', kind: 'paper', subject: 'toan', on: '2027-01-01', finishedAt: 1, score: 1, max: 2, answers: [{ packId: null, questionId: 'choice-1', topic: null, part: 'choice', answer: 'A', points: 0, max: 0.25 }], ...more });
+  is('paper answers without a topic', [lossesByTopic([done()], 'toan', '2027-01-02').length, hardForMe([done()], 'toan').length, countedExams([done({ full: true }), done({ full: false })], 'toan').length, studyDays([done()], []).get('2027-01-01')], [0, 0, 1, 1]);
+  is('file name of a shared exam', fileNameOf('Đề Sở Hà Nội lần 1, 2027'), 'de-so-ha-noi-lan-1-2027');
+}
 
 lines.push('', failed ? `${failed} FAILED` : `All passed`);
 document.getElementById('out').textContent = lines.join('\n');

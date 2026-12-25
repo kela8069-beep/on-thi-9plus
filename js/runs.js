@@ -3,6 +3,7 @@ import * as db from './db.js';
 import { SUBJECTS, isFullExam, minutesFor } from './exam-format.js';
 import { localDate } from './dates.js';
 import { LEVELS, expectedMs, getLevels, keyOf, ownLevel, splitByLevel } from './level.js';
+import { rightAnswer } from './paper-work.js';
 import { firstStep } from './schedule.js';
 import { isBlank, round2, scoreQuestion } from './scoring.js';
 
@@ -63,19 +64,16 @@ export async function startPractice(packs, filter, count, context, minutes) {
   return true;
 }
 
-// Saves the result and puts every missed or unsure question into the mistake book.
-export async function finishRun(run) {
+const sumOf = ({ subject, sample }, answers) => ({
+  subject, sample: !!sample, answers, score: round2(answers.reduce((s, a) => s + a.points, 0)), max: round2(answers.reduce((s, a) => s + a.max, 0)),
+});
+
+// Scores each answer and makes a mistake card for every missed or unsure one. today: the day the cards count from.
+async function markItems(run, items, today) {
   const now = Date.now();
-  const finishedAt = Math.min(now, run.endsAt || now);
-  const today = localDate(new Date(finishedAt));     // the clock may have run out on an earlier day
-  // An exam opened by mistake says nothing about the user.
-  if (run.items.every((i) => isBlank(i.question, i.answer) && !i.checked)) { await dropRun(); return null; }
   const levels = await getLevels();
   const existing = new Map((await db.all('cards')).map((c) => [c.id, c]));
   const cards = [];
-  // In practice, questions never reached are left out rather than counted as wrong.
-  const items = run.kind === 'practice' ? run.items.filter((i) => i.checked || !isBlank(i.question, i.answer)) : run.items;
-
   const answers = items.map(({ packId, question, answer, unsure, ms }) => {
     const { points, max, correct } = scoreQuestion(run.subject, question, answer);
     const cardId = keyOf(packId, question.id);
@@ -84,21 +82,47 @@ export async function finishRun(run) {
       cards.push({
         id: cardId, packId, sample: !!run.sample, subject: run.subject, topic: question.topic, part: question.part, question,
         note: old?.note || '', history: [...(old?.history || []), ...(old && !correct ? [{ on: today, correct: false, inRun: true }] : [])], createdOn: old?.createdOn || today,
-        reason: correct ? 'chua-chac' : isBlank(question, answer) && run.kind === 'exam' ? 'het-gio' : old?.reason || null,
+        reason: correct ? 'chua-chac' : isBlank(question, answer) && run.kind !== 'practice' ? 'het-gio' : old?.reason || null,
         ...firstStep(today), updatedAt: now,
       });
     }
-    return { packId, questionId: question.id, topic: question.topic, part: question.part, answer, unsure, points, max,
+    return { packId, questionId: question.id, topic: question.topic, part: question.part, answer, unsure: !!unsure, points, max,
       ms: ms || 0, level: ownLevel(question), expectedMs: expectedMs(run.subject, question, levels[cardId]), split: splitByLevel(run.subject, question, answer) };
   });
+  return { answers, cards };
+}
 
-  if (!answers.length) { await dropRun(); return null; }
+// Saves the result and puts every missed or unsure question into the mistake book.
+export async function finishRun(run) {
+  const now = Date.now();
+  const finishedAt = Math.min(now, run.endsAt || now);
+  const today = localDate(new Date(finishedAt));     // the clock may have run out on an earlier day
+  // An exam opened by mistake says nothing about the user.
+  if (run.items.every((i) => isBlank(i.question, i.answer) && !i.checked)) { await dropRun(); return null; }
+  // In practice, questions never reached are left out rather than counted as wrong.
+  const items = run.kind === 'practice' ? run.items.filter((i) => i.checked || !isBlank(i.question, i.answer)) : run.items;
+  const { answers, cards } = await markItems(run, items, today);
   const attempt = {
-    id: run.id, subject: run.subject, title: run.title, kind: run.kind, packId: run.packId, full: run.full, sample: !!run.sample,
-    startedAt: run.startedAt, finishedAt, on: today, answers, minutes: run.minutes || null, standard: run.standard || null, leftOut: run.items.length - items.length,
-    score: round2(answers.reduce((s, a) => s + a.points, 0)), max: round2(answers.reduce((s, a) => s + a.max, 0)),
+    id: run.id, title: run.title, kind: run.kind, packId: run.packId, full: run.full, ...sumOf(run, answers),
+    startedAt: run.startedAt, finishedAt, on: today, minutes: run.minutes || null, standard: run.standard || null, leftOut: run.items.length - items.length,
   };
   await db.commit({ put: { attempts: [attempt], cards }, remove: { settings: ['run'] } });
+  return attempt;
+}
+
+// An answer to a paper that is not in the app: it keeps the right answer itself, and has no topic until the user adds the question by photo.
+function bareAnswer(subject, { question, place, answer }) {
+  const { points, max } = scoreQuestion(subject, question, answer);
+  return { packId: null, questionId: question.id, topic: null, part: question.part, place, answer, right: rightAnswer(question), unsure: false, points, max, ms: 0 };
+}
+
+// An exam done on paper. With the paper in the app it counts like one done here, mistakes included.
+export async function savePaper({ subject, title, on, pack = null, items }) {
+  const run = { subject, sample: !!pack?.sample, kind: 'paper' };
+  const { answers, cards } = pack ? await markItems(run, items.map((i) => ({ ...i, packId: pack.id })), localDate())
+    : { answers: items.map((i) => bareAnswer(subject, i)), cards: [] };
+  const attempt = { id: db.newId(), title, kind: 'paper', packId: pack?.id || null, full: isFullExam(subject, items.map((i) => i.question)), ...sumOf(run, answers), finishedAt: Date.now(), on };
+  await db.commit({ put: { attempts: [attempt], cards } });
   return attempt;
 }
 

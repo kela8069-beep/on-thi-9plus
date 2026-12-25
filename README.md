@@ -14,6 +14,8 @@ Web app ôn thi tốt nghiệp THPT ba môn Toán, Hóa, Sinh. HTML, CSS và Jav
 - `js/reminder.js`: lịch nhắc mỗi ngày qua ứng dụng Lịch, app không có máy chủ nên không tự gửi thông báo khi đang đóng
 - `js/progress.js`: tổng /30 theo ngày, mỗi môn là trung bình 5 đề đầy đủ gần nhất; trang `#/tien-bo`
 - `js/exam-time.js`: đặt giờ cho thi thử và luyện đề. Thi thử quá giờ chuẩn vẫn chấm nhưng không tính vào tổng /30
+- `js/views/grade.js`, `js/paper-work.js`: chấm bài làm trên giấy ở `#/cham-bai`. App không đọc chữ viết tay: người dùng gõ đáp án, hoặc gửi ảnh cho Claude rồi dán câu trả lời. Đề có trong app thì câu sai vào sổ lỗi sai như thi thử; đề ngoài app thì mỗi câu giữ `place`, `right`, thêm vào sổ bằng ảnh qua `#/them-loi?bai=&cau=`
+- `js/share.js`: gửi một đề cho người khác bằng tệp, không kèm điểm. Điện thoại dùng đuôi .txt vì bảng chia sẻ không nhận .json. Nhập tệp không ghi đè đề đã có
 - `js/effects.js`: khoanh đỏ, dấu tick, pháo giấy; `js/day-grid.js`: mỗi ô một ngày đến kỳ thi, tô mực ngày có học. Máy bật giảm chuyển động thì tắt hết hiệu ứng
 - Đề mới: `foundAt` là lúc app tìm thấy, `newsSeen` là lần xem gần nhất của từng môn
 - `cau-kho/`: mỗi môn một câu khó mỗi ngày, `id` là ngày. Lịch `cau-kho-moi-ngay` trong app Claude thêm câu mới, `js/daily.js` đưa vào app. Kiểm tra bằng `perl tests/check-daily.pl`

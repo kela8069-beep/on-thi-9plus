@@ -53,6 +53,7 @@ export async function importFile(file) {
   if (data?.format === BACKUP_FORMAT) return importBackup(data);
   const { pack, errors, warnings } = checkPack(data);
   if (!pack) return { ok: false, message: `${file.name}: ${errors.slice(0, 6).join('. ')}${errors.length > 6 ? `, và ${errors.length - 6} lỗi khác` : ''}.` };
+  if (await db.get('packs', pack.id)) return { ok: true, message: `"${pack.title}" đã có trong app nên bản của bạn được giữ nguyên. Muốn lấy bản trong tệp thì xóa đề đó rồi nhập lại.` };
   await db.put('packs', { ...pack, addedAt: Date.now(), updatedAt: Date.now() });
   return { ok: true, message: `Đã nhập "${pack.title}", ${pack.questions.length} câu.${warnings.length ? ` ${warnings.length} câu chưa rõ chuyên đề.` : ''}` };
 }

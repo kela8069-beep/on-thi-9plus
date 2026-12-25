@@ -69,8 +69,8 @@ export async function today(root) {
       <h2>Hôm nay</h2>
       ${tasks.length ? `<ul class="tasks">${tasks.join('')}</ul>` : empty ? `
         <div class="blank"><h3>Bắt đầu từ bài gần nhất của bạn</h3>
-          <p>Ghi điểm một đề giấy vừa làm, rồi chụp lại những câu sai. Từ ngày mai app sẽ nhắc bạn làm lại.</p>
-          <div class="row"><a class="btn" href="#/them-loi">Thêm câu sai</a><a class="btn quiet" href="#/diem-giay">Ghi điểm đề giấy</a><a class="btn quiet" href="#/nhap-de">Nhập đề</a></div></div>`
+          <p>Chấm một đề giấy vừa làm, rồi chụp lại những câu sai. Từ ngày mai app sẽ nhắc bạn làm lại.</p>
+          <div class="row"><a class="btn" href="#/them-loi">Thêm câu sai</a><a class="btn quiet" href="#/cham-bai">Chấm bài làm giấy</a><a class="btn quiet" href="#/nhap-de">Nhập đề</a></div></div>`
         : '<div class="blank"><h3>Xong việc hôm nay</h3><p>Không còn câu nào đến hạn. Bạn có thể luyện thêm một chuyên đề.</p><div class="row"><a class="btn quiet" href="#/luyen">Luyện đề</a></div></div>'}
       ${reasonsMissing ? `<p class="note">${reasonsMissing} câu sai chưa ghi lý do. <a href="#/loi-sai?ly-do=chua">Ghi lý do</a></p>` : ''}
       ${cards.length && !reminder && left > 1 ? '<p class="note">Bạn chưa đặt nhắc ôn mỗi ngày. <a href="#/cai-dat">Đặt giờ nhắc</a></p>' : ''}

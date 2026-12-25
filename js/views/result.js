@@ -5,6 +5,7 @@ import { showDate } from '../dates.js';
 import { LEVELS, getLevels, isSlow, showTime } from '../level.js';
 import { bindLevelFields, levelField } from '../level-field.js';
 import { answerReview, pointsText, questionBody } from '../question.js';
+import { bareQuestion } from '../paper-work.js';
 import { hasExtraTime } from '../exam-time.js';
 import { outOfTen } from '../scoring.js';
 import { celebrate, circled, countUp } from '../effects.js';
@@ -18,22 +19,24 @@ export async function result(root, params) {
   const [packs, cards, levels, attempts, target] = await Promise.all([db.all('packs'), db.all('cards'), getLevels(), db.all('attempts'), db.getSetting('target')]);
   const questionOf = new Map(packs.flatMap((p) => p.questions.map((q) => [`${p.id}/${q.id}`, q])));
   const cardOf = new Map(cards.map((c) => [c.id, c]));
-  const list = attempt.answers.map((a, i) => ({ ...a, no: i + 1, key: `${a.packId}/${a.questionId}` }));
+  const list = attempt.answers.map((a, i) => ({ ...a, no: a.place || i + 1, at: i, key: a.cardId || `${a.packId}/${a.questionId}` }));
   const isRight = (a) => a.points === a.max && !a.unsure;
   const review = list.filter((a) => !isRight(a));
   const slow = list.filter((a) => isRight(a) && isSlow(a));
   const right = list.filter((a) => isRight(a) && !isSlow(a));
   const minutes = attempt.startedAt ? Math.max(1, Math.round((attempt.finishedAt - attempt.startedAt) / 60000)) : null;
   const timed = list.some((a) => a.ms);
+  const bare = !attempt.packId && list.some((a) => a.right !== undefined);     // a paper that is not in the app: only answers
 
   const row = (a) => {
     const card = cardOf.get(a.key);
-    const q = questionOf.get(a.key) || card?.question;
+    const q = questionOf.get(a.key) || card?.question || (a.right === undefined ? null : bareQuestion(a.part, a.place, a.right));
     const level = levels[a.key] || a.level;
     const facts = [level ? LEVELS[level] : '', a.ms ? `${showTime(a.ms)}${isSlow(a) ? `, dự kiến ${showTime(a.expectedMs)}` : ''}` : ''].filter(Boolean).join('. ');
-    return `<details class="qa"><summary><b>Câu ${a.no}</b><span>${PARTS[a.part]}<small>${esc(topicName(attempt.subject, a.topic))}${facts ? `<br>${facts}` : ''}</small></span><em>${a.points < a.max ? pointsText(a.points, a.max) : a.unsure ? 'Đúng, chưa chắc' : isSlow(a) ? 'Đúng, chậm' : 'Đúng'}</em></summary>
-      <div class="body">${q ? questionBody(q) + answerReview(q, a.answer) : '<p>Đề này đã bị xóa.</p>'}
-      <div class="filters">${card && !isRight(a) ? `<label class="field">Lý do sai<select data-reason="${esc(a.key)}"><option value="">Chọn lý do</option>${options(Object.entries(REASONS), card.reason)}</select></label>` : ''}${q ? levelField(a.key, q, levels[a.key]) : ''}</div></div></details>`;
+    return `<details class="qa"><summary><b>Câu ${a.no}</b><span>${PARTS[a.part]}<small>${[a.topic ? esc(topicName(attempt.subject, a.topic)) : '', facts].filter(Boolean).join('<br>')}</small></span><em>${a.points < a.max ? pointsText(a.points, a.max) : a.unsure ? 'Đúng, chưa chắc' : isSlow(a) ? 'Đúng, chậm' : 'Đúng'}</em></summary>
+      <div class="body">${q ? (bare ? '' : questionBody(q)) + answerReview(q, a.answer) : '<p>Đề này đã bị xóa.</p>'}
+      ${bare && !isRight(a) ? `<div class="row">${card ? '<p class="hint">Đã có trong sổ lỗi sai.</p>' : `<a class="btn quiet small" href="#/them-loi?bai=${encodeURIComponent(attempt.id)}&cau=${a.at}">Chụp câu này vào sổ lỗi sai</a>`}</div>` : ''}
+      <div class="filters">${card && !isRight(a) ? `<label class="field">Lý do sai<select data-reason="${esc(a.key)}"><option value="">Chọn lý do</option>${options(Object.entries(REASONS), card.reason)}</select></label>` : ''}${q && !bare ? levelField(a.key, q, levels[a.key]) : ''}</div></div></details>`;
   };
 
   const score = outOfTen(attempt);
@@ -59,7 +62,7 @@ export async function result(root, params) {
       const sum = (key) => mine.reduce((s, a) => s + (a[key] || 0), 0);
       return `<tr><td>${PARTS[part]}</td><td>${mine.length}</td><td>${num(sum('points'))}/${num(sum('max'))}</td><td class="lost">${num(sum('max') - sum('points'))}</td>${timed ? `<td>${showTime(sum('ms'))}</td>` : ''}</tr>`;
     }).join('')}</tbody></table>` : ''}
-    ${review.length ? `<section><h2>${review.length} câu cần xem lại</h2><p class="hint">Các câu này đã vào sổ lỗi sai và sẽ quay lại từ ngày mai. Chọn lý do sai để biết nên sửa thói quen nào.</p>${review.map(row).join('')}</section>` : list.length ? '<p class="note">Không mất điểm câu nào.</p>' : ''}
+    ${review.length ? `<section><h2>${review.length} câu cần xem lại</h2><p class="hint">${bare ? 'Đề này không có trong app. Mở từng câu và chụp câu hỏi để app nhắc bạn làm lại.' : 'Các câu này đã vào sổ lỗi sai và sẽ quay lại từ ngày mai. Chọn lý do sai để biết nên sửa thói quen nào.'}</p>${review.map(row).join('')}</section>` : list.length ? '<p class="note">Không mất điểm câu nào.</p>' : ''}
     ${slow.length ? `<section><h2>${slow.length} câu đúng nhưng chậm</h2><p class="hint">Lâu hơn gấp rưỡi thời gian dự kiến. Xem lời giải để tìm cách ngắn hơn.</p>${slow.map(row).join('')}</section>` : ''}
     ${right.length ? `<section><h2>${right.length} câu làm tốt</h2>${right.map(row).join('')}</section>` : ''}
     <div class="row"><a class="btn" href="#/">Về hôm nay</a><a class="btn quiet" href="#/luyen?mon=${attempt.subject}">Luyện tiếp</a><button class="btn text" id="remove">Xóa bài này</button></div>

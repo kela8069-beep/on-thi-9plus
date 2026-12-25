@@ -9,6 +9,7 @@ import { mistakeForm } from './views/mistake-form.js';
 import { review } from './views/review.js';
 import { topics } from './views/topics.js';
 import { paper } from './views/paper.js';
+import { gradeView } from './views/grade.js';
 import { importView } from './views/import.js';
 import { progress } from './views/progress.js';
 import { pickView } from './views/pick.js';
@@ -19,7 +20,7 @@ import { settings } from './views/settings.js';
 
 // path: [screen, tab it belongs to]
 const ROUTES = {
-  '': [today, ''], luyen: [practice, 'luyen'], lam: [runView, 'luyen'], 'ket-qua': [result, 'luyen'], 'diem-giay': [paper, 'luyen'], 'nhap-de': [importView, 'luyen'], 'de-moi': [newsView, 'luyen'], 'chon-cau': [pickView, 'luyen'],
+  '': [today, ''], luyen: [practice, 'luyen'], lam: [runView, 'luyen'], 'ket-qua': [result, 'luyen'], 'diem-giay': [paper, 'luyen'], 'cham-bai': [gradeView, 'luyen'], 'nhap-de': [importView, 'luyen'], 'de-moi': [newsView, 'luyen'], 'chon-cau': [pickView, 'luyen'],
   'loi-sai': [mistakes, 'loi-sai'], 'them-loi': [mistakeForm, 'loi-sai'], 'on-lai': [review, 'loi-sai'],
   'chuyen-de': [topics, 'chuyen-de'], 'tien-bo': [progress, ''], 'cai-dat': [settings, 'cai-dat'],
 };

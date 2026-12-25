@@ -320,3 +320,15 @@ dialog::backdrop { background: #1d1730a6; }
 #after > #go { margin-top: 16px; }
 #app { overflow-x: clip; }     /* sliding questions must not widen the page */
 #after > #show { margin-top: 16px; }
+
+/* Marking a paper exam */
+.pair legend { padding: 0; margin-bottom: 6px; font-weight: 600; }
+.pair .filters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
+#rows .stack { margin-top: 12px; }
+#shots:not(:empty) { margin: 12px 0; }
+#form section > .row, #form section > .field { margin-top: 12px; }
+.compare { margin-top: 16px; }
+.compare caption { text-align: left; font-weight: 600; }
+.compare td:first-child, .compare th:first-child { width: 56px; }
+#form section > .row + .hint { margin-top: 10px; }
+@media (max-width: 350px) { #nav a { font-size: 11px; } }

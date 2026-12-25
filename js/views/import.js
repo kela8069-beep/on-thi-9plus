@@ -59,7 +59,7 @@ export async function importView(root, params) {
       ${saved ? '' : `<section><h2>1. Chọn đề</h2>
         <p class="hint">File PDF là tốt nhất, app tự cắt từng câu và đọc đáp án có trong file. File Word thì lưu thành PDF trước. Ảnh chụp thì bạn tự đánh dấu từng câu.</p>
         <div class="row"><label class="btn" for="paper">Chọn PDF hoặc ảnh</label><input class="sr" id="paper" type="file" accept="application/pdf,image/*" multiple>
-        <label class="btn text" for="json">Tôi có tệp đề của app</label><input class="sr" id="json" type="file" accept=".json,application/json" multiple></div>
+        <label class="btn text" for="json">Tôi có tệp đề của app</label><input class="sr" id="json" type="file" accept=".json,.txt,application/json,text/plain" multiple></div>
         <p id="reading" class="note" role="status" hidden></p></section>
       <section id="cut" hidden><h2>2. Kiểm tra chỗ cắt</h2>
         <p class="hint">Mỗi vạch là chỗ bắt đầu một câu. Bấm vào trang để thêm vạch ngay phía trên câu hỏi, bấm vào nhãn để xóa vạch.</p>

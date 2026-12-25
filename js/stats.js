@@ -15,7 +15,7 @@ const newestFirst = (a, b) => (a.on === b.on ? b.finishedAt - a.finishedAt : a.o
 
 // Whole exams within the official time only: short practice sets say little about the real score.
 export const wholeExams = (attempts, subject) => real(attempts)
-  .filter((a) => a.subject === subject && (a.kind === 'paper' || (a.kind === 'exam' && a.full && !hasExtraTime(a))))
+  .filter((a) => a.subject === subject && ((a.kind === 'paper' && a.full !== false) || (a.kind === 'exam' && a.full && !hasExtraTime(a))))
   .sort(newestFirst);
 
 export function averageScore(attempts, subject, last = 5) {
@@ -40,7 +40,7 @@ function groupLosses(answers, key) {
   return [...groups.values()].map((g) => ({ ...g, lost: round2(g.lost), max: round2(g.max) }));
 }
 
-export const lossesByTopic = (attempts, subject, today) => groupLosses(recentAnswers(attempts, subject, today), 'topic').sort((a, b) => b.lost - a.lost);
+export const lossesByTopic = (attempts, subject, today) => groupLosses(recentAnswers(attempts, subject, today).filter((a) => a.topic), 'topic').sort((a, b) => b.lost - a.lost);
 export const lossesByPart = (attempts, subject, today) => groupLosses(recentAnswers(attempts, subject, today), 'part')
   .sort((a, b) => PART_ORDER.indexOf(a.id) - PART_ORDER.indexOf(b.id));
 
@@ -54,7 +54,7 @@ export function planToday({ packs, attempts, today, levels = {} }) {
     .filter((t) => t.available >= ENOUGH_FOR_PRACTICE)
     .sort((a, b) => b.lost - a.lost)[0] || null;
 
-  const done = new Set(attempts.filter((a) => a.kind === 'exam').map((a) => a.packId));
+  const done = new Set(attempts.filter((a) => a.kind !== 'practice').map((a) => a.packId));
   const exam = own.filter((p) => !done.has(p.id) && !isDaily(p) && isSolved(p)).map((pack) => {
     const last = wholeExams(attempts, pack.subject)[0];
     return { pack, waited: last ? daysBetween(last.on, today) : Infinity, score: rateExam(pack, levels)?.score ?? 5 };
@@ -82,7 +82,7 @@ export function lossesByLevel(attempts, subject, today, levels = {}) {
 export function hardForMe(attempts, subject) {
   const latest = new Map();
   for (const attempt of [...real(attempts)].filter((a) => !subject || a.subject === subject).sort((a, b) => a.finishedAt - b.finishedAt)) {
-    for (const a of attempt.answers) latest.set(keyOf(a.packId, a.questionId), a);
+    for (const a of attempt.answers) if (a.packId) latest.set(keyOf(a.packId, a.questionId), a);
   }
   return [...latest].map(([key, a]) => ({ key, ...a, wrong: a.points < a.max, slow: isSlow(a) }))
     .filter((a) => a.wrong || a.slow || a.unsure)

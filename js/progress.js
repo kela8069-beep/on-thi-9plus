@@ -41,12 +41,12 @@ export function workDays(attempts, cards) {
   return [...days.values()].map((d) => ({ ...d, rate: d.max ? Math.round((d.points / d.max) * 100) : null })).sort((a, b) => (a.on < b.on ? 1 : -1));
 }
 
-const PAPER_WORK = 25;     // a paper exam counts as about this many questions
+const PAPER_WORK = 25;     // a paper exam with only a score counts as about this many questions
 
 // How much was done on each day: Map of day to number of questions.
 export function studyDays(attempts, cards) {
   const days = new Map(workDays(attempts, cards).map((d) => [d.on, d.questions + d.reviews]).filter(([, n]) => n));
-  for (const a of real(attempts)) if (a.kind === 'paper') days.set(a.on, (days.get(a.on) || 0) + PAPER_WORK);
+  for (const a of real(attempts)) if (a.kind === 'paper' && !a.answers.length) days.set(a.on, (days.get(a.on) || 0) + PAPER_WORK);
   return days;
 }
 
