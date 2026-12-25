@@ -1,3 +1,4 @@
+import { shownSubjects, subjectOf } from '../chosen.js';
 import * as db from '../db.js';
 import { PARTS, REASONS, SUBJECTS, topicName } from '../exam-format.js';
 import { localDate, showDate } from '../dates.js';
@@ -17,7 +18,7 @@ const bars = (rows, unit) => {
 };
 
 export async function topics(root, params) {
-  const subject = SUBJECTS[params.get('mon')] ? params.get('mon') : 'toan';
+  const subject = subjectOf(params);
   const day = localDate();
   const [packs, attempts, cards, run, levels] = await Promise.all([db.all('packs'), db.all('attempts'), db.all('cards'), getRun(), getLevels()]);
   const own = packs.filter((p) => !p.sample);
@@ -38,7 +39,7 @@ export async function topics(root, params) {
   const history = real(attempts).filter((a) => a.subject === subject).sort((a, b) => (a.on === b.on ? b.finishedAt - a.finishedAt : a.on < b.on ? 1 : -1));
   const untouched = Object.keys(SUBJECTS[subject].topics).filter((t) => t !== 'khac' && !byTopic.some((b) => b.id === t));
 
-  root.innerHTML = `<main class="inner"><div class="head"><h1>Chuyên đề</h1><a class="btn quiet" href="#/tien-bo">Tiến bộ</a></div>${pickSubject(SUBJECTS, subject, (id) => `#/chuyen-de?mon=${id}`)}
+  root.innerHTML = `<main class="inner"><div class="head"><h1>Chuyên đề</h1><a class="btn quiet" href="#/tien-bo">Tiến bộ</a></div>${pickSubject(shownSubjects(subject), subject, (id) => `#/chuyen-de?mon=${id}`)}
     <section><h2>${lost.length ? `Mất điểm nhiều nhất ở ${esc(topicName(subject, lost[0].id))}` : 'Điểm mất theo chuyên đề'}</h2>
       ${lost.length ? `<p class="hint">Tổng điểm mất trong ${RECENT_DAYS} ngày qua, gồm thi thử và luyện trong app.</p>${bars(lost.map((t) => ({
         name: topicName(subject, t.id), value: t.lost, detail: `${t.count} câu đã làm, đạt ${Math.round(((t.max - t.lost) / t.max) * 100)}% số điểm`,

@@ -1,5 +1,6 @@
 // Adds an exam from a PDF or photos: cut it into questions, read or type the answer key, save. Every guess can be changed.
 // With ?id= it edits the answers, topics and levels of an exam added this way.
+import { subjectEntries, subjectOf } from '../chosen.js';
 import * as db from '../db.js';
 import { PARTS, PART_ORDER, SUBJECTS } from '../exam-format.js';
 import { SHOW, isAnswered, readChoices, readShorts, readTrueFalse, showTrueFalse } from '../answer-key.js';
@@ -21,7 +22,7 @@ const pieceUrl = new WeakMap();     // cut pictures, drawn once per piece
 export async function importView(root, params) {
   const saved = params.get('id') ? await db.get('packs', params.get('id')) : null;
   if (params.get('id') && !saved?.questions.every((q) => q.inImage)) { location.replace('#/luyen'); return undefined; }
-  let subject = saved?.subject || (SUBJECTS[params.get('mon')] ? params.get('mon') : 'toan');
+  let subject = saved?.subject || subjectOf(params);
   let pages = [];
   let marks = [];
   const overrides = saved ? await getLevels() : {};
@@ -53,7 +54,7 @@ export async function importView(root, params) {
     <h1>${saved ? 'Sửa đề' : 'Nhập đề'}</h1>
     <form id="form" class="stack">
       <div class="filters">
-        ${saved ? '' : `<label class="field">Môn<select name="subject">${options(Object.entries(SUBJECTS).map(([id, s]) => [id, s.name]), subject)}</select></label>`}
+        ${saved ? '' : `<label class="field">Môn<select name="subject">${options(subjectEntries(subject), subject)}</select></label>`}
         <label class="field">Tên đề<input name="title" maxlength="80" required value="${esc(saved?.title)}" placeholder="Ví dụ: Sở Hà Nội lần 1, 2027"></label>
       </div>
       ${saved ? '' : `<section><h2>1. Chọn đề</h2>

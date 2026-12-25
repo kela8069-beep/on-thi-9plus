@@ -1,3 +1,4 @@
+import { subjectEntries, subjectOf } from '../chosen.js';
 import * as db from '../db.js';
 import { PARTS, REASONS, SUBJECTS } from '../exam-format.js';
 import { localDate } from '../dates.js';
@@ -19,14 +20,14 @@ export async function mistakeForm(root, params) {
   const fromPack = !!card?.question;
   const auto = new Set(card?.guessed || []);     // values the app filled in, still free to change by itself
   let image = card?.image || null;
-  let subject = card?.subject || attempt?.subject || (SUBJECTS[params.get('mon')] ? params.get('mon') : 'toan');
+  let subject = card?.subject || attempt?.subject || subjectOf(params);
 
   const back = missed ? `#/ket-qua?id=${encodeURIComponent(attempt.id)}` : '#/loi-sai';
 
   root.innerHTML = `<main class="inner narrow"><h1>${card ? 'Sửa câu sai' : 'Thêm câu sai'}</h1>${missed ? `<p class="note">${esc(attempt.title)}, ${PARTS[missed.part]} câu ${missed.place}</p>` : ''}
     <form id="form" class="stack">
       ${fromPack ? `<div class="paper">${cardFront(card)}</div>` : `
-        <label class="field">Môn<select name="subject">${options(Object.entries(SUBJECTS).map(([id, s]) => [id, s.name]), subject)}</select></label>
+        <label class="field">Môn<select name="subject">${options(subjectEntries(subject), subject)}</select></label>
         <div class="photo"><div id="preview"></div><div class="row"><label class="btn quiet" for="photo">Chụp hoặc chọn ảnh</label><input class="sr" type="file" id="photo" accept="image/*"><button type="button" class="btn text" id="nophoto">Bỏ ảnh</button></div></div>
         <label class="field">Nội dung câu hỏi<textarea name="text" rows="3" placeholder="Có ảnh thì không cần gõ. Gõ vài từ khóa giúp app đoán chuyên đề đúng hơn">${esc(card?.text)}</textarea></label>
         <label class="field">Đáp án và cách giải<textarea name="answer" rows="3" placeholder="Để trống nếu chưa có, rồi nhờ Claude giải ở Sổ lỗi sai">${esc(card?.answer ?? (missed ? `Đáp án: ${showAnswer(missed.part, missed.right)}` : ''))}</textarea></label>`}

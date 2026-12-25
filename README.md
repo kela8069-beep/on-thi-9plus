@@ -1,6 +1,6 @@
 # Ôn thi 9+
 
-Web app ôn thi tốt nghiệp THPT ba môn Toán, Hóa, Sinh. HTML, CSS và JavaScript thuần, không cần build. Dữ liệu nằm trong IndexedDB của trình duyệt, không gửi đi đâu.
+Web app ôn thi tốt nghiệp THPT bốn môn Toán, Lý, Hóa, Sinh. HTML, CSS và JavaScript thuần, không cần build. Dữ liệu nằm trong IndexedDB của trình duyệt, không gửi đi đâu.
 
 - `js/exam-format.js`: cấu trúc đề, thang điểm, danh sách chuyên đề
 - `js/scoring.js`, `schedule.js`, `stats.js`: chấm điểm, lịch ôn, thống kê và gợi ý hằng ngày
@@ -13,8 +13,9 @@ Web app ôn thi tốt nghiệp THPT ba môn Toán, Hóa, Sinh. HTML, CSS và Jav
 - `js/views/pick.js`: chọn từng câu trong một đề để luyện, ở `#/chon-cau?id=`
 - `js/schedule.js`: ôn sau 1, 3, 7, 21 ngày, tự rút ngắn khi gần thi, 21 ngày cuối đưa cả câu đã thuộc trở lại một lần. `js/review-queue.js`: chọn câu ưu tiên, mặc định 15 câu mỗi ngày
 - `js/reminder.js`: lịch nhắc mỗi ngày qua ứng dụng Lịch, app không có máy chủ nên không tự gửi thông báo khi đang đóng
-- `js/progress.js`: tổng /30 theo ngày, mỗi môn là trung bình 5 đề đầy đủ gần nhất; trang `#/tien-bo`
-- `js/exam-time.js`: đặt giờ cho thi thử và luyện đề. Thi thử quá giờ chuẩn vẫn chấm nhưng không tính vào tổng /30
+- `js/progress.js`: tổng điểm theo ngày của các môn đang chọn, mỗi môn là trung bình 5 đề đầy đủ gần nhất; trang `#/tien-bo`
+- `js/chosen.js`: các môn người dùng chọn ở Cài đặt, mặc định Toán, Hóa, Sinh. Môn không chọn bị ẩn, dữ liệu vẫn giữ
+- `js/exam-time.js`: đặt giờ cho thi thử và luyện đề. Thi thử quá giờ chuẩn vẫn chấm nhưng không tính vào tổng điểm
 - `js/views/grade.js`, `js/paper-work.js`: chấm bài làm trên giấy ở `#/cham-bai`. App không đọc chữ viết tay: người dùng gõ đáp án, hoặc gửi ảnh cho Claude rồi dán câu trả lời. Đề có trong app thì câu sai vào sổ lỗi sai như thi thử; đề ngoài app thì mỗi câu giữ `place`, `right`, thêm vào sổ bằng ảnh qua `#/them-loi?bai=&cau=`
 - `js/share.js`: gửi một đề cho người khác bằng tệp, không kèm điểm. Điện thoại dùng đuôi .txt vì bảng chia sẻ không nhận .json. Nhập tệp không ghi đè đề đã có
 - `js/effects.js`: khoanh đỏ, dấu tick, pháo giấy; `js/day-grid.js`: mỗi ô một ngày đến kỳ thi, tô mực ngày có học. Máy bật giảm chuyển động thì tắt hết hiệu ứng
@@ -33,7 +34,7 @@ Người dùng tự nhập đề từ PDF hoặc ảnh ở `#/nhap-de`: `js/pape
 
 Trong app, mỗi đề là một gói JSON theo định dạng dưới đây. Đề thật để trong `de/`, thư mục này không đưa lên GitHub.
 
-- Đề: `format` (`on-thi-9plus/1`), `id`, `subject` (`toan`, `hoa`, `sinh`), `title`, `source`, `questions`
+- Đề: `format` (`on-thi-9plus/1`), `id`, `subject` (`toan`, `ly`, `hoa`, `sinh`), `title`, `source`, `questions`
 - Mọi câu: `id`, `part`, `topic` (mã trong `exam-format.js`), `stem`, và nếu có `explain`, `table`, `image` (data URL), `origin` (`goc` hoặc `ai`)
 - Độ khó: `level` từ 1 (nhận biết) đến 4 (vận dụng cao), `hard` là một dòng nói khó ở đâu. Câu `truefalse` đặt `level` ở từng ý. Đề chỉ được xếp hạng khi mọi câu đều có mức
 - `choice`: `options` gồm 4 phương án, `answer` là `A` đến `D`

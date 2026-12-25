@@ -1,3 +1,4 @@
+import { shownSubjects, subjectOf } from '../chosen.js';
 import { SUBJECTS } from '../exam-format.js';
 import { localDate, showDate } from '../dates.js';
 import { esc, pickSubject, toast } from '../html.js';
@@ -11,9 +12,9 @@ const showTime = (at) => {
 };
 
 export async function newsView(root, params) {
-  const subject = SUBJECTS[params.get('mon')] ? params.get('mon') : 'toan';
+  const subject = subjectOf(params);
   root.innerHTML = `<main class="inner"><div class="head"><h1>Đề mới trên mạng</h1><button class="btn quiet" id="again">Cập nhật ngay</button></div>
-    ${pickSubject(SUBJECTS, subject, (id) => `#/de-moi?mon=${id}`)}<p class="hint" id="when" role="status"></p><div id="papers"></div>
+    ${pickSubject(shownSubjects(subject), subject, (id) => `#/de-moi?mon=${id}`)}<p class="hint" id="when" role="status"></p><div id="papers"></div>
     <p class="hint">Đề nằm ở trang ngoài, app chỉ lấy tên và link. Tải về rồi vào <a href="#/nhap-de?mon=${subject}">Nhập đề</a> để làm trong app. Đáp án trên mạng có thể sai, nên đối chiếu khi thấy lạ.</p></main>`;
   const $ = (s) => root.querySelector(s);
 

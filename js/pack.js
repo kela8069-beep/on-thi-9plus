@@ -55,7 +55,7 @@ export function checkPack(raw) {
   const errors = [];
   const warnings = [];
   if (raw?.format !== PACK_FORMAT) return { errors: ['Tệp này không phải đề của Ôn thi 9+'], warnings };
-  if (!Object.hasOwn(SUBJECTS, raw.subject)) return { errors: ['Môn học phải là toan, hoa hoặc sinh'], warnings };
+  if (!Object.hasOwn(SUBJECTS, raw.subject)) return { errors: [`Môn học phải là một trong: ${Object.keys(SUBJECTS).join(', ')}`], warnings };
   const pack = { format: PACK_FORMAT, id: text(raw.id), subject: raw.subject, title: text(raw.title), source: text(raw.source), sample: raw.sample === true };
   if (!pack.id) errors.push('Đề thiếu id');
   if (!pack.title) errors.push('Đề thiếu tên');

@@ -7,9 +7,11 @@ const BY_PLACE = {
   hoa: { choice: [[0.5, 1], [0.84, 2], [1, 3]], truefalse: [1, 2, 2, 3], short: [[0.34, 2], [0.84, 3], [1, 4]] },
 };
 BY_PLACE.sinh = BY_PLACE.hoa;
+BY_PLACE.ly = BY_PLACE.hoa;
 
 const HARDER = {
   toan: /tham số|giá trị nguyên|(lớn|nhỏ|ngắn|dài|thấp|cao) nhất (bằng )?(là )?bao nhiêu|chi phí|lợi nhuận|tối thiểu|tối đa|hàm hợp|biết rằng/,
+  ly: /đồ thị|phát biểu sau|nhận định sau|thí nghiệm sau|hiệu suất|(lớn|nhỏ|ngắn|dài|thấp|cao) nhất|cân bằng nhiệt|bao nhiêu (phút|giờ|ngày|gam|kg|lít|lần)/,
   hoa: /hiệu suất|hỗn hợp|phát biểu sau|nhận định sau|quy trình|thí nghiệm sau|cô cạn|phổ khối|bao nhiêu (gam|tấn|kg|lít|ml)/,
   sinh: /phả hệ|hoán vị|phát biểu sau|nhận định sau|xác suất|thế hệ|tần số|tự thụ|tỉ lệ kiểu/,
 };

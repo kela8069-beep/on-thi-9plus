@@ -1,4 +1,6 @@
 import * as db from '../db.js';
+import { chosenIds } from '../chosen.js';
+import { SUBJECTS } from '../exam-format.js';
 import { exportBackup, importFile } from '../backup.js';
 import { showDate } from '../dates.js';
 import { calendarFile, googleLink, reminderTimes } from '../reminder.js';
@@ -8,6 +10,8 @@ export async function settings(root, params, refresh) {
   const [examDate, target, lastBackup, limit, reminder] = await Promise.all(['examDate', 'target', 'lastBackup', 'dailyLimit', 'reminder'].map(db.getSetting));
   root.innerHTML = `<main class="inner narrow"><h1>Cài đặt</h1>
     <form id="goal" class="stack">
+      <fieldset class="subjects"><legend>Môn học</legend>${Object.entries(SUBJECTS).map(([id, s]) => `<label class="pick"><input type="checkbox" name="subject" value="${id}"${chosenIds().includes(id) ? ' checked' : ''}><span>${s.name}</span></label>`).join('')}</fieldset>
+      <p class="hint">App chỉ hiện các môn được chọn và cộng tổng điểm theo các môn này. Môn bỏ chọn được ẩn đi, đề và điểm vẫn còn.</p>
       <label class="field">Ngày thi<input type="date" name="examDate" value="${examDate}" required></label>
       <label class="field">Điểm mục tiêu mỗi môn<input name="target" inputmode="decimal" value="${num(target)}" required></label>
       <label class="field">Số câu sai ôn mỗi ngày<input name="limit" inputmode="numeric" value="${limit}" required></label>
@@ -25,10 +29,13 @@ export async function settings(root, params, refresh) {
   root.querySelector('#goal').addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.currentTarget;
+    const subjects = [...f.querySelectorAll('[name=subject]:checked')].map((c) => c.value);
+    if (!subjects.length) { toast('Hãy chọn ít nhất một môn.', true); return; }
     const goal = Number(f.target.value.trim().replace(',', '.'));
     if (!(goal > 0 && goal <= 10)) { toast('Điểm mục tiêu phải lớn hơn 0 và không quá 10.', true); return; }
     const perDay = Number(f.limit.value);
     if (!(Number.isInteger(perDay) && perDay >= 1 && perDay <= 100)) { toast('Số câu ôn mỗi ngày phải từ 1 đến 100.', true); return; }
+    await db.setSetting('subjects', subjects);
     await db.setSetting('examDate', f.examDate.value);
     await db.setSetting('target', goal);
     await db.setSetting('dailyLimit', perDay);

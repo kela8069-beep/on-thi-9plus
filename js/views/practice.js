@@ -1,3 +1,4 @@
+import { chosenIds, shownSubjects, subjectOf } from '../chosen.js';
 import * as db from '../db.js';
 import { PARTS, SUBJECTS, isFullExam, minutesFor } from '../exam-format.js';
 import { ask, esc, num, options, pickSubject, toast } from '../html.js';
@@ -14,10 +15,9 @@ import { saveForClaude } from '../solutions.js';
 import { sharePack } from '../share.js';
 
 const SORTS = { moi: 'Mới nhập', de: 'Dễ đến khó', kho: 'Khó đến dễ' };
-const SAMPLES = ['mau/toan.json', 'mau/hoa.json', 'mau/sinh.json'];
 
 export async function practice(root, params, refresh) {
-  const subject = SUBJECTS[params.get('mon')] ? params.get('mon') : 'toan';
+  const subject = subjectOf(params);
   const sort = SORTS[params.get('xep')] ? params.get('xep') : 'moi';
   const [allPacks, attempts, run, levels] = await Promise.all([db.all('packs'), db.all('attempts'), getRun(), getLevels()]);
   const fresh = (await unseenPapers(await savedNews())).filter((i) => i.subject === subject).length;
@@ -36,7 +36,7 @@ export async function practice(root, params, refresh) {
       <a class="btn" href="#/nhap-de?mon=${subject}">Nhập đề</a>
       <a class="btn quiet" href="#/cham-bai?mon=${subject}">Chấm bài làm giấy</a>
       <a class="btn quiet" href="#/de-moi?mon=${subject}">Đề mới nhất${fresh ? ` (${fresh})` : ''}</a></div></div>
-    ${pickSubject(SUBJECTS, subject, (id) => `#/luyen?mon=${id}&xep=${sort}`)}
+    ${pickSubject(shownSubjects(subject), subject, (id) => `#/luyen?mon=${id}&xep=${sort}`)}
     ${run ? `<p class="note">Bạn còn bài "${esc(run.title)}" đang làm dở. <a href="#/lam">Làm tiếp</a></p>` : ''}
     ${packs.length ? `
       <section><h2>Luyện theo chuyên đề</h2>
@@ -61,12 +61,12 @@ export async function practice(root, params, refresh) {
 
   root.querySelector('#samples')?.addEventListener('click', async () => {
     try {
-      for (const path of SAMPLES) {
+      for (const path of chosenIds().map((s) => `mau/${s}.json`)) {
         const blob = await (await fetch(path)).blob();
         const result = await importFile(new File([blob], path));
         if (!result.ok) throw new Error(result.message);
       }
-      toast('Đã nạp 3 đề mẫu. Điểm đề mẫu không tính vào thống kê.');
+      toast(`Đã nạp ${chosenIds().length} đề mẫu. Điểm đề mẫu không tính vào thống kê.`);
     } catch (error) { toast(`Chưa nạp được đề mẫu. ${error.message}`, true); }
     refresh();
   });

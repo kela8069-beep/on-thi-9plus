@@ -1,19 +1,19 @@
 // How the scores move from day to day.
 import { addDays } from './dates.js';
-import { SUBJECT_IDS } from './exam-format.js';
+import { DEFAULT_SUBJECTS } from './exam-format.js';
 import { round2 } from './scoring.js';
 import { averageScore, real, wholeExams } from './stats.js';
 
-// One entry per day with a full exam. Each subject counts as the average of its latest 5 full exams up to that day.
-export function scoreDays(attempts) {
-  const whole = SUBJECT_IDS.flatMap((s) => wholeExams(attempts, s));
+// One entry per day with a full exam. subjects: the ones that make the total. Each subject counts as the average of its latest 5 full exams up to that day.
+export function scoreDays(attempts, subjects = DEFAULT_SUBJECTS) {
+  const whole = subjects.flatMap((s) => wholeExams(attempts, s));
   const days = [...new Set(whole.map((a) => a.on))].sort();
   let before = null;
   return days.map((on) => {
     const until = whole.filter((a) => a.on <= on);
-    const scores = Object.fromEntries(SUBJECT_IDS.map((s) => [s, averageScore(until, s)?.value ?? null]));
-    const complete = SUBJECT_IDS.every((s) => scores[s] !== null);
-    const total = complete ? round2(SUBJECT_IDS.reduce((sum, s) => sum + scores[s], 0)) : null;
+    const scores = Object.fromEntries(subjects.map((s) => [s, averageScore(until, s)?.value ?? null]));
+    const complete = subjects.every((s) => scores[s] !== null);
+    const total = complete ? round2(subjects.reduce((sum, s) => sum + scores[s], 0)) : null;
     const change = total !== null && before !== null ? round2(total - before) : null;
     if (total !== null) before = total;
     return { on, scores, total, change };
@@ -21,9 +21,9 @@ export function scoreDays(attempts) {
 }
 
 // The total now, and how far it moved in the last 7 days, or since the first total when that is more recent.
-export function totalNow(days, today) {
+export function totalNow(days, today, subjects = DEFAULT_SUBJECTS) {
   const totals = days.filter((d) => d.total !== null);
-  if (!totals.length) return { total: null, missing: SUBJECT_IDS.filter((s) => (days.at(-1)?.scores[s] ?? null) === null) };
+  if (!totals.length) return { total: null, missing: subjects.filter((s) => (days.at(-1)?.scores[s] ?? null) === null) };
   const last = totals.at(-1);
   const weekAgo = addDays(today, -7);
   const base = totals.findLast((d) => d.on <= weekAgo) || totals[0];

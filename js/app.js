@@ -1,4 +1,5 @@
 import { loadMath, toast, typeset } from './html.js';
+import { loadChosen } from './chosen.js';
 import { addBuiltIn } from './built-in.js';
 import { today } from './views/today.js';
 import { practice } from './views/practice.js';
@@ -39,6 +40,7 @@ async function show({ keepScroll = false } = {}) {
   const screen = document.createElement('div');
   let stop;
   try {
+    await loadChosen();
     stop = await view(screen, new URLSearchParams(query), () => show({ keepScroll: true }));
   } catch (error) {
     console.error(error);

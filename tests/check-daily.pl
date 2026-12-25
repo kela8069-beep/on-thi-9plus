@@ -5,7 +5,7 @@ my $bad = 0;
 sub fail { print "FAIL $_[0]\n"; $bad++ }
 open my $f, '<:encoding(UTF-8)', 'js/exam-format.js' or die "run this from the app folder\n";
 my $format = do { local $/; <$f> };
-for my $subject (qw(toan hoa sinh)) {
+for my $subject (qw(toan ly hoa sinh)) {
   my ($topics) = $format =~ /\n  $subject: \{.*?topics: \{(.*?)\n    \}/s;
   my %topic = map { $_ => 1 } $topics =~ /^\s+'?([a-z0-9-]+)'?:/mg;
   my $file = "cau-kho/$subject.json";

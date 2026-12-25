@@ -1,3 +1,4 @@
+import { isChosen, subjectEntries } from '../chosen.js';
 import * as db from '../db.js';
 import { REASONS, SUBJECTS, topicName } from '../exam-format.js';
 import { daysBetween, localDate } from '../dates.js';
@@ -13,10 +14,11 @@ const PAGE = 30;
 
 export async function mistakes(root, params, refresh) {
   const day = localDate();
-  const [cards, levels, attempts, examDate, limit] = await Promise.all([db.all('cards'), getLevels(), db.all('attempts'), db.getSetting('examDate'), db.getSetting('dailyLimit')]);
+  const [allCards, levels, attempts, examDate, limit] = await Promise.all([db.all('cards'), getLevels(), db.all('attempts'), db.getSetting('examDate'), db.getSetting('dailyLimit')]);
   const level = params.get('kho') || '';
   const levelOfCard = (c) => (c.question ? levelOf(c.question, levels[c.id]) : c.level) || null;
   const subject = SUBJECTS[params.get('mon')] ? params.get('mon') : '';
+  const cards = allCards.filter((c) => isChosen(c) || c.subject === subject);
   const reason = params.get('ly-do') || '';
   const status = params.get('tt') || 'dang-on';
   const shown = cards.filter((c) => (!subject || c.subject === subject)
@@ -24,7 +26,7 @@ export async function mistakes(root, params, refresh) {
     && (!level || String(levelOfCard(c)) === level)
     && (status === 'tat-ca' || (status === 'da-thuoc' ? c.mastered : !c.mastered)))
     .sort((a, b) => (a.dueOn || '9999').localeCompare(b.dueOn || '9999') || b.updatedAt - a.updatedAt);
-  const due = reviewQueue({ cards, attempts, today: day, examDate, limit }).now.length;
+  const due = reviewQueue({ cards: cards.filter(isChosen), attempts, today: day, examDate, limit }).now.length;
   const waiting = cards.filter(isWaiting).length;
 
   const when = (c) => {
@@ -37,7 +39,7 @@ export async function mistakes(root, params, refresh) {
   root.innerHTML = `<main class="inner">
     <div class="head"><h1>Sổ lỗi sai</h1><div class="row">${due ? `<a class="btn" href="#/on-lai">Ôn ${due} câu hôm nay</a>` : ''}<a class="btn quiet" href="#/them-loi${subject ? `?mon=${subject}` : ''}">Thêm câu sai</a></div></div>
     ${cards.length ? `<form id="filter" class="filters">
-      <label class="field">Môn<select name="mon"><option value="">Tất cả</option>${options(Object.entries(SUBJECTS).map(([id, s]) => [id, s.name]), subject)}</select></label>
+      <label class="field">Môn<select name="mon"><option value="">Tất cả</option>${options(subjectEntries(subject), subject)}</select></label>
       <label class="field">Lý do<select name="ly-do"><option value="">Tất cả</option>${options([['chua', 'Chưa ghi'], ...Object.entries(REASONS)], reason)}</select></label>
       <label class="field">Độ khó<select name="kho"><option value="">Tất cả</option>${options(Object.entries(LEVELS), level)}</select></label>
       <label class="field">Trạng thái<select name="tt">${options([['dang-on', 'Đang ôn'], ['da-thuoc', 'Đã thuộc'], ['tat-ca', 'Tất cả']], status)}</select></label></form>` : ''}

@@ -73,6 +73,7 @@ input[type=radio], input[type=checkbox] { accent-color: var(--violet); width: 20
 .cover h1 { font-size: clamp(40px, 11vw, 72px); line-height: 1.05; }
 .cover a { color: inherit; }
 .scores { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 28px; }
+.scores.n1, .scores.n2, .scores.n4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .scores > div { background: #fff; color: #1d1730; border-radius: 6px; padding: 12px 14px; }
 .scores dt { font-weight: 600; }
 .scores strong { display: block; font-size: clamp(20px, 6vw, 38px); font-weight: 800; line-height: 1.2; color: #c4122f; }
@@ -109,6 +110,8 @@ fieldset { border: 0; margin: 0; padding: 0; }
 .statements fieldset { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .statements legend { float: left; padding: 0; grid-column: 1; }
 .statements .pick { padding: 8px 12px; min-height: 44px; }
+.subjects { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+.subjects legend { margin-bottom: 6px; font-weight: 600; }
 .field.short { max-width: 240px; }
 .check { display: flex; gap: 10px; align-items: center; min-height: 44px; font-size: 14px; }
 .verdict { font-weight: 800; }
@@ -170,6 +173,7 @@ dialog::backdrop { background: #1d1730a6; }
   #nav { position: sticky; inset: 0 0 auto; justify-content: center; border: 0; border-bottom: 1px solid var(--line); padding: 0; }
   #nav a { flex: none; padding-inline: 20px; font-size: 15px; border-top: 0; border-bottom: 3px solid transparent; }
   .inner { padding-block: 36px 56px; }
+  .scores.n4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .scores strong { font-size: 38px; }
   .desk { grid-template-columns: minmax(0, 1fr) 260px; gap: 40px; padding-top: 32px; }
   .sheet { position: sticky; top: 84px; }

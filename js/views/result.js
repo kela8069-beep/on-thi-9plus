@@ -55,7 +55,7 @@ export async function result(root, params) {
 
   root.innerHTML = `<main class="inner">
     <div class="mark"><p class="big"><span id="score">${num(score)}</span>${circled(fresh)}</p><div><h1>${esc(attempt.title)}</h1>
-      <p>${SUBJECTS[attempt.subject].name}, ${showDate(attempt.on)}${time}${attempt.max === 10 ? '' : `. Được ${pointsText(attempt.score, attempt.max)}, quy về thang 10`}${attempt.sample ? '. Đề mẫu, không tính vào thống kê' : ''}</p>${extraTime && attempt.full && !attempt.sample ? '<p>Đặt nhiều hơn giờ chuẩn nên không tính vào tổng /30.</p>' : ''}${attempt.leftOut ? `<p>Còn ${attempt.leftOut} câu chưa làm, không tính điểm.</p>` : ''}${praise ? `<p class="praise">${praise}</p>` : ''}</div></div>
+      <p>${SUBJECTS[attempt.subject].name}, ${showDate(attempt.on)}${time}${attempt.max === 10 ? '' : `. Được ${pointsText(attempt.score, attempt.max)}, quy về thang 10`}${attempt.sample ? '. Đề mẫu, không tính vào thống kê' : ''}</p>${extraTime && attempt.full && !attempt.sample ? '<p>Đặt nhiều hơn giờ chuẩn nên không tính vào tổng điểm.</p>' : ''}${attempt.leftOut ? `<p>Còn ${attempt.leftOut} câu chưa làm, không tính điểm.</p>` : ''}${praise ? `<p class="praise">${praise}</p>` : ''}</div></div>
     ${list.length ? `<table class="parts"><thead><tr><th>Phần</th><th>Câu</th><th>Điểm</th><th>Mất</th>${timed ? '<th>Thời gian</th>' : ''}</tr></thead><tbody>${PART_ORDER.map((part) => {
       const mine = list.filter((a) => a.part === part);
       if (!mine.length) return '';

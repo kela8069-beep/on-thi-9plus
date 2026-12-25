@@ -1,5 +1,6 @@
 import * as db from '../db.js';
-import { SUBJECTS, SUBJECT_IDS, topicName } from '../exam-format.js';
+import { chosenIds, isChosen, isChosenByUser } from '../chosen.js';
+import { SUBJECTS, subjectNames, topicName } from '../exam-format.js';
 import { daysBetween, localDate, showDate } from '../dates.js';
 import { ask, esc, num } from '../html.js';
 import { askExamTime } from '../exam-time.js';
@@ -15,17 +16,19 @@ import { paperRow } from './news.js';
 
 export async function today(root) {
   const day = localDate();
-  const [packs, attempts, cards, run, examDate, target, lastBackup, levels, limit, reminder, inkedOn] = await Promise.all([
+  const [allPacks, allAttempts, allCards, run, examDate, target, lastBackup, levels, limit, reminder, inkedOn] = await Promise.all([
     db.all('packs'), db.all('attempts'), db.all('cards'), getRun(), db.getSetting('examDate'), db.getSetting('target'), db.getSetting('lastBackup'), getLevels(), db.getSetting('dailyLimit'), db.getSetting('reminder'), db.getSetting('inkedOn'),
   ]);
+  const [packs, attempts, cards] = [allPacks, allAttempts, allCards].map((list) => list.filter(isChosen));
+  const subjects = chosenIds();
   const { now: due, later, done, final } = reviewQueue({ cards, attempts, today: day, examDate, limit });
   const { weak, exam } = planToday({ packs, attempts, today: day, levels });
-  const sum = totalNow(scoreDays(attempts), day);
+  const sum = totalNow(scoreDays(attempts, subjects), day, subjects);
   const moved = sum.change ? `, ${sum.change > 0 ? 'tăng' : 'giảm'} ${num(Math.abs(sum.change))} ${sum.since ? `từ ${showDate(sum.since)}` : 'trong 7 ngày'}` : '';
   const rated = exam && rateExam(exam, levels);
   const left = daysBetween(day, examDate);
   const daily = dailyQuestions(packs, attempts, day);
-  const studied = studyDays(attempts, cards);
+  const studied = studyDays(allAttempts, allCards);
   const streak = streakOf(studied, day);
   const doneToday = studied.get(day) || 0;
   const freshInk = doneToday > 0 && inkedOn !== day;     // the first look at today's square after studying
@@ -36,7 +39,7 @@ export async function today(root) {
   const tasks = [];
   if (run) tasks.push(`<li><div><h3>${run.kind === 'exam' ? 'Bài thi đang làm dở' : 'Bài luyện đang làm dở'}</h3><p>${esc(SUBJECTS[run.subject].name)}: ${esc(run.title)}</p></div><a class="btn" href="#/lam">Làm tiếp</a></li>`);
   if (due.length) {
-    const bySubject = SUBJECT_IDS.map((s) => [s, due.filter((c) => c.subject === s).length]).filter(([, n]) => n).map(([s, n]) => `${n} câu ${SUBJECTS[s].name}`);
+    const bySubject = subjects.map((s) => [s, due.filter((c) => c.subject === s).length]).filter(([, n]) => n).map(([s, n]) => `${n} câu ${SUBJECTS[s].name}`);
     tasks.push(`<li><div><h3>Làm lại ${due.length} câu sai hôm nay</h3><p>${bySubject.join(', ')}${later.length ? `. Còn ${later.length} câu để các ngày sau` : ''}${final ? '. Lượt ôn cuối trước ngày thi, gồm cả câu đã thuộc' : ''}</p></div><a class="btn" href="#/on-lai">Ôn ngay</a></li>`);
   } else if (later.length) {
     tasks.push(`<li><div><h3>Đã ôn đủ phần hôm nay</h3><p>Đã làm lại ${done} câu. Còn ${later.length} câu để các ngày sau</p></div><a class="btn quiet" href="#/on-lai?them=1">Ôn thêm</a></li>`);
@@ -44,9 +47,9 @@ export async function today(root) {
   if (weak && !run) tasks.push(`<li><div><h3>Luyện ${esc(topicName(weak.subject, weak.id))}</h3><p>${SUBJECTS[weak.subject].name}, đã mất ${num(weak.lost)} điểm trong 60 ngày qua</p></div><button class="btn quiet" id="weak">Luyện ${Math.min(10, weak.available)} câu</button></li>`);
   if (exam && !run) tasks.push(`<li><div><h3>Thi thử ${SUBJECTS[exam.subject].name}</h3><p>${esc(exam.title)}${rated ? `, độ khó ${num(rated.score)}/10` : ''}</p></div><button class="btn quiet" id="exam">Vào thi</button></li>`);
 
-  const empty = !packs.some((p) => !isDaily(p)) && !attempts.length && !cards.length;
+  const empty = !allPacks.some((p) => !isDaily(p)) && !allAttempts.length && !allCards.length;
   const reasonsMissing = cards.filter((c) => !c.reason && !c.mastered).length;
-  const since = lastBackup || [...attempts.map((a) => a.on), ...cards.map((c) => c.createdOn)].sort()[0];
+  const since = lastBackup || [...allAttempts.map((a) => a.on), ...allCards.map((c) => c.createdOn)].sort()[0];
   const backupOld = since && daysBetween(since, day) >= 14;
 
   root.innerHTML = `
@@ -55,13 +58,13 @@ export async function today(root) {
         <h1>${left > 0 ? `Còn ${left} ngày` : left === 0 ? 'Hôm nay thi' : 'Đã qua ngày thi'}</h1>
         <p>Thi tốt nghiệp ngày ${showDate(examDate)}. <a href="#/cai-dat">Sửa</a></p>
         ${left > 0 ? `${dayGrid(studied, day, examDate, freshInk)}<p class="streak">${streakText}</p>` : ''}
-        <dl class="scores">${SUBJECT_IDS.map((s) => {
+        <dl class="scores n${subjects.length}">${subjects.map((s) => {
           const avg = averageScore(attempts, s);
           const gap = avg ? target - avg.value : 0;
           return `<div><dt>${SUBJECTS[s].name}</dt><dd>${avg ? `<strong>${num(avg.value)}</strong>` : ''}
             <span>${avg ? (gap > 0 ? `thiếu ${num(gap)} để đạt ${num(target)}` : `đã đạt mốc ${num(target)}`) : 'Chưa có điểm'}</span>${avg ? `<i class="meter" style="--v:${avg.value * 10}%;--goal:${target * 10}%"></i>` : ''}</dd></div>`;
         }).join('')}</dl>
-        <p class="sum">${sum.total === null ? `Để tính tổng /30, cần thêm một đề đầy đủ môn ${sum.missing.map((s) => SUBJECTS[s].name).join(', ')}.` : `Tổng <b>${num(sum.total)}/30</b>${moved}.`} <a href="#/tien-bo">Xem tiến bộ</a></p>
+        <p class="sum">${sum.total === null ? `Để tính tổng /${subjects.length * 10} của ${subjectNames(subjects)}, cần thêm một đề đầy đủ môn ${subjectNames(sum.missing)}.` : `Tổng ${subjectNames(subjects)}: <b>${num(sum.total)}/${subjects.length * 10}</b>${moved}.`} <a href="#/tien-bo">Xem tiến bộ</a></p>
       </div>
     </header>
     <main class="inner">
@@ -72,6 +75,7 @@ export async function today(root) {
           <p>Chấm một đề giấy vừa làm, rồi chụp lại những câu sai. Từ ngày mai app sẽ nhắc bạn làm lại.</p>
           <div class="row"><a class="btn" href="#/them-loi">Thêm câu sai</a><a class="btn quiet" href="#/cham-bai">Chấm bài làm giấy</a><a class="btn quiet" href="#/nhap-de">Nhập đề</a></div></div>`
         : '<div class="blank"><h3>Xong việc hôm nay</h3><p>Không còn câu nào đến hạn. Bạn có thể luyện thêm một chuyên đề.</p><div class="row"><a class="btn quiet" href="#/luyen">Luyện đề</a></div></div>'}
+      ${isChosenByUser() ? '' : `<p class="note">App đang hiện môn ${subjectNames(subjects)}, có thêm môn Lý. <a href="#/cai-dat">Chọn môn bạn học</a></p>`}
       ${reasonsMissing ? `<p class="note">${reasonsMissing} câu sai chưa ghi lý do. <a href="#/loi-sai?ly-do=chua">Ghi lý do</a></p>` : ''}
       ${cards.length && !reminder && left > 1 ? '<p class="note">Bạn chưa đặt nhắc ôn mỗi ngày. <a href="#/cai-dat">Đặt giờ nhắc</a></p>' : ''}
       ${backupOld ? '<p class="note">Dữ liệu chỉ nằm trên máy này, đã hơn hai tuần chưa sao lưu. <a href="#/cai-dat">Sao lưu</a></p>' : ''}
@@ -88,10 +92,10 @@ export async function today(root) {
 
   const drawNews = async (news) => {
     const fresh = await unseenPapers(news);
-    const count = SUBJECT_IDS.map((s) => [s, fresh.filter((i) => i.subject === s).length]).filter(([, n]) => n);
+    const count = subjects.map((s) => [s, fresh.filter((i) => i.subject === s).length]).filter(([, n]) => n);
     root.querySelector('#fresh').innerHTML = count.length ? `<p class="note"><b>Có ${fresh.length} đề mới.</b> ${count.map(([s, n]) => `<a href="#/de-moi?mon=${s}">${SUBJECTS[s].name}: ${n}</a>`).join(', ')}</p>` : '';
     const urls = new Set(fresh.map((i) => i.url));
-    const newest = news.items.filter((i) => i.kind === 'trial').sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 4);
+    const newest = news.items.filter((i) => i.kind === 'trial' && isChosen(i)).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 4);
     root.querySelector('#news').innerHTML = newest.length ? `<div class="head"><h2>Đề mới trên mạng</h2><a class="btn text" href="#/de-moi">Xem tất cả</a></div><ul class="list">${newest.map((i) => paperRow(i, urls.has(i.url))).join('')}</ul>` : '';
   };
   await drawNews(await savedNews());

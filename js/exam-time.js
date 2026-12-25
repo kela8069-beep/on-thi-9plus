@@ -32,7 +32,7 @@ export async function askExamTime(pack, run) {
     const minutes = readMinutes(form.minutes.value);
     button.disabled = !minutes;
     form.querySelector('#time-note').textContent = !minutes ? TIME_ERROR
-      : `Giờ chuẩn của đề này là ${standard} phút.${minutes > standard && counts ? ' Đặt nhiều hơn thì bài vẫn được chấm, nhưng không tính vào tổng /30.' : ''}`;
+      : `Giờ chuẩn của đề này là ${standard} phút.${minutes > standard && counts ? ' Đặt nhiều hơn thì bài vẫn được chấm, nhưng không tính vào tổng điểm.' : ''}`;
   };
   form.minutes.addEventListener('input', check);
   check();

@@ -45,6 +45,24 @@ export const SUBJECTS = {
       khac: 'Chuyên đề khác',
     },
   },
+  ly: {
+    name: 'Lý',
+    ...science,
+    topics: {
+      'vat-li-nhiet': 'Vật lí nhiệt',
+      'khi-li-tuong': 'Khí lí tưởng',
+      'tu-truong': 'Từ trường, lực từ',
+      'cam-ung-dien-tu': 'Cảm ứng điện từ, điện xoay chiều, sóng điện từ',
+      'hat-nhan': 'Hạt nhân, phóng xạ, năng lượng hạt nhân',
+      'dao-dong': 'Dao động',
+      song: 'Sóng, giao thoa, sóng dừng',
+      'dien-truong': 'Điện trường, tụ điện',
+      'mach-dien': 'Dòng điện, mạch điện',
+      'co-hoc': 'Cơ học lớp 10',
+      'thuc-nghiem': 'Thí nghiệm, đồ thị, sai số',
+      khac: 'Chuyên đề khác',
+    },
+  },
   hoa: {
     name: 'Hóa',
     ...science,
@@ -89,6 +107,10 @@ export const SUBJECTS = {
   },
 };
 export const SUBJECT_IDS = Object.keys(SUBJECTS);
+
+// Shown until the user picks subjects in Cài đặt.
+export const DEFAULT_SUBJECTS = ['toan', 'hoa', 'sinh'];
+export const subjectNames = (ids) => ids.map((s) => SUBJECTS[s].name).join(', ');
 
 export const REASONS = {
   'kien-thuc': 'Hổng kiến thức',

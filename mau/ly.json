@@ -1,0 +1,21 @@
+{
+  "format": "on-thi-9plus/1", "id": "mau-ly", "subject": "ly", "title": "Đề mẫu Lý", "source": "Soạn để thử app", "sample": true,
+  "questions": [
+    { "id": "1", "part": "choice", "level": 1, "topic": "tu-truong", "origin": "ai", "stem": "Trong hệ SI, đơn vị của cảm ứng từ là",
+      "options": ["weber (Wb)", "tesla (T)", "henry (H)", "fara (F)"], "answer": "B",
+      "explain": "Cảm ứng từ có đơn vị tesla. Weber là đơn vị của từ thông." },
+    { "id": "2", "part": "choice", "level": 2, "topic": "vat-li-nhiet", "origin": "ai", "stem": "Nhiệt dung riêng của nước là 4200 J/(kg.K). Nhiệt lượng cần cung cấp để 2 kg nước tăng nhiệt độ từ 20 °C lên 70 °C là",
+      "options": ["420 kJ", "588 kJ", "168 kJ", "42 kJ"], "answer": "A",
+      "explain": "$Q = mc\\Delta t = 2 \\cdot 4200 \\cdot (70 - 20) = 420\\,000$ J $= 420$ kJ." },
+    { "id": "3", "part": "truefalse", "hard": "Ý d phải lấy trạng thái sau khi nén làm trạng thái đầu của quá trình đẳng tích.", "topic": "khi-li-tuong", "origin": "ai", "stem": "Một lượng khí lí tưởng xác định có áp suất $1{,}0 \\cdot 10^5$ Pa, thể tích 3,0 lít và nhiệt độ 300 K. Nén đẳng nhiệt lượng khí này đến thể tích 1,0 lít.",
+      "statements": [
+        { "text": "Nhiệt độ ban đầu của khí theo thang Celsius xấp xỉ 27 °C.", "answer": true, "level": 1 },
+        { "text": "Trong quá trình nén, áp suất của khí tỉ lệ nghịch với thể tích.", "answer": true, "level": 1 },
+        { "text": "Áp suất của khí sau khi nén là $2{,}0 \\cdot 10^5$ Pa.", "answer": false, "level": 2 },
+        { "text": "Nếu sau đó giữ nguyên thể tích 1,0 lít và làm nóng khí đến 400 K thì áp suất của khí là $4{,}0 \\cdot 10^5$ Pa.", "answer": true, "level": 3 }
+      ],
+      "explain": "Đẳng nhiệt: $p_2 = \\dfrac{p_1V_1}{V_2} = \\dfrac{1{,}0 \\cdot 10^5 \\cdot 3{,}0}{1{,}0} = 3{,}0 \\cdot 10^5$ Pa. Đẳng tích: $p_3 = p_2 \\cdot \\dfrac{400}{300} = 4{,}0 \\cdot 10^5$ Pa." },
+    { "id": "4", "part": "short", "level": 2, "topic": "hat-nhan", "origin": "ai", "stem": "Một chất phóng xạ có chu kì bán rã 8 ngày. Ban đầu mẫu có 80 g chất này. Sau 24 ngày, trong mẫu còn lại bao nhiêu gam chất phóng xạ đó?",
+      "answer": "10", "explain": "$24 : 8 = 3$ chu kì bán rã nên $m = 80 \\cdot \\left(\\dfrac{1}{2}\\right)^3 = 10$ g." }
+  ]
+}

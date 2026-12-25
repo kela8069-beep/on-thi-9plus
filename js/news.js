@@ -1,5 +1,6 @@
 // New exam papers from other sites: titles and links only. The app reads each site's own public listing.
 import * as db from './db.js';
+import { chosenIds, isChosen } from './chosen.js';
 import { addDays, localDate } from './dates.js';
 
 const FRESH_MS = 3 * 3600000;
@@ -12,12 +13,13 @@ const blogger = (host, label) => ({ host, kind: 'blogger', url: `https://${host}
 // Category numbers of tailieuonthi.edu.vn: grade 12, national mock exams and surveys of each subject.
 const LISTINGS = {
   toan: [wordpress('toanmath.com', { search: 'THPT 2027 môn Toán' }), wordpress('tailieuonthi.edu.vn', { categories: '3,51,140' }), blogger('www.mathvn.com', 'Toán 12'), blogger('de.math.vn', 'Môn Toán')],
+  ly: [blogger('de.math.vn', 'Môn Vật lí'), blogger('de.math.vn', 'Môn Vật lý'), wordpress('tailieuonthi.edu.vn', { categories: '8,128,148' })],
   hoa: [blogger('de.math.vn', 'Môn Hóa học'), wordpress('tailieuonthi.edu.vn', { categories: '5,130,147' })],
   sinh: [blogger('de.math.vn', 'Môn Sinh học'), wordpress('tailieuonthi.edu.vn', { categories: '7,184' })],
 };
 
-const NAMES = { toan: /toán/, hoa: /hóa|hoá/, sinh: /sinh học|môn sinh/ };
-const OTHER_GRADE = /(toán|hóa|hoá|học|lớp|khối)\s*(1[01]|[1-9])(?!\d)/;
+const NAMES = { toan: /toán/, ly: /vật l[íý]/, hoa: /hóa|hoá/, sinh: /sinh học|môn sinh/ };
+const OTHER_GRADE = /(toán|l[íý]|hóa|hoá|học|lớp|khối)\s*(1[01]|[1-9])(?!\d)/;
 const NOT_A_PAPER = /hsg|học sinh giỏi|đề cương|đánh giá năng lực|ma trận|kế hoạch/;
 const SCHOOL_TEST = /kiểm tra|học k[ìỳ]|cuối k[ìỳ]|giữa k[ìỳ]|thường xuyên/;
 const TRIAL = /tốt nghiệp|tn thpt|thi thử|khảo sát|kscl/;
@@ -72,7 +74,7 @@ const NEW_DAYS = 14;
 export async function unseenPapers(news) {
   const seen = (await db.getSetting('newsSeen')) || {};
   const since = addDays(localDate(), -NEW_DAYS);
-  return news.items.filter((i) => i.foundAt > (seen[i.subject] || 0) && i.date >= since);
+  return news.items.filter((i) => isChosen(i) && i.foundAt > (seen[i.subject] || 0) && i.date >= since);
 }
 export const markSeen = async (subject) => db.setSetting('newsSeen', { ...(await db.getSetting('newsSeen')), [subject]: Date.now() });
 
@@ -85,9 +87,12 @@ export function refreshNews({ force = false } = {}) {
 
 async function load(force) {
   const old = await savedNews();
-  if (!navigator.onLine || (!force && Date.now() - old.at < FRESH_MS)) return old;
+  const subjects = chosenIds();
+  const read = old.subjects || [];     // a subject chosen since then is read at once, and its first listing is not news either
+  const isKnown = (subject) => (read.length ? read.includes(subject) : old.items.some((i) => i.subject === subject));
+  if (!navigator.onLine || (!force && Date.now() - old.at < FRESH_MS && subjects.every((s) => read.includes(s)))) return old;
   const year = (await db.getSetting('examDate')).slice(0, 4);
-  const jobs = Object.entries(LISTINGS).flatMap(([subject, sites]) => sites.map((site) => ({ subject, site })));
+  const jobs = subjects.flatMap((subject) => LISTINGS[subject].map((site) => ({ subject, site })));
   const results = await Promise.allSettled(jobs.map(({ site }) => (site.kind === 'blogger' ? readBlogger(site) : readWordpress(site))));
   const found = new Map(old.items.map((i) => [i.url, i]));
   const failed = new Set();
@@ -96,14 +101,14 @@ async function load(force) {
     if (result.status === 'rejected') { failed.add(site.host); return; }
     for (const { title, url, date } of result.value) {
       const kind = paperKind(title, subject, year);
-      if (kind && belongs(url, site.host) && /^\d{4}-\d\d-\d\d$/.test(date)) found.set(url, { subject, kind, title: title.slice(0, 200), url, date, host: site.host, foundAt: found.get(url)?.foundAt ?? (found.has(url) || !old.at ? 0 : Date.now()) });
+      if (kind && belongs(url, site.host) && /^\d{4}-\d\d-\d\d$/.test(date)) found.set(url, { subject, kind, title: title.slice(0, 200), url, date, host: site.host, foundAt: found.get(url)?.foundAt ?? (found.has(url) || !old.at || !isKnown(subject) ? 0 : Date.now()) });
     }
   });
   const oldest = addDays(localDate(), -KEEP_DAYS);
   const items = Object.keys(LISTINGS).flatMap((subject) => ['trial', 'test'].flatMap((kind) => [...found.values()]
     .filter((i) => i.subject === subject && i.kind === kind && i.date >= oldest).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, LIMIT)));
   const allFailed = results.every((r) => r.status === 'rejected');
-  const news = { at: allFailed ? old.at : Date.now(), items, failed: [...failed] };
+  const news = { at: allFailed ? old.at : Date.now(), items, failed: [...failed], subjects: allFailed ? read : subjects };
   await db.setSetting('news', news);
   return news;
 }

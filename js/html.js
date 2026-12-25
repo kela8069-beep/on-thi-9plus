@@ -76,8 +76,8 @@ export function askForm(content, yes, danger = false) {
 
 export const ask = async (message, yes, danger) => Boolean(await askForm(`<p>${esc(message)}</p>`, yes, danger));
 
-export const pickSubject = (subjects, current, hrefOf) => `<nav class="tabs" aria-label="Môn học">${Object.entries(subjects)
-  .map(([id, s]) => `<a href="${hrefOf(id)}"${id === current ? ' aria-current="true"' : ''}>${s.name}</a>`).join('')}</nav>`;
+export const pickSubject = (subjects, current, hrefOf) => (Object.keys(subjects).length < 2 ? '' : `<nav class="tabs" aria-label="Môn học">${Object.entries(subjects)
+  .map(([id, s]) => `<a href="${hrefOf(id)}"${id === current ? ' aria-current="true"' : ''}>${s.name}</a>`).join('')}</nav>`);
 
 export function download(blob, name) {
   const link = document.createElement('a');

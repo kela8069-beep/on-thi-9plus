@@ -2,6 +2,7 @@
 import * as db from './db.js';
 import { localDate } from './dates.js';
 import { download } from './html.js';
+import { cleanSubjects, isChosen } from './chosen.js';
 import { SUBJECTS } from './exam-format.js';
 import { getLevels, isLevel } from './level.js';
 import { checkPack } from './pack.js';
@@ -29,7 +30,7 @@ async function importBackup(data) {
   const attempts = (data.attempts || []).filter((a) => known(a) && Array.isArray(a.answers));
 
   const theirs = new Map((data.settings || []).filter((s) => s?.id).map((s) => [s.id, s]));
-  const settings = ['examDate', 'target', 'dailyLimit'].map((id) => theirs.get(id)).filter((s) => s && isNewer(s, settingsHere.get(s.id), 'at'));
+  const settings = ['examDate', 'target', 'dailyLimit', 'subjects'].map((id) => theirs.get(id)).filter((s) => s && (s.id !== 'subjects' || cleanSubjects(s.value).length) && isNewer(s, settingsHere.get(s.id), 'at'));
   const levels = theirs.get('levels');
   const chosen = Object.fromEntries(Object.entries(levels?.value || {}).filter(([, v]) => isLevel(v)));
   if (Object.keys(chosen).length) {
@@ -55,5 +56,5 @@ export async function importFile(file) {
   if (!pack) return { ok: false, message: `${file.name}: ${errors.slice(0, 6).join('. ')}${errors.length > 6 ? `, và ${errors.length - 6} lỗi khác` : ''}.` };
   if (await db.get('packs', pack.id)) return { ok: true, message: `"${pack.title}" đã có trong app nên bản của bạn được giữ nguyên. Muốn lấy bản trong tệp thì xóa đề đó rồi nhập lại.` };
   await db.put('packs', { ...pack, addedAt: Date.now(), updatedAt: Date.now() });
-  return { ok: true, message: `Đã nhập "${pack.title}", ${pack.questions.length} câu.${warnings.length ? ` ${warnings.length} câu chưa rõ chuyên đề.` : ''}` };
+  return { ok: true, message: `Đã nhập "${pack.title}", ${pack.questions.length} câu.${warnings.length ? ` ${warnings.length} câu chưa rõ chuyên đề.` : ''}${isChosen(pack) ? '' : ` Môn ${SUBJECTS[pack.subject].name} đang ẩn, bật trong Cài đặt để thấy đề này.`}` };
 }

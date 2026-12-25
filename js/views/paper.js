@@ -1,12 +1,12 @@
+import { subjectEntries, subjectOf } from '../chosen.js';
 import * as db from '../db.js';
-import { SUBJECTS } from '../exam-format.js';
 import { localDate } from '../dates.js';
 import { options, toast } from '../html.js';
 
 export async function paper(root, params) {
-  const subject = SUBJECTS[params.get('mon')] ? params.get('mon') : 'toan';
+  const subject = subjectOf(params);
   root.innerHTML = `<main class="inner narrow"><h1>Ghi điểm đề giấy</h1><form id="form" class="stack">
-    <label class="field">Môn<select name="subject">${options(Object.entries(SUBJECTS).map(([id, s]) => [id, s.name]), subject)}</select></label>
+    <label class="field">Môn<select name="subject">${options(subjectEntries(subject), subject)}</select></label>
     <label class="field">Tên đề<input name="title" maxlength="80" required placeholder="Ví dụ: Đề thi thử lần 1 của trường"></label>
     <label class="field">Điểm trên thang 10<input name="score" inputmode="decimal" autocomplete="off" required placeholder="Ví dụ: 8,25"></label>
     <label class="field">Ngày làm<input name="on" type="date" max="${localDate()}" value="${localDate()}" required></label>

@@ -1,4 +1,5 @@
 // Marks an exam done on paper: photos to look at, two rows of answers per part, and the score as they are filled in.
+import { subjectEntries, subjectOf } from '../chosen.js';
 import * as db from '../db.js';
 import { PARTS, PART_ORDER, SUBJECTS, isFullExam } from '../exam-format.js';
 import { localDate } from '../dates.js';
@@ -20,13 +21,13 @@ export async function gradeView(root, params) {
   try { draft = JSON.parse(sessionStorage.getItem(DRAFT)) || {}; } catch { /* a broken draft is no draft */ }
   const asked = packs.find((p) => p.id === params.get('de'));
   if (asked && draft.pack !== asked.id) draft = { pack: asked.id };
-  let subject = asked?.subject || [draft.subject, params.get('mon'), 'toan'].find((s) => Object.hasOwn(SUBJECTS, s || ''));
+  let subject = asked?.subject || (Object.hasOwn(SUBJECTS, draft.subject || '') ? draft.subject : subjectOf(params));
   let photos = [];
 
   root.innerHTML = `<main class="inner"><h1>Chấm bài làm giấy</h1>
     <form id="form" class="stack">
       <section><h2>1. Đề đã làm</h2><div class="filters">
-        <label class="field">Môn<select name="subject">${options(Object.entries(SUBJECTS).map(([id, s]) => [id, s.name]), subject)}</select></label>
+        <label class="field">Môn<select name="subject">${options(subjectEntries(subject), subject)}</select></label>
         <label class="field">Đề<select name="pack"></select></label>
         <label class="field" id="named">Tên đề<input name="title" maxlength="80" value="${esc(draft.title)}" placeholder="Ví dụ: Đề thi thử lần 1 của trường"></label>
         <label class="field">Ngày làm<input name="on" type="date" max="${localDate()}" value="${esc(draft.on || localDate())}" required></label></div>
@@ -71,7 +72,7 @@ export async function gradeView(root, params) {
     const sum = (key) => round2(scored.reduce((s, i) => s + i[key], 0));
     const total = $('#total');
     total.textContent = problems.length ? problems.join(' ') : !items.length ? 'Điền bài làm và đáp án để xem điểm.' : !done ? `Đề có ${items.length} câu. Điền bài làm của bạn để xem điểm.`
-      : `${num(outOfTen({ score: sum('points'), max: sum('max') }))} điểm, đúng ${scored.filter((i) => i.correct).length}/${items.length} câu.${isFullExam(subject, items.map((i) => i.question)) ? '' : ` Đề chưa đủ số câu của đề ${SUBJECTS[subject].name} nên điểm không tính vào tổng /30.`}`;
+      : `${num(outOfTen({ score: sum('points'), max: sum('max') }))} điểm, đúng ${scored.filter((i) => i.correct).length}/${items.length} câu.${isFullExam(subject, items.map((i) => i.question)) ? '' : ` Đề chưa đủ số câu của đề ${SUBJECTS[subject].name} nên điểm không tính vào tổng điểm.`}`;
     $('#answers').innerHTML = done ? PART_ORDER.map((part) => {
       const mine = scored.filter((i) => i.question.part === part);
       return mine.length ? `<table class="parts compare"><caption>${PARTS[part]}</caption><thead><tr><th>Câu</th><th>Bài làm</th><th>Đáp án</th><th>Điểm</th></tr></thead><tbody>${mine.map((i) => `<tr><td>${i.place}</td><td${i.correct ? '' : ' class="lost"'}>${isBlank(i.question, i.answer) ? 'bỏ trống' : esc(showAnswer(part, i.answer))}</td><td>${esc(showAnswer(part, rightAnswer(i.question)))}</td><td>${num(i.points)}/${num(i.max)}</td></tr>`).join('')}</tbody></table>` : '';

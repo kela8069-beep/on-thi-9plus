@@ -1,5 +1,5 @@
 // Own files: newest first, saved copy when offline. Libraries and fonts are pinned, so the saved copy is used first.
-const CACHE = 'on-thi-9plus-16';
+const CACHE = 'on-thi-9plus-17';
 const KATEX = 'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/';
 const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/';
 const FONT_CSS = 'https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;800&display=swap';
@@ -7,11 +7,11 @@ const LIBRARIES = ['https://cdn.jsdelivr.net', 'https://fonts.googleapis.com', '
 
 const OWN = [
   './', 'style.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png',
-  ...['answer-key', 'answer-reader', 'app', 'backup', 'built-in', 'card', 'daily', 'dates', 'day-grid', 'db', 'effects', 'exam-format', 'exam-time', 'html', 'level', 'level-field', 'level-guess', 'line-chart', 'marked-options', 'news', 'pack', 'paper-pages', 'paper-parts', 'paper-work', 'photo', 'progress', 'question', 'reminder', 'review-queue', 'runs', 'schedule', 'scoring', 'share', 'solutions', 'start-check', 'stats', 'topic-guess'].map((n) => `js/${n}.js`),
+  ...['answer-key', 'answer-reader', 'app', 'backup', 'built-in', 'card', 'chosen', 'daily', 'dates', 'day-grid', 'db', 'effects', 'exam-format', 'exam-time', 'html', 'level', 'level-field', 'level-guess', 'line-chart', 'marked-options', 'news', 'pack', 'paper-pages', 'paper-parts', 'paper-work', 'photo', 'progress', 'question', 'reminder', 'review-queue', 'runs', 'schedule', 'scoring', 'share', 'solutions', 'start-check', 'stats', 'topic-guess'].map((n) => `js/${n}.js`),
   ...['grade', 'import', 'mistake-form', 'mistakes', 'news', 'paper', 'pick', 'practice', 'progress', 'result', 'review', 'run', 'settings', 'today', 'topics'].map((n) => `js/views/${n}.js`),
   'de-tu-soan/toan-01.json', 'de-chung/danh-sach.json',
-  ...['toan', 'hoa', 'sinh'].map((n) => `cau-kho/${n}.json`),
-  ...['toan', 'hoa', 'sinh'].map((n) => `mau/${n}.json`),
+  ...['toan', 'ly', 'hoa', 'sinh'].map((n) => `cau-kho/${n}.json`),
+  ...['toan', 'ly', 'hoa', 'sinh'].map((n) => `mau/${n}.json`),
 ];
 const EXTRA = [
   PDFJS + 'pdf.min.mjs', PDFJS + 'pdf.worker.min.mjs',

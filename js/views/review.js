@@ -1,4 +1,5 @@
 // Goes through the due cards one at a time.
+import { isChosen } from '../chosen.js';
 import * as db from '../db.js';
 import { SUBJECTS, topicName } from '../exam-format.js';
 import { localDate, showDate } from '../dates.js';
@@ -14,7 +15,7 @@ import { isComplete, scoreQuestion } from '../scoring.js';
 export async function review(root, params, refresh) {
   const day = localDate();
   const [cards, attempts, examDate, limit] = await Promise.all([db.all('cards'), db.all('attempts'), db.getSetting('examDate'), db.getSetting('dailyLimit')]);
-  const { now, later } = reviewQueue({ cards, attempts, today: day, examDate, limit });
+  const { now, later } = reviewQueue({ cards: cards.filter(isChosen), attempts, today: day, examDate, limit });
   const extra = params.has('them');     // more than today's share, on request
   const queue = extra ? [...now, ...later].slice(0, limit) : now;
   const waiting = now.length + later.length - queue.length;

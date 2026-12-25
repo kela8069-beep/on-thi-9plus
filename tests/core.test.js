@@ -135,14 +135,15 @@ is('short answers keep the decimal comma', readShorts('4,8; 0,88;540 ; -2,5'), [
 is('numbered short answers', readShorts('1. 4,8\n2) 540'), ['4,8', '540']);
 const scan = { ...good, questions: [{ id: '1', part: 'choice', topic: 'day-so', image: 'data:image/jpeg;base64,AAAA', inImage: true, answer: 'b' }, { id: '2', part: 'truefalse', topic: 'day-so', image: 'data:image/jpeg;base64,AAAA', inImage: true, statements: [true, false, true, true].map((answer) => ({ text: '', answer })) }] };
 is('picture questions accepted', checkPack(scan).errors, []);
-is('topic guesses', [['toan', 'Tính giới hạn của dãy'], ['toan', 'hình phẳng giới hạn bởi một parabol'], ['hoa', 'Thủy phân saccharose'], ['sinh', 'Trên mRNA, codon mở đầu'], ['sinh', 'xyz']].map(([s, t]) => guessTopic(s, t)), ['gioi-han', 'nguyen-ham-tich-phan', 'carbohydrate', 'di-truyen-phan-tu', 'khac']);
+is('topic guesses', [['toan', 'Tính giới hạn của dãy'], ['toan', 'hình phẳng giới hạn bởi một parabol'], ['hoa', 'Thủy phân saccharose'], ['sinh', 'Trên mRNA, codon mở đầu'], ['sinh', 'xyz'], ['ly', 'Chu kì bán rã của đồng vị'], ['ly', 'Nén đẳng nhiệt một lượng khí'], ['ly', 'Con lắc đơn']].map(([s, t]) => guessTopic(s, t)), ['gioi-han', 'nguyen-ham-tich-phan', 'carbohydrate', 'di-truyen-phan-tu', 'khac', 'hat-nhan', 'khi-li-tuong', 'dao-dong']);
 
 is('new papers sorted by kind', [
   ['toan', 'Đề thi thử TN THPT 2027 môn Toán trường THPT chuyên Phan Bội Châu – Nghệ An'], ['toan', 'Đề kiểm tra cuối học kỳ 1 môn Toán lớp 12 Sở GD&ĐT Phú Thọ năm học 2026-2027 mã đề 1203 có đáp án'],
   ['toan', 'Đề Khảo Sát Chất Lượng Học Kì 1 Toán 7 Năm 2026 – 2027 Sở GD&ĐT Ninh Bình'], ['toan', 'Đề khảo sát HSG Toán 12 lần 1 năm học 2026-2027'], ['toan', 'Đề kiểm tra cuối kì 1 Toán 11 năm 2026-2027 mã đề 1201'],
   ['hoa', 'Đề thi khảo sát chất lượng môn Hóa học năm 2026 - 2027 trường THPT Ân Thi Hưng Yên'], ['hoa', 'Tóm tắt lý thuyết ôn tập cuối kì 1 Hóa học 12 năm 2027'],
+  ['ly', 'Đề thi thử môn Vật lí năm 2027 trường THPT Việt Đức Hà Nội'], ['ly', 'Đề khảo sát chất lượng Vật Lý 11 năm 2027'], ['ly', 'Đề khảo sát địa lý 12 năm 2027'],
   ['sinh', 'Đề thi chọn học sinh khảo sát 2027 môn Toán'], ['sinh', 'Đề thi thử tốt nghiệp THPT 2026 môn Sinh học'], ['sinh', 'Đề khảo sát môn Sinh học 12 năm 2027'],
-].map(([s, t]) => paperKind(t, s, '2027')), ['trial', 'test', null, null, null, 'trial', null, null, null, 'trial']);
+].map(([s, t]) => paperKind(t, s, '2027')), ['trial', 'test', null, null, null, 'trial', null, 'trial', null, null, null, null, 'trial']);
 const dailyPack = { id: 'cau-kho-toan', questions: ['2026-12-24', '2026-12-26', '2026-12-25'].map((id) => ({ id })) };
 is('daily question is the newest up to today', dailyQuestions([dailyPack], [{ answers: [{ packId: 'cau-kho-toan', questionId: '2026-12-25' }] }], '2026-12-25').map((d) => [d.question.id, d.done]), [['2026-12-25', true]]);
 
@@ -204,6 +205,7 @@ is('level of a question on its own', [guessLevelAlone('toan', 'choice'), guessLe
   is('total needs all three subjects', days.map((d) => [d.total, d.change]), [[null, null], [null, null], [24, null], [24.5, 0.5]]);
   is('change over 7 days, or since the first total', [totalNow(days, '2027-01-13'), totalNow(days, '2027-01-12').since, totalNow(days.slice(0, 3), '2027-01-03').change], [{ total: 24.5, change: 0.5, since: null, missing: [] }, null, null]);
   is('subjects still missing', [totalNow(days.slice(0, 1), '2027-01-01').missing, totalNow([], '2027-01-01').missing], [['hoa', 'sinh'], ['toan', 'hoa', 'sinh']]);
+  is('total of the chosen subjects', [scoreDays(list, ['toan', 'hoa']).at(-1).total, totalNow(scoreDays(list, ['toan', 'ly']), '2027-01-13', ['toan', 'ly']).missing], [15.5, ['ly']]);
   is('work of a day', workDays([{ on: '2027-01-01', answers: [{ points: 0.25, max: 0.25 }, { points: 0, max: 0.25 }] }], [{ history: [{ on: '2027-01-01', correct: true }, { on: '2027-01-01', correct: false, inRun: true }] }]).map((d) => [d.questions, d.rate, d.reviews, d.right]), [[2, 50, 1, 1]]);
 }
 
