@@ -1,18 +1,20 @@
 // Own files: newest first, saved copy when offline. Libraries and fonts are pinned, so the saved copy is used first.
-const CACHE = 'on-thi-9plus-7';
+const CACHE = 'on-thi-9plus-14';
 const KATEX = 'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/';
+const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/';
 const FONT_CSS = 'https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;800&display=swap';
 const LIBRARIES = ['https://cdn.jsdelivr.net', 'https://fonts.googleapis.com', 'https://fonts.gstatic.com'];
 
 const OWN = [
   './', 'style.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png',
-  ...['answer-key', 'answer-reader', 'app', 'backup', 'built-in', 'card', 'daily', 'dates', 'db', 'exam-format', 'html', 'level', 'level-field', 'level-guess', 'marked-options', 'news', 'pack', 'paper-pages', 'question', 'runs', 'schedule', 'scoring', 'solutions', 'stats', 'topic-guess'].map((n) => `js/${n}.js`),
-  ...['import', 'mistake-form', 'mistakes', 'news', 'paper', 'pick', 'practice', 'result', 'review', 'run', 'settings', 'today', 'topics'].map((n) => `js/views/${n}.js`),
+  ...['answer-key', 'answer-reader', 'app', 'backup', 'built-in', 'card', 'daily', 'dates', 'day-grid', 'db', 'effects', 'exam-format', 'exam-time', 'html', 'level', 'level-field', 'level-guess', 'line-chart', 'marked-options', 'news', 'pack', 'paper-pages', 'paper-parts', 'progress', 'question', 'reminder', 'review-queue', 'runs', 'schedule', 'scoring', 'solutions', 'stats', 'topic-guess'].map((n) => `js/${n}.js`),
+  ...['import', 'mistake-form', 'mistakes', 'news', 'paper', 'pick', 'practice', 'progress', 'result', 'review', 'run', 'settings', 'today', 'topics'].map((n) => `js/views/${n}.js`),
   'de-tu-soan/toan-01.json',
   ...['toan', 'hoa', 'sinh'].map((n) => `cau-kho/${n}.json`),
   ...['toan', 'hoa', 'sinh'].map((n) => `mau/${n}.json`),
 ];
 const EXTRA = [
+  PDFJS + 'pdf.min.mjs', PDFJS + 'pdf.worker.min.mjs',
   FONT_CSS, KATEX + 'katex.min.css', KATEX + 'katex.min.js', KATEX + 'contrib/mhchem.min.js',
   ...['Main-Regular', 'Main-Bold', 'Main-Italic', 'Math-Italic', 'AMS-Regular', 'Size1-Regular', 'Size2-Regular', 'Size3-Regular', 'Size4-Regular'].map((n) => `${KATEX}fonts/KaTeX_${n}.woff2`),
 ];

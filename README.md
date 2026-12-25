@@ -10,10 +10,18 @@ Web app ôn thi tốt nghiệp THPT ba môn Toán, Hóa, Sinh. HTML, CSS và Jav
 - `js/news.js`: đề mới trên mạng ở `#/de-moi`. App tự đọc danh sách bài của toanmath.com, tailieuonthi.edu.vn, mathvn.com, de.math.vn, tối đa ba giờ một lần, chỉ lưu tên và link
 - Đề thiếu đáp án: câu có `unsolved: true`, chưa thi được. Nút "Nhờ Claude giải" tải về `can-giai-<id>.json` (có ảnh từng câu). Claude giải rồi ghi `dap-an/<id>.json` theo `js/solutions.js`, app tự nhận khi mở lại, chỉ điền vào câu còn trống và ghi rõ là Claude giải. Câu sai người dùng tự thêm mà chưa có đáp án cũng vậy: `can-giai-so-loi-sai.json`, trả lời vào `dap-an/so-loi-sai.json`. Giá trị người dùng đã tự đặt không bao giờ bị ghi đè
 - `js/views/pick.js`: chọn từng câu trong một đề để luyện, ở `#/chon-cau?id=`
+- `js/schedule.js`: ôn sau 1, 3, 7, 21 ngày, tự rút ngắn khi gần thi, 21 ngày cuối đưa cả câu đã thuộc trở lại một lần. `js/review-queue.js`: chọn câu ưu tiên, mặc định 15 câu mỗi ngày
+- `js/reminder.js`: lịch nhắc mỗi ngày qua ứng dụng Lịch, app không có máy chủ nên không tự gửi thông báo khi đang đóng
+- `js/progress.js`: tổng /30 theo ngày, mỗi môn là trung bình 5 đề đầy đủ gần nhất; trang `#/tien-bo`
+- `js/exam-time.js`: đặt giờ cho thi thử và luyện đề. Thi thử quá giờ chuẩn vẫn chấm nhưng không tính vào tổng /30
+- `js/effects.js`: khoanh đỏ, dấu tick, pháo giấy; `js/day-grid.js`: mỗi ô một ngày đến kỳ thi, tô mực ngày có học. Máy bật giảm chuyển động thì tắt hết hiệu ứng
+- Đề mới: `foundAt` là lúc app tìm thấy, `newsSeen` là lần xem gần nhất của từng môn
 - `cau-kho/`: mỗi môn một câu khó mỗi ngày, `id` là ngày. Lịch `cau-kho-moi-ngay` trong app Claude thêm câu mới, `js/daily.js` đưa vào app. Kiểm tra bằng `perl tests/check-daily.pl`
 - `mau/`: đề mẫu, cũng là ví dụ về định dạng đề
 - `tests/`: mở `/tests/` trong trình duyệt để kiểm tra phần lõi
 - `sw.js`: chạy offline. Khi thêm tệp mới, thêm tên vào `OWN` và tăng số trong `CACHE`
+- `js/backup.js`: khôi phục là gộp, mục nào sửa sau thì giữ (`updatedAt`, `at`). Bài luyện dở đi theo tệp, bài đang bấm giờ thì không
+- `js/paper-parts.js`: chia câu vào ba phần theo số in trên đề, tìm câu bị sót
 
 ## Định dạng đề
 

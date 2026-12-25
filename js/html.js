@@ -1,6 +1,7 @@
 // Small helpers shared by every screen.
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const num = (n) => Number(n).toLocaleString('vi-VN', { maximumFractionDigits: 2 });
+export const signed = (n) => (n > 0 ? `+${num(n)}` : n < 0 ? `−${num(-n)}` : '0');
 // A picture that grows on tap: small print on a phone is hard to read otherwise.
 export const figure = (src, alt) => `<div class="scroll"><button type="button" class="zoom" aria-label="Phóng to hoặc thu nhỏ ảnh"><img class="figure" src="${esc(src)}" alt="${esc(alt)}"></button></div>`;
 
@@ -56,14 +57,32 @@ export function toast(message, bad = false) {
   toastTimer = setTimeout(() => { el.className = ''; }, bad ? 9000 : 4000);
 }
 
-export function ask(message, yes, danger = false) {
+// Shows a small form over the page. Gives its data, or null when the user backs out.
+export function askForm(content, yes, danger = false) {
   const dialog = document.getElementById('ask');
-  dialog.innerHTML = `<form method="dialog"><p>${esc(message)}</p><div class="row end">
-    <button class="btn quiet" value="no">Hủy</button><button class="btn${danger ? ' danger' : ''}" value="yes">${esc(yes)}</button></div></form>`;
-  dialog.returnValue = '';
+  dialog.innerHTML = `<form method="dialog">${content}<div class="row end">
+    <button type="button" class="btn quiet" value="no">Hủy</button><button class="btn${danger ? ' danger' : ''}" value="yes">${esc(yes)}</button></div></form>`;
   dialog.showModal();
-  return new Promise((resolve) => dialog.addEventListener('close', () => resolve(dialog.returnValue === 'yes'), { once: true }));
+  const form = dialog.querySelector('form');
+  return new Promise((resolve) => {
+    // The buttons answer at once. The close event covers Esc and dialog.close(); it can arrive late, even after the next question has opened.
+    const settle = (data) => { dialog.removeEventListener('close', closed); resolve(data); };
+    const closed = () => { if (!dialog.open) settle(null); };
+    dialog.addEventListener('close', closed);
+    form.addEventListener('submit', () => settle(new FormData(form)));
+    form.querySelector('[value=no]').addEventListener('click', () => { dialog.close(); settle(null); });
+  });
 }
+
+export const ask = async (message, yes, danger) => Boolean(await askForm(`<p>${esc(message)}</p>`, yes, danger));
 
 export const pickSubject = (subjects, current, hrefOf) => `<nav class="tabs" aria-label="Môn học">${Object.entries(subjects)
   .map(([id, s]) => `<a href="${hrefOf(id)}"${id === current ? ' aria-current="true"' : ''}>${s.name}</a>`).join('')}</nav>`;
+
+export function download(blob, name) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+}

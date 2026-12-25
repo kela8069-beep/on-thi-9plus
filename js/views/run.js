@@ -1,7 +1,8 @@
 import { PARTS, SUBJECTS, topicName } from '../exam-format.js';
-import { ask, esc, typeset } from '../html.js';
+import { ask, esc, toast, typeset } from '../html.js';
 import { answerInputs, answerReview, pointsText, questionBody, readAnswer } from '../question.js';
 import { LEVELS, levelOf, showTime } from '../level.js';
+import { cross, tick } from '../effects.js';
 import { dropRun, finishRun, getRun, saveRun } from '../runs.js';
 import { isBlank, isComplete, scoreQuestion } from '../scoring.js';
 
@@ -14,13 +15,15 @@ export async function runView(root) {
   const run = await getRun();
   if (!run) { location.replace('#/luyen'); return undefined; }
   const isExam = run.kind === 'exam';
+  const timed = !!run.endsAt;
+  const low = Math.min(5, (run.minutes || 90) / 5) * 60000;     // when the clock turns red
   let done = false;
 
   // Time counts for the question on screen, while the page is visible and the answer is still open.
   let since = document.hidden ? null : Date.now();
   function countTime() {
     if (since === null) return;
-    const now = isExam ? Math.min(Date.now(), run.endsAt) : Date.now();
+    const now = timed ? Math.min(Date.now(), run.endsAt) : Date.now();
     const item = run.items[run.pos];
     if (!item.checked) item.ms = (item.ms || 0) + Math.max(0, now - since);
     since = Date.now();
@@ -29,29 +32,42 @@ export async function runView(root) {
     if (document.hidden) { countTime(); since = null; if (!done) saveRun(run); } else since = Date.now();
   }
 
-  async function finish() {
+  async function finish(timeUp = false) {
     if (done) return;
     countTime();
     done = true;
     const attempt = await finishRun(run);
+    if (!attempt) toast(`Bài "${run.title}" chưa làm câu nào nên không tính điểm.`);
+    else if (timeUp) toast('Hết giờ, app đã nộp bài.');
     location.replace(attempt ? `#/ket-qua?id=${attempt.id}` : '#/luyen');
   }
 
-  function draw() {
+  const finished = () => run.items.filter((i) => isComplete(i.question, i.answer)).length / run.items.length;
+  const isRight = (i) => i.checked && scoreQuestion(run.subject, i.question, i.answer).correct;
+  // Right answers in a row, ending at the question on screen.
+  function inARow() {
+    let n = 0;
+    while (run.pos - n >= 0 && isRight(run.items[run.pos - n])) n += 1;
+    return n;
+  }
+
+  // how: "next" or "back" slides the question in, "checked" draws the mark
+  function draw(how = '') {
     const item = run.items[run.pos];
     const q = item.question;
     const last = run.pos === run.items.length - 1;
     const result = item.checked ? scoreQuestion(run.subject, q, item.answer) : null;
+    const row = result?.correct ? inARow() : 0;
     root.innerHTML = `<main class="run">
-      <div class="runbar"><div><strong>${SUBJECTS[run.subject].name}</strong> <span>${esc(run.title)}</span></div>
-        ${isExam ? `<time id="clock" role="timer">${clock(run.endsAt - Date.now())}</time>` : ''}
+      <div class="runbar" style="--done:${finished()}"><div><strong>${SUBJECTS[run.subject].name}</strong> <span>${esc(run.title)}</span></div>
+        ${timed ? `<time id="clock" role="timer">${clock(run.endsAt - Date.now())}</time>` : ''}
         <button class="btn" id="submit">${isExam ? 'Nộp bài' : 'Kết thúc'}</button></div>
       <div class="desk">
-        <article class="paper">
+        <article class="paper ${how}">
           <div class="qhead"><h1>Câu ${run.pos + 1}</h1><p>${PARTS[q.part]}${isExam ? '' : `, ${esc(topicName(run.subject, q.topic))}${levelOf(q) ? `, ${LEVELS[levelOf(q)].toLowerCase()}` : ''}`}</p></div>
           ${questionBody(q)}
           <form id="answer">${item.checked
-            ? `<p class="verdict ${result.correct ? 'right' : 'wrong'}">${result.correct ? 'Đúng' : 'Chưa đúng'}, ${pointsText(result.points, result.max)}, làm trong ${showTime(item.ms || 0)}</p>${answerReview(q, item.answer)}`
+            ? `<p class="verdict ${result.correct ? 'right' : 'wrong'}">${result.correct ? tick(how === 'checked') : cross(how === 'checked')}<span>${result.correct ? 'Đúng' : 'Chưa đúng'}, ${pointsText(result.points, result.max)}, làm trong ${showTime(item.ms || 0)}${row >= 3 ? `<small>${row} câu đúng liên tiếp</small>` : ''}</span></p>${answerReview(q, item.answer)}`
             : answerInputs(q, item.answer)}
             <label class="check"><input type="checkbox" id="unsure"${item.unsure ? ' checked' : ''}><span>Chưa chắc chắn, đưa vào sổ lỗi sai</span></label>
           </form>
@@ -74,20 +90,21 @@ export async function runView(root) {
       item.unsure = form.querySelector('#unsure').checked;
       const button = root.querySelector(`[data-go="${run.pos}"]`);
       button.className = item.unsure ? 'unsure' : isComplete(q, item.answer) ? 'done' : '';
+      root.querySelector('.runbar').style.setProperty('--done', finished());
       return saveRun(run);
     };
-    const go = async (pos) => { await store(); run.pos = pos; await saveRun(run); draw(); window.scrollTo(0, 0); };
+    const go = async (pos) => { await store(); const how = pos > run.pos ? 'next' : pos < run.pos ? 'back' : ''; run.pos = pos; await saveRun(run); draw(how); window.scrollTo(0, 0); };
     form.addEventListener('input', store);
     form.addEventListener('submit', (e) => e.preventDefault());
     root.querySelector('#prev').addEventListener('click', () => go(run.pos - 1));
     root.querySelector('#next')?.addEventListener('click', () => go(run.pos + 1));
     root.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => go(Number(b.dataset.go))));
-    root.querySelector('#check')?.addEventListener('click', async () => { await store(); item.checked = true; await saveRun(run); draw(); });
+    root.querySelector('#check')?.addEventListener('click', async () => { await store(); item.checked = true; await saveRun(run); draw('checked'); });
     root.querySelector('#submit').addEventListener('click', async () => {
       await store();
       const blank = run.items.filter((i) => isBlank(i.question, i.answer)).length;
-      if (!isExam && blank === run.items.length && !run.items.some((i) => i.checked)) {
-        if (await ask('Bạn chưa làm câu nào. Bỏ bài luyện này?', 'Bỏ bài', true)) { done = true; await dropRun(); location.replace('#/luyen'); }
+      if (blank === run.items.length && !run.items.some((i) => i.checked)) {
+        if (await ask('Bạn chưa làm câu nào. Bỏ bài này?', 'Bỏ bài', true)) { done = true; await dropRun(); location.replace('#/luyen'); }
         return;
       }
       const open = run.items.filter((i) => !isComplete(i.question, i.answer)).length;
@@ -96,23 +113,23 @@ export async function runView(root) {
     });
   }
 
-  if (isExam && Date.now() >= run.endsAt) { await finish(); return undefined; }
+  if (timed && Date.now() >= run.endsAt) { await finish(true); return undefined; }
   draw();
   document.addEventListener('visibilitychange', onVisibility);
   const stop = () => {
     document.removeEventListener('visibilitychange', onVisibility);
     if (!done) { countTime(); saveRun(run); }
   };
-  if (!isExam) return stop;
+  if (!timed) return stop;
 
   const timer = setInterval(() => {
     const left = run.endsAt - Date.now();
     const el = root.querySelector('#clock');
-    if (el) { el.textContent = clock(left); el.classList.toggle('low', left < 5 * 60000); }
+    if (el) { el.textContent = clock(left); el.classList.toggle('low', left < low); }
     if (left <= 0) {
       clearInterval(timer);
       document.getElementById('ask').close('no');
-      finish();
+      finish(true);
     }
   }, 500);
   return () => { clearInterval(timer); stop(); };

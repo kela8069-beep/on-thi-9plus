@@ -1,6 +1,7 @@
 // One JSON file holds everything. Importing merges, so it also carries data between a phone and a computer.
 import * as db from './db.js';
 import { localDate } from './dates.js';
+import { download } from './html.js';
 import { SUBJECTS } from './exam-format.js';
 import { getLevels, isLevel } from './level.js';
 import { checkPack } from './pack.js';
@@ -9,27 +10,41 @@ const BACKUP_FORMAT = 'on-thi-9plus-backup/1';
 
 export async function exportBackup() {
   const [packs, attempts, cards, settings] = await Promise.all(db.STORES.map(db.all));
-  const data = { format: BACKUP_FORMAT, savedAt: Date.now(), packs, attempts, cards, settings: settings.filter((s) => !['run', 'news'].includes(s.id)) };
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
-  link.download = `on-thi-9plus-${localDate()}.json`;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+  const data = { format: BACKUP_FORMAT, savedAt: Date.now(), packs, attempts, cards, settings: settings.filter((s) => !['news', 'newsSeen', 'lastBackup', 'inkedOn'].includes(s.id)) };
+  download(new Blob([JSON.stringify(data)], { type: 'application/json' }), `on-thi-9plus-${localDate()}.json`);
   await db.setSetting('lastBackup', localDate());
 }
 
 const known = (r) => r && typeof r.id === 'string' && Object.hasOwn(SUBJECTS, r.subject);
 
+// Adds what is missing here. When both sides have a record, the one changed last stays, so an old file cannot undo newer work.
 async function importBackup(data) {
-  const packs = (data.packs || []).map((p) => ({ addedAt: p?.addedAt || Date.now(), ...checkPack(p).pack })).filter((p) => p.id);
+  const [packsHere, cardsHere, attemptsHere, settingsHere] = await Promise.all(['packs', 'cards', 'attempts', 'settings'].map(async (s) => new Map((await db.all(s)).map((r) => [r.id, r]))));
+  const isNewer = (theirs, mine, key) => !mine || (theirs[key] || 0) >= (mine[key] || 0);
+
+  const allPacks = (data.packs || []).map((p) => ({ addedAt: p?.addedAt || Date.now(), updatedAt: p?.updatedAt || 0, ...checkPack(p).pack })).filter((p) => p.id);
+  const packs = allPacks.filter((p) => isNewer(p, packsHere.get(p.id), 'updatedAt'));
+  const allCards = (data.cards || []).filter(known);
+  const cards = allCards.filter((c) => isNewer(c, cardsHere.get(c.id), 'updatedAt'));
   const attempts = (data.attempts || []).filter((a) => known(a) && Array.isArray(a.answers));
-  const mine = new Map((await db.all('cards')).map((c) => [c.id, c]));
-  const cards = (data.cards || []).filter((c) => known(c) && !(mine.get(c.id)?.updatedAt >= c.updatedAt));
-  const settings = (data.settings || []).filter((s) => ['examDate', 'target'].includes(s?.id));
-  const theirs = Object.entries((data.settings || []).find((s) => s?.id === 'levels')?.value || {}).filter(([, v]) => isLevel(v));
-  if (theirs.length) settings.push({ id: 'levels', value: { ...(await getLevels()), ...Object.fromEntries(theirs) } });
+
+  const theirs = new Map((data.settings || []).filter((s) => s?.id).map((s) => [s.id, s]));
+  const settings = ['examDate', 'target', 'dailyLimit'].map((id) => theirs.get(id)).filter((s) => s && isNewer(s, settingsHere.get(s.id), 'at'));
+  const levels = theirs.get('levels');
+  const chosen = Object.fromEntries(Object.entries(levels?.value || {}).filter(([, v]) => isLevel(v)));
+  if (Object.keys(chosen).length) {
+    const mine = await getLevels();
+    const newer = isNewer(levels, settingsHere.get('levels'), 'at');
+    settings.push({ id: 'levels', at: Math.max(levels.at || 0, settingsHere.get('levels')?.at || 0), value: newer ? { ...mine, ...chosen } : { ...chosen, ...mine } });
+  }
+  // An unfinished practice moves along. A timed one does not: its clock kept running.
+  const run = theirs.get('run');
+  const finished = attemptsHere.has(run?.value?.id) || attempts.some((a) => a.id === run?.value?.id);
+  if (run?.value?.kind === 'practice' && !run.value.endsAt && known(run.value) && Array.isArray(run.value.items) && !settingsHere.has('run') && !finished) settings.push(run);
+
   await db.commit({ put: { packs, attempts, cards, settings } });
-  return { ok: true, message: `Đã khôi phục ${packs.length} đề, ${attempts.length} bài làm, ${cards.length} câu sai.` };
+  const kept = allPacks.length - packs.length + allCards.length - cards.length;
+  return { ok: true, message: `Đã khôi phục ${packs.length} đề, ${attempts.length} bài làm, ${cards.length} câu sai.${kept ? ` Giữ nguyên ${kept} mục trên máy này vì mới hơn.` : ''}` };
 }
 
 export async function importFile(file) {
@@ -38,6 +53,6 @@ export async function importFile(file) {
   if (data?.format === BACKUP_FORMAT) return importBackup(data);
   const { pack, errors, warnings } = checkPack(data);
   if (!pack) return { ok: false, message: `${file.name}: ${errors.slice(0, 6).join('. ')}${errors.length > 6 ? `, và ${errors.length - 6} lỗi khác` : ''}.` };
-  await db.put('packs', { ...pack, addedAt: Date.now() });
+  await db.put('packs', { ...pack, addedAt: Date.now(), updatedAt: Date.now() });
   return { ok: true, message: `Đã nhập "${pack.title}", ${pack.questions.length} câu.${warnings.length ? ` ${warnings.length} câu chưa rõ chuyên đề.` : ''}` };
 }

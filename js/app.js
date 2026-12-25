@@ -10,6 +10,7 @@ import { review } from './views/review.js';
 import { topics } from './views/topics.js';
 import { paper } from './views/paper.js';
 import { importView } from './views/import.js';
+import { progress } from './views/progress.js';
 import { pickView } from './views/pick.js';
 import { newsView } from './views/news.js';
 import { syncSolutions } from './solutions.js';
@@ -20,11 +21,12 @@ import { settings } from './views/settings.js';
 const ROUTES = {
   '': [today, ''], luyen: [practice, 'luyen'], lam: [runView, 'luyen'], 'ket-qua': [result, 'luyen'], 'diem-giay': [paper, 'luyen'], 'nhap-de': [importView, 'luyen'], 'de-moi': [newsView, 'luyen'], 'chon-cau': [pickView, 'luyen'],
   'loi-sai': [mistakes, 'loi-sai'], 'them-loi': [mistakeForm, 'loi-sai'], 'on-lai': [review, 'loi-sai'],
-  'chuyen-de': [topics, 'chuyen-de'], 'cai-dat': [settings, 'cai-dat'],
+  'chuyen-de': [topics, 'chuyen-de'], 'tien-bo': [progress, ''], 'cai-dat': [settings, 'cai-dat'],
 };
 
 let cleanup;
 let turn = 0;
+let shownAt = 0;
 
 async function show({ keepScroll = false } = {}) {
   const mine = ++turn;
@@ -43,6 +45,8 @@ async function show({ keepScroll = false } = {}) {
   }
   if (mine !== turn) { stop?.(); return; }     // another screen was opened meanwhile
   cleanup = stop;
+  shownAt = Date.now();
+  if (!keepScroll) { screen.className = 'enter'; setTimeout(() => { screen.className = ''; }, 500); }
   document.getElementById('app').replaceChildren(screen);
   document.body.classList.toggle('focus', path === 'lam');
   document.querySelectorAll('#nav a').forEach((a) => (a.getAttribute('href') === `#/${tab}` ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
@@ -54,6 +58,10 @@ async function show({ keepScroll = false } = {}) {
 document.addEventListener('click', (e) => e.target.closest('.zoom')?.classList.toggle('big'));
 
 addEventListener('hashchange', () => show());
+// A phone keeps the app in memory, so the home page is redrawn on coming back: a new day, new papers.
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && /^#?\/?$/.test(location.hash) && Date.now() - shownAt > 30 * 60000) show({ keepScroll: true });
+});
 addEventListener('unhandledrejection', (e) => { console.error(e.reason); toast('Có lỗi khi lưu dữ liệu. Hãy tải lại trang.', true); });
 show();
 loadMath();

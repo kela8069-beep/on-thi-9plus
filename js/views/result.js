@@ -5,12 +5,17 @@ import { showDate } from '../dates.js';
 import { LEVELS, getLevels, isSlow, showTime } from '../level.js';
 import { bindLevelFields, levelField } from '../level-field.js';
 import { answerReview, pointsText, questionBody } from '../question.js';
+import { hasExtraTime } from '../exam-time.js';
 import { outOfTen } from '../scoring.js';
+import { celebrate, circled, countUp } from '../effects.js';
+import { wholeExams } from '../stats.js';
+
+const JUST_NOW = 15000;
 
 export async function result(root, params) {
   const attempt = await db.get('attempts', params.get('id') || '');
   if (!attempt) { location.replace('#/luyen'); return; }
-  const [packs, cards, levels] = await Promise.all([db.all('packs'), db.all('cards'), getLevels()]);
+  const [packs, cards, levels, attempts, target] = await Promise.all([db.all('packs'), db.all('cards'), getLevels(), db.all('attempts'), db.getSetting('target')]);
   const questionOf = new Map(packs.flatMap((p) => p.questions.map((q) => [`${p.id}/${q.id}`, q])));
   const cardOf = new Map(cards.map((c) => [c.id, c]));
   const list = attempt.answers.map((a, i) => ({ ...a, no: i + 1, key: `${a.packId}/${a.questionId}` }));
@@ -31,9 +36,23 @@ export async function result(root, params) {
       <div class="filters">${card && !isRight(a) ? `<label class="field">Lý do sai<select data-reason="${esc(a.key)}"><option value="">Chọn lý do</option>${options(Object.entries(REASONS), card.reason)}</select></label>` : ''}${q ? levelField(a.key, q, levels[a.key]) : ''}</div></div></details>`;
   };
 
+  const score = outOfTen(attempt);
+  const fresh = Date.now() - attempt.finishedAt < JUST_NOW;
+  const extraTime = hasExtraTime(attempt);
+  const counts = attempt.full && !attempt.sample && !extraTime;
+  const time = !minutes || attempt.kind === 'paper' ? '' : !attempt.minutes ? `, làm trong ${minutes} phút`
+    : `, làm trong ${minutes}/${attempt.minutes} phút${attempt.standard && attempt.standard !== attempt.minutes ? `, giờ chuẩn ${attempt.standard} phút` : ''}`;
+  const before = counts ? wholeExams(attempts, attempt.subject).filter((a) => a.finishedAt < attempt.finishedAt).map(outOfTen) : [];
+  const best = before.length ? Math.max(...before) : null;
+  const praise = !counts ? '' : [
+    best === null ? `Đề đầy đủ đầu tiên ở môn ${SUBJECTS[attempt.subject].name}.` : score > best ? `Điểm cao nhất từ trước đến nay ở môn ${SUBJECTS[attempt.subject].name}, hơn lần tốt nhất ${num(score - best)} điểm.` : '',
+    score >= target ? `Đã đạt mục tiêu ${num(target)}.` : '',
+  ].filter(Boolean).join(' ');
+  const allRight = list.length >= 5 && !review.length;
+
   root.innerHTML = `<main class="inner">
-    <div class="mark"><p class="big">${num(outOfTen(attempt))}</p><div><h1>${esc(attempt.title)}</h1>
-      <p>${SUBJECTS[attempt.subject].name}, ${showDate(attempt.on)}${minutes && attempt.kind !== 'paper' ? `, làm trong ${minutes} phút` : ''}${attempt.max === 10 ? '' : `. Được ${pointsText(attempt.score, attempt.max)}, quy về thang 10`}${attempt.sample ? '. Đề mẫu, không tính vào thống kê' : ''}</p></div></div>
+    <div class="mark"><p class="big"><span id="score">${num(score)}</span>${circled(fresh)}</p><div><h1>${esc(attempt.title)}</h1>
+      <p>${SUBJECTS[attempt.subject].name}, ${showDate(attempt.on)}${time}${attempt.max === 10 ? '' : `. Được ${pointsText(attempt.score, attempt.max)}, quy về thang 10`}${attempt.sample ? '. Đề mẫu, không tính vào thống kê' : ''}</p>${extraTime && attempt.full && !attempt.sample ? '<p>Đặt nhiều hơn giờ chuẩn nên không tính vào tổng /30.</p>' : ''}${attempt.leftOut ? `<p>Còn ${attempt.leftOut} câu chưa làm, không tính điểm.</p>` : ''}${praise ? `<p class="praise">${praise}</p>` : ''}</div></div>
     ${list.length ? `<table class="parts"><thead><tr><th>Phần</th><th>Câu</th><th>Điểm</th><th>Mất</th>${timed ? '<th>Thời gian</th>' : ''}</tr></thead><tbody>${PART_ORDER.map((part) => {
       const mine = list.filter((a) => a.part === part);
       if (!mine.length) return '';
@@ -47,6 +66,10 @@ export async function result(root, params) {
   </main>`;
   typeset(root);
   bindLevelFields(root);
+  if (fresh) {
+    requestAnimationFrame(() => countUp(root.querySelector('#score'), score));
+    if ((best !== null && score > best) || (counts && score >= target) || allRight) setTimeout(celebrate, 900);
+  }
 
   root.addEventListener('change', async (e) => {
     const id = e.target.dataset?.reason;

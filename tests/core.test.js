@@ -1,7 +1,10 @@
 // Open /tests/ in the preview. Pure functions only; nothing here touches saved data.
 import { SUBJECTS, isFullExam, minutesFor } from '../js/exam-format.js';
 import { normalizeShort, scoreQuestion } from '../js/scoring.js';
-import { afterReview, firstStep, isDue } from '../js/schedule.js';
+import { scoreDays, streakOf, studyDays, totalNow, workDays } from '../js/progress.js';
+import { reminderTimes } from '../js/reminder.js';
+import { reviewQueue } from '../js/review-queue.js';
+import { afterReview, dueDay, firstStep, isDue } from '../js/schedule.js';
 import { addDays, daysBetween } from '../js/dates.js';
 import { compare } from './toan-01.check.js';
 import { findAnswers, paperCode, textLines } from '../js/answer-reader.js';
@@ -10,10 +13,13 @@ import { guessLevel, guessLevelAlone } from '../js/level-guess.js';
 import { SHOW, readChoices, readShorts, readTrueFalse, showTrueFalse } from '../js/answer-key.js';
 import { paperKind } from '../js/news.js';
 import { dailyQuestions } from '../js/daily.js';
+import { findMissed, planParts } from '../js/paper-parts.js';
 import { guessTopic } from '../js/topic-guess.js';
 import { checkPack, isSolved } from '../js/pack.js';
 import { expectedMs, isSlow, ownLevel, rateExam, showTime, splitByLevel } from '../js/level.js';
 import { pickQuestions } from '../js/runs.js';
+import { readLimit, readMinutes } from '../js/exam-time.js';
+import { wholeExams as countedExams } from '../js/stats.js';
 import { averageScore, hardForMe, lossesByLevel, lossesByTopic, planToday } from '../js/stats.js';
 
 const lines = [];
@@ -69,8 +75,8 @@ const attempts = [
 is('average leaves out practice and samples', averageScore(attempts, 'toan'), { value: 8.5, count: 2 });
 is('lost points by topic', lossesByTopic(attempts, 'toan', '2027-01-03').map((t) => [t.id, t.lost]), [['day-so', 0.75], ['gioi-han', 0]]);
 const pack = { id: 'p', subject: 'toan', questions: [1, 2, 3].map((id) => ({ id, topic: 'day-so' })) };
-const plan = (today) => planToday({ packs: [pack], attempts, cards: [{ dueOn: '2027-01-02' }, { dueOn: '2027-02-02' }], today });
-is('plan: due, weak topic, exam not yet', [plan('2027-01-03').due.length, plan('2027-01-03').weak.id, plan('2027-01-03').exam], [1, 'day-so', null]);
+const plan = (today) => planToday({ packs: [pack], attempts, today });
+is('plan: weak topic, exam not yet', [plan('2027-01-03').weak.id, plan('2027-01-03').exam], ['day-so', null]);
 is('plan: exam after 5 days', plan('2027-01-07').exam?.id, 'p');
 
 // Difficulty and time
@@ -167,6 +173,62 @@ is('Claude fills an empty card', pickCard(solveCard(added, byClaude)), ['B\nVì 
 is('topic and level set by the user stay', pickCard(solveCard({ ...added, guessed: [] }, byClaude)), ['B\nVì thế', 'claude', 'khac', 2, []]);
 is('answers by the user and deleted answers stay', [solveCard({ ...added, answer: 'C' }, byClaude), solveCard({ ...added, rejected: 'B\nVì thế' }, byClaude)], [null, null]);
 is('level of a question on its own', [guessLevelAlone('toan', 'choice'), guessLevelAlone('hoa', 'truefalse'), guessLevelAlone('sinh', 'short', 'Tính xác suất')], [2, 3, 3]);
+
+// Review plan close to the exam, and a limited number a day
+{
+  const exam = '2027-06-11';
+  const finish = (start) => { let c = firstStep(start); const days = [c.dueOn]; while (!c.mastered) { c = afterReview(c, true, c.dueOn, exam); if (c.dueOn) days.push(c.dueOn); } return days; };
+  is('normal gaps far from the exam', finish('2027-01-01'), ['2027-01-02', '2027-01-05', '2027-01-12', '2027-02-02']);
+  is('shorter gaps end before the exam', [finish('2027-05-28').at(-1) < exam, finish('2027-06-05').at(-1) <= '2027-06-10'], [true, true]);
+  is('a date past the exam moves to the day before', dueDay({ dueOn: '2027-07-01' }, '2027-06-01', exam), '2027-06-10');
+  const learned = { mastered: true, step: 4, dueOn: null, history: [{ on: '2027-02-02', correct: true }] };
+  is('learned questions come back once at the end', [isDue(learned, '2027-05-20', exam), isDue(learned, '2027-05-21', exam), isDue(afterReview(learned, true, '2027-05-22', exam), '2027-05-30', exam), afterReview(learned, false, '2027-05-22', exam).mastered], [false, true, false, false]);
+  const make = (n, more = {}) => ({ id: `${n}`, subject: 'toan', topic: 'khac', dueOn: '2027-01-02', ...more });
+  const cards = [...Array.from({ length: 18 }, (_, i) => make(i)), make('hard', { history: [{ on: '2026-12-20', correct: false }] }), make('weak', { topic: 'day-so' })];
+  const q = (more) => reviewQueue({ cards, attempts, today: '2027-01-03', examDate: exam, limit: 15, ...more });
+  is('15 a day, often missed and weak topics first', [q().now.length, q().later.length, q().now.slice(0, 2).map((c) => c.id)], [15, 5, ['hard', 'weak']]);
+  is('reviews already done count', q({ cards: [...cards, make('done', { dueOn: '2027-01-06', history: [{ on: '2027-01-03', correct: true }] })] }).now.length, 14);
+  is('a bigger share when the exam is near', q({ today: '2027-06-10' }).now.length, 20);
+  const t = reminderTimes('20:00', exam, new Date('2027-01-03T21:00:00'));
+  is('reminder starts tomorrow when the hour has passed', [t.start, t.end], ['20270104T200000', '20270104T202000']);
+  is('no reminder on the exam day', reminderTimes('20:00', exam, new Date('2027-06-10T21:00:00')), null);
+}
+
+// Progress from day to day
+{
+  const at = (subject, on, score) => ({ id: subject + on, kind: 'paper', full: true, subject, on, finishedAt: 1, score, max: 10, answers: [] });
+  const list = [at('toan', '2027-01-01', 8), at('hoa', '2027-01-02', 7), at('sinh', '2027-01-03', 9), at('toan', '2027-01-12', 9), { ...at('hoa', '2027-01-12', 2), sample: true }];
+  const days = scoreDays(list);
+  is('total needs all three subjects', days.map((d) => [d.total, d.change]), [[null, null], [null, null], [24, null], [24.5, 0.5]]);
+  is('change over 7 days, or since the first total', [totalNow(days, '2027-01-13'), totalNow(days, '2027-01-12').since, totalNow(days.slice(0, 3), '2027-01-03').change], [{ total: 24.5, change: 0.5, since: null, missing: [] }, null, null]);
+  is('subjects still missing', [totalNow(days.slice(0, 1), '2027-01-01').missing, totalNow([], '2027-01-01').missing], [['hoa', 'sinh'], ['toan', 'hoa', 'sinh']]);
+  is('work of a day', workDays([{ on: '2027-01-01', answers: [{ points: 0.25, max: 0.25 }, { points: 0, max: 0.25 }] }], [{ history: [{ on: '2027-01-01', correct: true }, { on: '2027-01-01', correct: false, inRun: true }] }]).map((d) => [d.questions, d.rate, d.reviews, d.right]), [[2, 50, 1, 1]]);
+}
+
+is('streak of study days', (() => { const d = studyDays([{ on: '2027-01-01', kind: 'paper', answers: [] }, { on: '2027-01-02', kind: 'practice', answers: [{ points: 1, max: 1 }] }, { on: '2026-12-31', kind: 'practice', sample: true, answers: [{ points: 1, max: 1 }] }], [{ history: [{ on: '2027-01-03', correct: true }] }]); return [streakOf(d, '2027-01-03'), streakOf(d, '2027-01-04'), streakOf(d, '2027-01-05'), d.get('2027-01-02')]; })(), [3, 3, 0, 1]);
+
+// Exam parts from the numbers printed on the paper
+{
+  const { parts } = SUBJECTS.hoa;
+  const row = (from, to, part) => Array.from({ length: to - from + 1 }, (_, i) => ({ n: from + i, part }));
+  const show = (marks) => { const p = planParts(marks, parts); return [p.numbers.choice.length, p.numbers.truefalse.length, p.numbers.short.length, p.gaps.map((g) => `${g.part}-${g.n}`).join()]; };
+  const full = [...row(1, 18, 0), ...row(1, 4, 1), ...row(1, 6, 2)];
+  const without = (i) => full.filter((_, k) => k !== i);
+  const plain = (marks) => marks.map(({ n }) => ({ n }));
+  is('full paper', show(full), [18, 4, 6, '']);
+  is('one question missed, with headings', [show(without(4)), show(without(18)), show(without(24)), show(without(27))], [[17, 4, 6, 'choice-5'], [18, 3, 6, 'truefalse-1'], [18, 4, 5, 'short-3'], [18, 4, 5, '']]);
+  is('one question missed, no headings', [show(plain(without(19))), show(plain(without(22)))], [[18, 3, 6, 'truefalse-2'], [18, 4, 5, 'short-1']]);
+  is('numbers that run on to 28', [show(row(1, 28).filter((m) => m.n !== 20)), show([...row(1, 18, 0), ...row(19, 22, 1), ...row(23, 27, 2)])], [[18, 3, 6, 'truefalse-2'], [18, 4, 5, '']]);
+  is('two missed, one added by hand', show(full.filter((_, k) => k !== 2).map((m, k) => (k === 18 ? {} : m)).slice(0, 26)), [17, 4, 5, 'choice-3']);
+  is('photos and multiple choice only', [show(Array(20).fill({})), show(row(1, 40))], [[18, 2, 0, ''], [40, 0, 0, '']]);
+  const hit = (i, text) => findMissed(without(i), parts, (a, b) => (a === full[i - 1] && b === full[i + 1] ? [{ text }] : []));
+  is('missed line found again', [hit(19, 'Câu 2 Cho các phát biểu')?.n, hit(19, 'Mã đề 101 Câu 2. Cho')?.part, hit(27, 'Câu 6: Tính')?.n, hit(19, 'như ở câu 2.'), hit(19, 'Câu 21. Cho')], [2, 1, 6, null, null]);
+}
+
+is('skipped questions are not work', (() => { const list = [{ on: '2027-01-01', kind: 'exam', answers: [{ answer: null, points: 0, max: 1 }, { answer: [null, null, null, null], points: 0, max: 1 }] }, { on: '2027-01-02', kind: 'exam', answers: [{ answer: 'A', points: 0, max: 1 }, { answer: '', points: 0, max: 1 }] }]; return [...studyDays(list, [])]; })(), [['2027-01-02', 1]]);
+
+is('minutes typed by hand', [readMinutes(' 75 '), readMinutes('300'), readLimit(''), ...['0', '301', '7,5', '-5', 'abc', ''].map((t) => Number.isNaN(readMinutes(t)))], [75, 300, null, true, true, true, true, true, true]);
+is('extra time keeps an exam out of the total', countedExams([75, 90, 120, undefined].map((minutes, i) => ({ id: i, kind: 'exam', full: true, subject: 'toan', on: '2027-01-01', finishedAt: i, minutes, standard: 90 })), 'toan').map((a) => a.id), [3, 1, 0]);
 
 lines.push('', failed ? `${failed} FAILED` : `All passed`);
 document.getElementById('out').textContent = lines.join('\n');

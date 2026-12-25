@@ -35,11 +35,11 @@ export const commit = (changes) => run(STORES, 'readwrite', (tx) => {
   for (const [store, ids] of Object.entries(changes.remove || {})) ids.forEach((id) => tx.objectStore(store).delete(id));
 });
 
-const DEFAULTS = { examDate: '2027-06-11', target: 9 };
+const DEFAULTS = { examDate: '2027-06-11', target: 9, dailyLimit: 15 };
 export async function getSetting(id) {
   return (await get('settings', id))?.value ?? DEFAULTS[id] ?? null;
 }
-export const setSetting = (id, value) => put('settings', { id, value });
+export const setSetting = (id, value) => put('settings', { id, value, at: Date.now() });
 
 // crypto.randomUUID is missing on plain http, which a phone on the same Wi-Fi uses.
 export const newId = () => Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);

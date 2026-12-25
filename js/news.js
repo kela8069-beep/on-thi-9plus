@@ -67,6 +67,15 @@ function belongs(url, host) {
 const empty = { at: 0, items: [], failed: [] };
 export const savedNews = async () => (await db.getSetting('news')) || empty;
 
+const NEW_DAYS = 14;
+// Papers found since the user last looked at that subject. The very first listing does not count as new.
+export async function unseenPapers(news) {
+  const seen = (await db.getSetting('newsSeen')) || {};
+  const since = addDays(localDate(), -NEW_DAYS);
+  return news.items.filter((i) => i.foundAt > (seen[i.subject] || 0) && i.date >= since);
+}
+export const markSeen = async (subject) => db.setSetting('newsSeen', { ...(await db.getSetting('newsSeen')), [subject]: Date.now() });
+
 let running = null;
 // Reads the listings again when the saved copy is old. One site failing does not lose the others.
 export function refreshNews({ force = false } = {}) {
@@ -87,7 +96,7 @@ async function load(force) {
     if (result.status === 'rejected') { failed.add(site.host); return; }
     for (const { title, url, date } of result.value) {
       const kind = paperKind(title, subject, year);
-      if (kind && belongs(url, site.host) && /^\d{4}-\d\d-\d\d$/.test(date)) found.set(url, { subject, kind, title: title.slice(0, 200), url, date, host: site.host });
+      if (kind && belongs(url, site.host) && /^\d{4}-\d\d-\d\d$/.test(date)) found.set(url, { subject, kind, title: title.slice(0, 200), url, date, host: site.host, foundAt: found.get(url)?.foundAt ?? (found.has(url) || !old.at ? 0 : Date.now()) });
     }
   });
   const oldest = addDays(localDate(), -KEEP_DAYS);

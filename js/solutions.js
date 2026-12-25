@@ -5,6 +5,7 @@
 import * as db from './db.js';
 import { isWaiting } from './card.js';
 import { SUBJECTS } from './exam-format.js';
+import { download } from './html.js';
 import { isLevel } from './level.js';
 import { checkPack, isSolved } from './pack.js';
 
@@ -34,7 +35,7 @@ async function solvePack(pack) {
   const { pack: checked, errors } = checkPack({ ...pack, questions });
   if (!checked) throw new Error(errors.join('. '));
   if (JSON.stringify(checked.questions) === JSON.stringify(pack.questions)) return false;
-  await db.put('packs', { ...checked, addedAt: pack.addedAt });
+  await db.put('packs', { ...checked, addedAt: pack.addedAt, updatedAt: Date.now() });
   return true;
 }
 
@@ -72,15 +73,11 @@ export async function syncSolutions() {
   return changed;
 }
 
-function download(data) {
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([JSON.stringify({ note: 'Solve these questions, then write dap-an/<id>.json as described in js/solutions.js', ...data })], { type: 'application/json' }));
-  link.download = `can-giai-${data.id}.json`;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
-  return link.download;
+function saveQuestions(data) {
+  const text = JSON.stringify({ note: 'Solve these questions, then write dap-an/<id>.json as described in js/solutions.js', ...data });
+  download(new Blob([text], { type: 'application/json' }), `can-giai-${data.id}.json`);
 }
 
 // The questions without an answer, as one file for Claude to work through.
-export const saveForClaude = (pack) => download({ id: pack.id, subject: pack.subject, title: pack.title, questions: pack.questions.filter((q) => q.unsolved).map(({ id, part, topic, image }) => ({ id, part, topic, image })) });
-export const saveBookForClaude = (cards) => download({ id: BOOK, title: 'Sổ lỗi sai', questions: cards.filter(isWaiting).map(({ id, subject, part, topic, text, image }) => ({ id, subject, part, topic, text, image })) });
+export const saveForClaude = (pack) => saveQuestions({ id: pack.id, subject: pack.subject, title: pack.title, questions: pack.questions.filter((q) => q.unsolved).map(({ id, part, topic, image }) => ({ id, part, topic, image })) });
+export const saveBookForClaude = (cards) => saveQuestions({ id: BOOK, title: 'Sổ lỗi sai', questions: cards.filter(isWaiting).map(({ id, subject, part, topic, text, image }) => ({ id, subject, part, topic, text, image })) });

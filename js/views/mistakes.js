@@ -5,14 +5,15 @@ import { ask, esc, options, typeset } from '../html.js';
 import { cardBack, cardFront, cardTitle, isWaiting } from '../card.js';
 import { LEVELS, getLevels, levelOf } from '../level.js';
 import { bindLevelFields, levelField } from '../level-field.js';
-import { isDue } from '../schedule.js';
+import { reviewQueue } from '../review-queue.js';
+import { dueDay } from '../schedule.js';
 import { saveBookForClaude } from '../solutions.js';
 
 const PAGE = 30;
 
 export async function mistakes(root, params, refresh) {
   const day = localDate();
-  const [cards, levels] = await Promise.all([db.all('cards'), getLevels()]);
+  const [cards, levels, attempts, examDate, limit] = await Promise.all([db.all('cards'), getLevels(), db.all('attempts'), db.getSetting('examDate'), db.getSetting('dailyLimit')]);
   const level = params.get('kho') || '';
   const levelOfCard = (c) => (c.question ? levelOf(c.question, levels[c.id]) : c.level) || null;
   const subject = SUBJECTS[params.get('mon')] ? params.get('mon') : '';
@@ -23,17 +24,18 @@ export async function mistakes(root, params, refresh) {
     && (!level || String(levelOfCard(c)) === level)
     && (status === 'tat-ca' || (status === 'da-thuoc' ? c.mastered : !c.mastered)))
     .sort((a, b) => (a.dueOn || '9999').localeCompare(b.dueOn || '9999') || b.updatedAt - a.updatedAt);
-  const due = cards.filter((c) => isDue(c, day)).length;
+  const due = reviewQueue({ cards, attempts, today: day, examDate, limit }).now.length;
   const waiting = cards.filter(isWaiting).length;
 
   const when = (c) => {
-    if (c.mastered) return 'Đã thuộc';
-    const n = daysBetween(day, c.dueOn);
+    const on = dueDay(c, day, examDate);
+    if (!on) return 'Đã thuộc';
+    const n = daysBetween(day, on);
     return n <= 0 ? 'Đến hạn' : n === 1 ? 'Ngày mai' : `Sau ${n} ngày`;
   };
 
   root.innerHTML = `<main class="inner">
-    <div class="head"><h1>Sổ lỗi sai</h1><div class="row">${due ? `<a class="btn" href="#/on-lai">Ôn ${due} câu đến hạn</a>` : ''}<a class="btn quiet" href="#/them-loi${subject ? `?mon=${subject}` : ''}">Thêm câu sai</a></div></div>
+    <div class="head"><h1>Sổ lỗi sai</h1><div class="row">${due ? `<a class="btn" href="#/on-lai">Ôn ${due} câu hôm nay</a>` : ''}<a class="btn quiet" href="#/them-loi${subject ? `?mon=${subject}` : ''}">Thêm câu sai</a></div></div>
     ${cards.length ? `<form id="filter" class="filters">
       <label class="field">Môn<select name="mon"><option value="">Tất cả</option>${options(Object.entries(SUBJECTS).map(([id, s]) => [id, s.name]), subject)}</select></label>
       <label class="field">Lý do<select name="ly-do"><option value="">Tất cả</option>${options([['chua', 'Chưa ghi'], ...Object.entries(REASONS)], reason)}</select></label>
@@ -45,15 +47,16 @@ export async function mistakes(root, params, refresh) {
   </main>`;
 
   bindLevelFields(root);
-  let limit = PAGE;
+  let visible = PAGE;
   const list = root.querySelector('#cards');
   const draw = () => {
     if (!shown.length) { list.innerHTML = cards.length ? '<p class="note">Không có câu nào khớp bộ lọc.</p>' : ''; return; }
-    list.innerHTML = shown.slice(0, limit).map((c) => `<details class="qa"><summary><b>${SUBJECTS[c.subject].name}</b>
-      <span>${esc(cardTitle(c))}<small>${esc(topicName(c.subject, c.topic))}<br>${levelOfCard(c) ? `${LEVELS[levelOfCard(c)]}. ` : ''}${c.reason ? esc(REASONS[c.reason] || '') : 'Chưa ghi lý do'}${isWaiting(c) ? '. Chưa có đáp án' : ''}</small></span><em>${when(c)}</em></summary>
+    list.innerHTML = shown.slice(0, visible).map((c) => `<details class="qa"><summary><b>${SUBJECTS[c.subject].name}</b>
+      <span>${cardTitle(c)}<small>${esc(topicName(c.subject, c.topic))}<br>${levelOfCard(c) ? `${LEVELS[levelOfCard(c)]}. ` : ''}${c.reason ? esc(REASONS[c.reason] || '') : 'Chưa ghi lý do'}${isWaiting(c) ? '. Chưa có đáp án' : ''}</small></span><em>${when(c)}</em></summary>
       <div class="body" data-card="${esc(c.id)}"></div></details>`).join('')
-      + (shown.length > limit ? `<button class="btn quiet" id="more">Xem thêm ${Math.min(PAGE, shown.length - limit)} câu</button>` : '');
-    list.querySelector('#more')?.addEventListener('click', () => { limit += PAGE; draw(); });
+      + (shown.length > visible ? `<button class="btn quiet" id="more">Xem thêm ${Math.min(PAGE, shown.length - visible)} câu</button>` : '');
+    typeset(list);
+    list.querySelector('#more')?.addEventListener('click', () => { visible += PAGE; draw(); });
     // Filled on opening, so a long list of photos stays light.
     list.querySelectorAll('details').forEach((d) => d.addEventListener('toggle', () => {
       const body = d.querySelector('.body');

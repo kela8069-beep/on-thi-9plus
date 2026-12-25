@@ -1,16 +1,22 @@
 import * as db from '../db.js';
 import { exportBackup, importFile } from '../backup.js';
 import { showDate } from '../dates.js';
-import { ask, num, toast } from '../html.js';
+import { calendarFile, googleLink, reminderTimes } from '../reminder.js';
+import { ask, download, esc, num, toast } from '../html.js';
 
 export async function settings(root, params, refresh) {
-  const [examDate, target, lastBackup] = await Promise.all(['examDate', 'target', 'lastBackup'].map(db.getSetting));
+  const [examDate, target, lastBackup, limit, reminder] = await Promise.all(['examDate', 'target', 'lastBackup', 'dailyLimit', 'reminder'].map(db.getSetting));
   root.innerHTML = `<main class="inner narrow"><h1>Cài đặt</h1>
     <form id="goal" class="stack">
       <label class="field">Ngày thi<input type="date" name="examDate" value="${examDate}" required></label>
       <label class="field">Điểm mục tiêu mỗi môn<input name="target" inputmode="decimal" value="${num(target)}" required></label>
+      <label class="field">Số câu sai ôn mỗi ngày<input name="limit" inputmode="numeric" value="${limit}" required></label>
       <p class="hint">Lịch dự kiến của Bộ là 11 và 12/6/2027.</p>
       <div class="row"><button class="btn">Lưu</button></div></form>
+    <section id="remind"><h2>Nhắc ôn mỗi ngày</h2><p>Ứng dụng Lịch trên điện thoại sẽ báo vào giờ này mỗi ngày, đến hôm trước ngày thi, kể cả khi app đang đóng.</p>
+      <label class="field">Giờ nhắc<input type="time" id="time" value="${esc(reminder || '20:00')}" required></label>
+      <div class="row"><a class="btn" id="google" target="_blank" rel="noopener noreferrer">Thêm vào Google Lịch</a><button class="btn quiet" id="ics">Tải tệp lịch cho iPhone</button></div>
+      <p class="hint">Google Lịch có thể báo sớm hơn giờ đã chọn, hãy chỉnh mục Thông báo của sự kiện. Muốn đổi giờ hoặc bỏ nhắc thì sửa trong ứng dụng Lịch.</p></section>
     <section><h2>Sao lưu</h2><p>Dữ liệu chỉ nằm trong trình duyệt này. Xóa dữ liệu trình duyệt là mất hết, nên hãy tải tệp sao lưu thường xuyên. Mở tệp đó trên máy khác để chuyển dữ liệu sang.</p>
       <p class="hint">${lastBackup ? `Lần gần nhất: ${showDate(lastBackup)}` : 'Chưa sao lưu lần nào.'}</p>
       <div class="row"><button class="btn" id="export">Tải tệp sao lưu</button><label class="btn quiet" for="restore">Khôi phục từ tệp</label><input class="sr" type="file" id="restore" accept=".json,application/json"></div></section>
@@ -21,9 +27,29 @@ export async function settings(root, params, refresh) {
     const f = e.currentTarget;
     const goal = Number(f.target.value.trim().replace(',', '.'));
     if (!(goal > 0 && goal <= 10)) { toast('Điểm mục tiêu phải lớn hơn 0 và không quá 10.', true); return; }
+    const perDay = Number(f.limit.value);
+    if (!(Number.isInteger(perDay) && perDay >= 1 && perDay <= 100)) { toast('Số câu ôn mỗi ngày phải từ 1 đến 100.', true); return; }
     await db.setSetting('examDate', f.examDate.value);
     await db.setSetting('target', goal);
+    await db.setSetting('dailyLimit', perDay);
     toast('Đã lưu.');
+    refresh();
+  });
+
+  const time = root.querySelector('#time');
+  const google = root.querySelector('#google');
+  const times = () => (time.value ? reminderTimes(time.value, examDate) : null);
+  const drawLink = () => { const t = times(); if (t) google.href = googleLink(t); else google.removeAttribute('href'); };
+  const ready = () => { if (!times()) toast(time.value ? 'Ngày thi đã tới, không còn ngày nào để nhắc.' : 'Hãy chọn giờ nhắc.', true); return times(); };
+  time.addEventListener('input', drawLink);
+  drawLink();
+  google.addEventListener('click', () => { if (ready()) db.setSetting('reminder', time.value); });
+  root.querySelector('#ics').addEventListener('click', async () => {
+    const t = ready();
+    if (!t) return;
+    download(new Blob([calendarFile(t)], { type: 'text/calendar' }), 'nhac-on-cau-sai.ics');
+    await db.setSetting('reminder', time.value);
+    toast('Đã tải tệp lịch. Mở tệp rồi chọn thêm vào Lịch.');
   });
   root.querySelector('#export').addEventListener('click', async () => { await exportBackup(); refresh(); });
   root.querySelector('#restore').addEventListener('change', async (e) => {

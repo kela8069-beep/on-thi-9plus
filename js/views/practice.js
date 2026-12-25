@@ -1,12 +1,14 @@
 import * as db from '../db.js';
 import { PARTS, SUBJECTS, isFullExam, minutesFor } from '../exam-format.js';
 import { ask, esc, num, options, pickSubject, toast } from '../html.js';
+import { TIME_ERROR, askExamTime, limitField, readLimit } from '../exam-time.js';
 import { importFile } from '../backup.js';
 import { LEVELS, getLevels, rateExam } from '../level.js';
 import { hardForMe } from '../stats.js';
 import { getRun, pickQuestions, startExam, startPractice } from '../runs.js';
 import { outOfTen } from '../scoring.js';
 import { isDaily } from '../daily.js';
+import { savedNews, unseenPapers } from '../news.js';
 import { isSolved } from '../pack.js';
 import { saveForClaude } from '../solutions.js';
 
@@ -17,6 +19,7 @@ export async function practice(root, params, refresh) {
   const subject = SUBJECTS[params.get('mon')] ? params.get('mon') : 'toan';
   const sort = SORTS[params.get('xep')] ? params.get('xep') : 'moi';
   const [allPacks, attempts, run, levels] = await Promise.all([db.all('packs'), db.all('attempts'), getRun(), getLevels()]);
+  const fresh = (await unseenPapers(await savedNews())).filter((i) => i.subject === subject).length;
   const packs = allPacks.filter((p) => p.subject === subject).sort((a, b) => b.addedAt - a.addedAt);
   const exams = packs.filter((p) => !isDaily(p));
   const rating = new Map(packs.map((p) => [p.id, rateExam(p, levels)]));
@@ -31,7 +34,7 @@ export async function practice(root, params, refresh) {
     <div class="head"><h1>Luyện đề</h1><div class="row">
       <a class="btn" href="#/nhap-de?mon=${subject}">Nhập đề</a>
       <a class="btn quiet" href="#/diem-giay?mon=${subject}">Ghi điểm đề giấy</a>
-      <a class="btn quiet" href="#/de-moi?mon=${subject}">Đề mới nhất</a></div></div>
+      <a class="btn quiet" href="#/de-moi?mon=${subject}">Đề mới nhất${fresh ? ` (${fresh})` : ''}</a></div></div>
     ${pickSubject(SUBJECTS, subject, (id) => `#/luyen?mon=${id}&xep=${sort}`)}
     ${run ? `<p class="note">Bạn còn bài "${esc(run.title)}" đang làm dở. <a href="#/lam">Làm tiếp</a></p>` : ''}
     ${packs.length ? `
@@ -41,6 +44,7 @@ export async function practice(root, params, refresh) {
           <label class="field">Dạng câu<select name="part"><option value="">Tất cả</option>${options(Object.entries(PARTS))}</select></label>
           <label class="field">Độ khó<select name="level"><option value="">Tất cả</option>${options([['mine', 'Khó với bạn'], ['hard', 'Mức 3 và 4'], ...Object.entries(LEVELS)])}</select></label>
           <label class="field">Số câu<select name="count">${options([['5', '5'], ['10', '10'], ['20', '20']], '10')}</select></label>
+          ${limitField}
           <button class="btn">Bắt đầu</button>
         </form><p class="hint" id="found" aria-live="polite"></p></section>` : ''}
     ${exams.length ? `<section><div class="head"><h2>Thi thử bấm giờ</h2>${exams.length > 1 ? `<label class="field inline">Xếp theo<select id="sort">${options(Object.entries(SORTS), sort)}</select></label>` : ''}</div><ul class="list">${exams.map((p) => {
@@ -78,16 +82,20 @@ export async function practice(root, params, refresh) {
     count();
     drill.addEventListener('submit', async (e) => {
       e.preventDefault();
+      const minutes = readLimit(drill.minutes.value);
+      if (Number.isNaN(minutes)) { toast(TIME_ERROR, true); return; }
       if (!(await okToReplace(run))) return;
-      if (await startPractice(packs, filter(), Number(drill.count.value), context)) location.hash = '#/lam';
+      if (await startPractice(packs, filter(), Number(drill.count.value), context, minutes)) location.hash = '#/lam';
     });
   }
 
   root.querySelector('#sort')?.addEventListener('change', (e) => { location.hash = `#/luyen?mon=${subject}&xep=${e.target.value}`; });
 
   root.querySelectorAll('[data-exam]').forEach((b) => b.addEventListener('click', async () => {
-    if (!(await okToReplace(run))) return;
-    await startExam(packs.find((p) => p.id === b.dataset.exam));
+    const pack = packs.find((p) => p.id === b.dataset.exam);
+    const minutes = await askExamTime(pack, run);
+    if (!minutes) return;
+    await startExam(pack, minutes);
     location.hash = '#/lam';
   }));
 

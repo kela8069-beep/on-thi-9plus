@@ -70,7 +70,7 @@ export async function mistakeForm(root, params) {
   drawImage();
 
   form.text?.addEventListener('input', drawGuess);
-  form.part?.addEventListener('change', drawGuess);
+  form.elements.part?.addEventListener('change', drawGuess);     // form.part alone is something else when there is no such field
   form.subject?.addEventListener('change', () => { subject = form.subject.value; drawTopics(); });
   root.querySelector('#nophoto')?.addEventListener('click', () => { image = null; drawImage(); });
   root.querySelector('#photo')?.addEventListener('change', async (e) => {

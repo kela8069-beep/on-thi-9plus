@@ -11,7 +11,7 @@ export async function addBuiltIn() {
     const { pack } = checkPack(await (await fetch(path)).json());
     if (!pack) throw new Error(`${path} is not a valid pack`);
     added.push(id);
-    await db.commit({ put: { packs: [{ ...pack, addedAt: Date.now() }], settings: [{ id: 'builtIn', value: added }] } });
+    await db.commit({ put: { packs: [{ ...pack, addedAt: Date.now(), updatedAt: 0 }], settings: [{ id: 'builtIn', value: added }] } });
   }
   return missing.length;
 }

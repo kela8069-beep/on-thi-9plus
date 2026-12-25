@@ -1,4 +1,7 @@
 // Turns a PDF or photos into page canvases, and finds where each question starts when the PDF has real text.
+import { PART_ORDER } from './exam-format.js';
+import { findMissed } from './paper-parts.js';
+
 const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/';
 const PAGE_WIDTH = 1200;
 const MAX_PAGES = 24;       // drawn as pictures
@@ -6,6 +9,9 @@ const MAX_TEXT_PAGES = 90;  // read for the answer key
 
 const QUESTION = /^c[âa]u\s*(\d{1,2})(?!\d)\s*[.:)\]([]/i;
 const END = /^(lời giải|hướng dẫn giải|bảng đáp án|đáp án|phần\s+(?:i{1,3}|[123])\b|[-–—_.\s]*hết[-–—_.\s]*$)/i;
+
+const PART = /^ph[ầa]n\s+(i{1,3}|[123])(?![\p{L}\d])/iu;
+const PAPER_END = /^[-–—_.\s]*hết[-–—_.\s]*$/i;
 
 let loading;
 function loadPdfJs() {
@@ -99,8 +105,24 @@ export async function readPdfLines(file) {
   return all;
 }
 
-// wanted: how many questions the exam should have. Pages are drawn until they are all found and closed; later pages are only read.
-export async function readPdf(file, wanted, onProgress = () => {}) {
+// Adds the questions whose number is missing in the row, when their line can still be found.
+function addMissed(pages, marks, parts) {
+  const between = (from, to) => pages.flatMap((p, page) => p.lines.filter((l) => {
+    const y = l.y - l.height * 0.3;
+    return (!from || page > from.page || (page === from.page && y > from.y + l.height * 1.6)) && (!to || page < to.page || (page === to.page && y < to.y));
+  }).map((line) => ({ line, page, text: line.text })));
+  for (let i = 0; i < 40; i++) {
+    const hit = findMissed(sortMarks(marks).filter((m) => m.kind === 'question'), parts, between);
+    if (!hit) return;
+    const { line, page } = hit.line;
+    marks.push({ page, y: gapAbove(line, pages[page].ink), kind: 'question', n: hit.n, part: hit.part });
+  }
+}
+
+// parts: the official parts of the subject. Pages are drawn until all questions are found and closed; later pages are only read.
+export async function readPdf(file, parts, onProgress = () => {}) {
+  const wanted = PART_ORDER.reduce((sum, p) => sum + parts[p].count, 0);
+  let part;
   const doc = await openPdf(file);
   const text = [];
   const pages = [];
@@ -121,6 +143,8 @@ export async function readPdf(file, wanted, onProgress = () => {}) {
       const { ink } = printed;
       pages.push({ canvas, ...printed, lines });
       for (const line of lines) {
+        const heading = PART.exec(line.text)?.[1].toLowerCase();
+        if (heading) part = Math.max(part ?? 0, (Number(heading) || heading.length) - 1);
         const isQuestion = QUESTION.test(line.text);
         if (!isQuestion && !(END.test(line.text) && found && marks.at(-1)?.kind === 'question')) continue;
         if (isQuestion && found === wanted) {
@@ -128,12 +152,13 @@ export async function readPdf(file, wanted, onProgress = () => {}) {
           closed = true;
           break;
         }
-        marks.push({ page: pages.length - 1, y: gapAbove(line, ink), kind: isQuestion ? 'question' : 'end' });
+        marks.push({ page: pages.length - 1, y: gapAbove(line, ink), kind: isQuestion ? 'question' : 'end', ...(isQuestion && { n: Number(QUESTION.exec(line.text)[1]), part }) });
         if (isQuestion) found += 1;
-        else if (found === wanted) { closed = true; break; }
+        else if (found === wanted || (PAPER_END.test(line.text) && found >= wanted * 0.6)) { closed = true; break; }
       }
     }
   } finally { doc.destroy(); }
+  addMissed(pages, marks, parts);
   return { pages, marks, text, cutShort: doc.numPages > MAX_PAGES && !closed };
 }
 

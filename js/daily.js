@@ -17,7 +17,7 @@ export async function syncDaily() {
       if (!pack || pack.id !== packId(subject) || pack.subject !== subject) { console.warn(`cau-kho/${subject}.json skipped:`, errors); continue; }
       const old = await db.get('packs', pack.id);
       if (old && JSON.stringify(old.questions) === JSON.stringify(pack.questions)) continue;
-      await db.put('packs', { ...pack, addedAt: old?.addedAt || Date.now() });
+      await db.put('packs', { ...pack, addedAt: old?.addedAt || Date.now(), updatedAt: 0 });
       changed = true;
     } catch (error) { console.warn(`cau-kho/${subject}.json was not read:`, error.message); }
   }

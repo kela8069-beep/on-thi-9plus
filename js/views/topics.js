@@ -1,7 +1,7 @@
 import * as db from '../db.js';
 import { PARTS, REASONS, SUBJECTS, topicName } from '../exam-format.js';
 import { localDate, showDate } from '../dates.js';
-import { esc, num, pickSubject, toast } from '../html.js';
+import { ask, esc, num, pickSubject } from '../html.js';
 import { LEVELS, getLevels, showTime } from '../level.js';
 import { RECENT_DAYS, hardForMe, lossesByLevel, lossesByPart, lossesByTopic, real } from '../stats.js';
 import { getRun, pickQuestions, startPractice } from '../runs.js';
@@ -38,7 +38,7 @@ export async function topics(root, params) {
   const history = real(attempts).filter((a) => a.subject === subject).sort((a, b) => (a.on === b.on ? b.finishedAt - a.finishedAt : a.on < b.on ? 1 : -1));
   const untouched = Object.keys(SUBJECTS[subject].topics).filter((t) => t !== 'khac' && !byTopic.some((b) => b.id === t));
 
-  root.innerHTML = `<main class="inner"><h1>Chuyên đề</h1>${pickSubject(SUBJECTS, subject, (id) => `#/chuyen-de?mon=${id}`)}
+  root.innerHTML = `<main class="inner"><div class="head"><h1>Chuyên đề</h1><a class="btn quiet" href="#/tien-bo">Tiến bộ</a></div>${pickSubject(SUBJECTS, subject, (id) => `#/chuyen-de?mon=${id}`)}
     <section><h2>${lost.length ? `Mất điểm nhiều nhất ở ${esc(topicName(subject, lost[0].id))}` : 'Điểm mất theo chuyên đề'}</h2>
       ${lost.length ? `<p class="hint">Tổng điểm mất trong ${RECENT_DAYS} ngày qua, gồm thi thử và luyện trong app.</p>${bars(lost.map((t) => ({
         name: topicName(subject, t.id), value: t.lost, detail: `${t.count} câu đã làm, đạt ${Math.round(((t.max - t.lost) / t.max) * 100)}% số điểm`,
@@ -50,7 +50,7 @@ export async function topics(root, params) {
       ${bars(byLevel.map((l) => ({ name: LEVELS[l.id], value: l.lost, detail: `trên ${num(l.max)} điểm đã làm${l.count ? `, trung bình ${showTime(l.ms / l.count)} mỗi câu` : ''}` })), 'điểm')}</section>` : ''}
     ${tough.length ? `<section><div class="head"><h2>${tough.length} câu khó với riêng bạn</h2><button class="btn quiet" id="tough">Luyện ${Math.min(10, tough.length)} câu</button></div>
       <p class="hint">Lần làm gần nhất bị sai, chưa chắc hoặc lâu hơn gấp rưỡi dự kiến.</p>
-      <ul class="list">${tough.slice(0, 8).map((a) => `<li><div><h3>${esc(cardTitle({ question: questionOf.get(a.key) }))}</h3><p>${[a.wrong ? `mất ${num(a.max - a.points)} điểm` : a.unsure ? 'đúng nhưng chưa chắc' : 'đúng nhưng chậm', a.ms ? `làm ${showTime(a.ms)}${a.expectedMs ? `, dự kiến ${showTime(a.expectedMs)}` : ''}` : ''].filter(Boolean).join(', ')}</p></div></li>`).join('')}</ul></section>` : ''}
+      <ul class="list">${tough.slice(0, 8).map((a) => `<li><div><h3>${cardTitle({ question: questionOf.get(a.key) })}</h3><p>${[a.wrong ? `mất ${num(a.max - a.points)} điểm` : a.unsure ? 'đúng nhưng chưa chắc' : 'đúng nhưng chậm', a.ms ? `làm ${showTime(a.ms)}${a.expectedMs ? `, dự kiến ${showTime(a.expectedMs)}` : ''}` : ''].filter(Boolean).join(', ')}</p></div></li>`).join('')}</ul></section>` : ''}
     ${reasons.length ? `<section><h2>Theo lý do sai</h2>${bars(reasons, 'câu')}</section>` : ''}
     ${open.size ? `<section><h2>Câu sai đang ôn</h2><p>${[...open].sort((a, b) => b[1] - a[1]).map(([t, n]) => `${esc(topicName(subject, t))}: ${n}`).join('. ')}.</p></section>` : ''}
     ${byTopic.length && untouched.length ? `<section><h2>Chưa luyện trong ${RECENT_DAYS} ngày</h2><p>${untouched.map((t) => esc(topicName(subject, t))).join('. ')}.</p></section>` : ''}
@@ -58,7 +58,7 @@ export async function topics(root, params) {
   </main>`;
 
   const drill = async (filter) => {
-    if (run) { toast('Bạn còn một bài đang làm dở. Hãy làm xong bài đó trước.', true); return; }
+    if (run && !(await ask(`Bài "${run.title}" đang làm dở sẽ bị bỏ. Bắt đầu bài mới?`, 'Bắt đầu bài mới', true))) return;
     const context = { levels, personal: new Set(tough.map((a) => a.key)) };
     if (await startPractice(own, { subject, ...filter }, 10, context)) location.hash = '#/lam';
   };

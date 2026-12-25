@@ -1,7 +1,8 @@
 // Choose single questions of one paper and practise just those.
 import * as db from '../db.js';
 import { PARTS, SUBJECTS, topicName } from '../exam-format.js';
-import { ask, esc, figure, rich, typeset } from '../html.js';
+import { ask, esc, figure, rich, toast, typeset } from '../html.js';
+import { TIME_ERROR, limitField, readLimit } from '../exam-time.js';
 import { LEVELS, getLevels, keyOf, levelOf } from '../level.js';
 import { getRun, startChosen } from '../runs.js';
 
@@ -26,6 +27,7 @@ export async function pickView(root, params) {
       <ul class="list pick-list">${rows.map(({ q, i, level, status }) => `<li><label class="check"><input type="checkbox" name="q" value="${i}"${q.unsolved ? ' disabled' : ''}>
         <span><b>Câu ${i + 1}</b><small>${[PARTS[q.part], topicName(pack.subject, q.topic), level && LEVELS[level], q.unsolved ? 'Chưa có đáp án' : STATUS[status]].filter(Boolean).map(esc).join('. ')}</small></span></label>
         <button type="button" class="btn text small" data-peek="${i}" aria-expanded="false" aria-label="Xem đề câu ${i + 1}">Xem đề</button><div class="peek" hidden></div></li>`).join('')}</ul>
+      <div class="filters">${limitField}</div>
       <div class="sticky"><button class="btn" id="go" disabled>Chọn ít nhất một câu</button></div></form></main>`;
 
   const form = root.querySelector('#pick');
@@ -59,8 +61,10 @@ export async function pickView(root, params) {
   });
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const minutes = readLimit(form.minutes.value);
+    if (Number.isNaN(minutes)) { toast(TIME_ERROR, true); return; }
     if (run && !(await ask(`Bài "${run.title}" đang làm dở sẽ bị bỏ. Bắt đầu bài mới?`, 'Bắt đầu bài mới', true))) return;
-    await startChosen(pack, chosen());
+    await startChosen(pack, chosen(), minutes);
     location.hash = '#/lam';
   });
 }
