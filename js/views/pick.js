@@ -6,26 +6,26 @@ import { TIME_ERROR, limitField, readLimit } from '../exam-time.js';
 import { LEVELS, getLevels, keyOf, levelOf } from '../level.js';
 import { getRun, startChosen } from '../runs.js';
 
-const STATUS = { new: 'Chưa làm', wrong: 'Lần gần nhất sai', right: 'Đã đúng' };
+const STATUS = { new: 'Chưa làm', wrong: 'Lần gần nhất sai', right: 'Đã đúng', waiting: 'Đã làm, chờ đáp án' };
 
 export async function pickView(root, params) {
   const [pack, attempts, levels, run] = await Promise.all([db.get('packs', params.get('id') || ''), db.all('attempts'), getLevels(), getRun()]);
   if (!pack) { location.replace('#/luyen'); return; }
   const last = new Map();
   [...attempts].sort((a, b) => a.finishedAt - b.finishedAt).forEach((a) => a.answers.forEach((x) => { if (x.packId === pack.id) last.set(x.questionId, x.points === x.max ? 'right' : 'wrong'); }));
+  attempts.forEach((a) => a.waiting?.forEach((x) => { if (x.packId === pack.id) last.set(x.questionId, 'waiting'); }));
   const rows = pack.questions.map((q, i) => ({ q, i, level: levelOf(q, levels[keyOf(pack.id, q.id)]), status: last.get(q.id) || 'new' }));
-  const open = rows.filter((r) => !r.q.unsolved);
 
   const sets = [
     ['Tất cả', () => true], ['Chưa làm', (r) => r.status === 'new'], ['Từng sai', (r) => r.status === 'wrong'], ['Câu 8+ và 9+', (r) => r.level >= 3],
     ...Object.entries(PARTS).map(([part, name]) => [name, (r) => r.q.part === part]),
-  ].map(([name, fits]) => ({ name, fits, count: open.filter(fits).length })).filter((s) => s.count);
+  ].map(([name, fits]) => ({ name, fits, count: rows.filter(fits).length })).filter((s) => s.count);
 
   root.innerHTML = `<main class="inner"><h1>Chọn câu</h1><p>${SUBJECTS[pack.subject].name}: ${esc(pack.title)}</p>
     <form id="pick"><p class="hint">Bấm một nhóm để chọn nhanh, hoặc đánh dấu từng câu. Bấm Xem đề để đọc câu hỏi trước.</p>
       <div class="row">${sets.map((s, n) => `<button type="button" class="btn quiet small" data-set="${n}">${s.name} (${s.count})</button>`).join('')}<button type="button" class="btn text small" data-set="none">Bỏ chọn</button></div>
-      <ul class="list pick-list">${rows.map(({ q, i, level, status }) => `<li><label class="check"><input type="checkbox" name="q" value="${i}"${q.unsolved ? ' disabled' : ''}>
-        <span><b>Câu ${i + 1}</b><small>${[PARTS[q.part], topicName(pack.subject, q.topic), level && LEVELS[level], q.unsolved ? 'Chưa có đáp án' : STATUS[status]].filter(Boolean).map(esc).join('. ')}</small></span></label>
+      <ul class="list pick-list">${rows.map(({ q, i, level, status }) => `<li><label class="check"><input type="checkbox" name="q" value="${i}">
+        <span><b>Câu ${i + 1}</b><small>${[PARTS[q.part], topicName(pack.subject, q.topic), level && LEVELS[level], q.unsolved && status !== 'waiting' ? 'Chưa có đáp án' : STATUS[status]].filter(Boolean).map(esc).join('. ')}</small></span></label>
         <button type="button" class="btn text small" data-peek="${i}" aria-expanded="false" aria-label="Xem đề câu ${i + 1}">Xem đề</button><div class="peek" hidden></div></li>`).join('')}</ul>
       <div class="filters">${limitField}</div>
       <div class="sticky"><button class="btn" id="go" disabled>Chọn ít nhất một câu</button></div></form></main>`;
@@ -43,7 +43,7 @@ export async function pickView(root, params) {
   form.addEventListener('click', (e) => {
     const { set, peek } = e.target.dataset;
     if (set) {
-      boxes.forEach((b) => { const row = rows[Number(b.value)]; b.checked = set !== 'none' && !row.q.unsolved && sets[Number(set)].fits(row); });
+      boxes.forEach((b) => { const row = rows[Number(b.value)]; b.checked = set !== 'none' && sets[Number(set)].fits(row); });
       count();
     }
     if (peek) {

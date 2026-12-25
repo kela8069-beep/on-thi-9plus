@@ -4,7 +4,7 @@ import { ask, esc, num, options, typeset } from '../html.js';
 import { showDate } from '../dates.js';
 import { LEVELS, getLevels, isSlow, showTime } from '../level.js';
 import { bindLevelFields, levelField } from '../level-field.js';
-import { answerReview, pointsText, questionBody } from '../question.js';
+import { answerKept, answerReview, pointsText, questionBody } from '../question.js';
 import { bareQuestion } from '../paper-work.js';
 import { hasExtraTime } from '../exam-time.js';
 import { outOfTen } from '../scoring.js';
@@ -52,16 +52,23 @@ export async function result(root, params) {
     score >= target ? `Đã đạt mục tiêu ${num(target)}.` : '',
   ].filter(Boolean).join(' ');
   const allRight = list.length >= 5 && !review.length;
+  const waiting = attempt.waiting || [];
+  const waitingRow = (a) => {
+    const q = questionOf.get(`${a.packId}/${a.questionId}`);
+    return `<details class="qa"><summary><b>Câu ${a.place}</b><span>${PARTS[a.part]}<small>${esc(topicName(attempt.subject, a.topic))}</small></span><em>Chờ đáp án</em></summary>
+      <div class="body">${q ? `${questionBody(q)}${answerKept(q, a.answer)}<div class="row"><a class="btn quiet small" href="#/nhap-de?id=${encodeURIComponent(a.packId)}">Điền đáp án</a></div>` : '<p>Đề này đã bị xóa.</p>'}</div></details>`;
+  };
 
   root.innerHTML = `<main class="inner">
-    <div class="mark"><p class="big"><span id="score">${num(score)}</span>${circled(fresh)}</p><div><h1>${esc(attempt.title)}</h1>
-      <p>${SUBJECTS[attempt.subject].name}, ${showDate(attempt.on)}${time}${attempt.max === 10 ? '' : `. Được ${pointsText(attempt.score, attempt.max)}, quy về thang 10`}${attempt.sample ? '. Đề mẫu, không tính vào thống kê' : ''}</p>${extraTime && attempt.full && !attempt.sample ? '<p>Đặt nhiều hơn giờ chuẩn nên không tính vào tổng điểm.</p>' : ''}${attempt.leftOut ? `<p>Còn ${attempt.leftOut} câu chưa làm, không tính điểm.</p>` : ''}${praise ? `<p class="praise">${praise}</p>` : ''}</div></div>
+    <div class="mark">${attempt.max ? `<p class="big"><span id="score">${num(score)}</span>${circled(fresh)}</p>` : ''}<div><h1>${esc(attempt.title)}</h1>
+      <p>${SUBJECTS[attempt.subject].name}, ${showDate(attempt.on)}${time}${!attempt.max ? '. Chưa có điểm vì các câu này chưa có đáp án' : attempt.max === 10 ? '' : `. Được ${pointsText(attempt.score, attempt.max)}, quy về thang 10`}${attempt.sample ? '. Đề mẫu, không tính vào thống kê' : ''}</p>${extraTime && attempt.full && !attempt.sample ? '<p>Đặt nhiều hơn giờ chuẩn nên không tính vào tổng điểm.</p>' : ''}${attempt.leftOut ? `<p>Còn ${attempt.leftOut} câu chưa làm, không tính điểm.</p>` : ''}${praise ? `<p class="praise">${praise}</p>` : ''}</div></div>
     ${list.length ? `<table class="parts"><thead><tr><th>Phần</th><th>Câu</th><th>Điểm</th><th>Mất</th>${timed ? '<th>Thời gian</th>' : ''}</tr></thead><tbody>${PART_ORDER.map((part) => {
       const mine = list.filter((a) => a.part === part);
       if (!mine.length) return '';
       const sum = (key) => mine.reduce((s, a) => s + (a[key] || 0), 0);
       return `<tr><td>${PARTS[part]}</td><td>${mine.length}</td><td>${num(sum('points'))}/${num(sum('max'))}</td><td class="lost">${num(sum('max') - sum('points'))}</td>${timed ? `<td>${showTime(sum('ms'))}</td>` : ''}</tr>`;
     }).join('')}</tbody></table>` : ''}
+    ${waiting.length ? `<section><h2>${waiting.length} câu chờ đáp án</h2><p class="hint">Bài làm đã lưu, chưa tính điểm. Điền đáp án cho đề rồi lưu là app chấm các câu này.</p>${waiting.map(waitingRow).join('')}</section>` : ''}
     ${review.length ? `<section><h2>${review.length} câu cần xem lại</h2><p class="hint">${bare ? 'Đề này không có trong app. Mở từng câu và chụp câu hỏi để app nhắc bạn làm lại.' : 'Các câu này đã vào sổ lỗi sai và sẽ quay lại từ ngày mai. Chọn lý do sai để biết nên sửa thói quen nào.'}</p>${review.map(row).join('')}</section>` : list.length ? '<p class="note">Không mất điểm câu nào.</p>' : ''}
     ${slow.length ? `<section><h2>${slow.length} câu đúng nhưng chậm</h2><p class="hint">Lâu hơn gấp rưỡi thời gian dự kiến. Xem lời giải để tìm cách ngắn hơn.</p>${slow.map(row).join('')}</section>` : ''}
     ${right.length ? `<section><h2>${right.length} câu làm tốt</h2>${right.map(row).join('')}</section>` : ''}
@@ -69,7 +76,7 @@ export async function result(root, params) {
   </main>`;
   typeset(root);
   bindLevelFields(root);
-  if (fresh) {
+  if (fresh && attempt.max) {
     requestAnimationFrame(() => countUp(root.querySelector('#score'), score));
     if ((best !== null && score > best) || (counts && score >= target) || allRight) setTimeout(celebrate, 900);
   }

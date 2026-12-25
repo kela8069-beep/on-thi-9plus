@@ -63,4 +63,15 @@ export function answerReview(q, answer) {
   return `${body}${hard}${q.explain ? `<div class="explain"><h3>Lời giải</h3><p>${rich(q.explain)}</p></div>` : ''}${ai}`;
 }
 
+// The user's own answer to a question that has no right answer yet.
+export function answerKept(q, answer) {
+  if (q.part === 'choice' && !q.inImage) {
+    return `<ul class="review">${q.options.map((o, i) => `<li><b>${LETTERS[i]}</b><span>${rich(o)}</span>${LETTERS[i] === answer ? '<em>Bạn chọn</em>' : ''}</li>`).join('')}</ul>`;
+  }
+  if (q.part === 'truefalse') {
+    return `<ul class="review">${q.statements.map((s, i) => `<li><b>${'abcd'[i]})</b><span>${rich(s.text)}</span><em>${typeof answer?.[i] === 'boolean' ? `Bạn chọn ${word(answer[i]).toLowerCase()}` : 'Bạn bỏ trống'}</em></li>`).join('')}</ul>`;
+  }
+  return `<ul class="review"><li><span>${q.part === 'choice' ? 'Bạn chọn' : 'Bạn điền'}: <strong>${esc(answer)}</strong></span></li></ul>`;
+}
+
 export const pointsText = (points, max) => `${num(points)}/${num(max)} điểm`;

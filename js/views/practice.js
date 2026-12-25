@@ -62,7 +62,7 @@ export async function practice(root, params, refresh) {
         const rated = rating.get(p.id);
         return `<li><div><h3>${esc(p.title)}</h3><p>${p.questions.length} câu, ${minutesFor(subject, p.questions)} phút${isFullExam(subject, p.questions) ? '' : ', chưa đủ đề'}${best === undefined ? '' : `, cao nhất ${num(best)}`}${p.source && p.source !== p.title ? `. Nguồn: ${esc(p.source)}` : ''}</p>
           <p>${isSolved(p) ? '' : `Chờ đáp án ${p.questions.filter((q) => q.unsolved).length} câu. `}${rated ? `<b class="rating">Đề ${rated.name}</b> ${num(rated.hardPoints)} điểm ở câu 8+ và 9+, làm hết khoảng ${rated.minutes} phút${p.questions.some((q) => q.guessed) ? '. App ước tính' : ''}` : 'Chưa xếp độ khó'}</p></div>
-          <div class="row">${isSolved(p) ? `<button class="btn quiet" data-exam="${esc(p.id)}">Vào thi</button>` : `<a class="btn quiet" href="#/nhap-de?id=${encodeURIComponent(p.id)}">Điền đáp án</a>`}${p.questions.some((q) => !q.unsolved) ? `<a class="btn text" href="#/chon-cau?id=${encodeURIComponent(p.id)}">Chọn câu</a>` : ''}${isSolved(p) && p.questions.every((q) => q.inImage) ? `<a class="btn text" href="#/nhap-de?id=${encodeURIComponent(p.id)}">Sửa</a>` : ''}<button class="btn text" data-share="${esc(p.id)}">Chia sẻ</button><button class="btn text" data-remove="${esc(p.id)}">Xóa</button></div></li>`;
+          <div class="row">${isSolved(p) ? `<button class="btn quiet" data-exam="${esc(p.id)}">Vào thi</button>` : `<a class="btn quiet" href="#/nhap-de?id=${encodeURIComponent(p.id)}">Điền đáp án</a>`}<a class="btn text" href="#/chon-cau?id=${encodeURIComponent(p.id)}">Chọn câu</a>${isSolved(p) && p.questions.every((q) => q.inImage) ? `<a class="btn text" href="#/nhap-de?id=${encodeURIComponent(p.id)}">Sửa</a>` : ''}<button class="btn text" data-share="${esc(p.id)}">Chia sẻ</button><button class="btn text" data-remove="${esc(p.id)}">Xóa</button></div></li>`;
       }).join('')}</ul></section>`
       : `<div class="blank"><h3>Chưa có đề ${SUBJECTS[subject].name}</h3><p>Mở <a href="#/kho-de?mon=${subject}">Kho đề</a> để lấy đề có sẵn, hoặc bấm Nhập đề để thêm đề từ file PDF, Word hoặc ảnh. Bạn cũng có thể nạp đề mẫu 4 câu mỗi môn để xem cách app chạy.</p>
         <div class="row"><button class="btn quiet" id="samples">Nạp đề mẫu</button></div></div>`}
@@ -84,8 +84,10 @@ export async function practice(root, params, refresh) {
   if (drill) {
     const filter = () => ({ subject, topic: drill.topic.value, part: drill.part.value, level: drill.level.value });
     const count = () => {
-      const n = pickQuestions(packs, filter(), context).length;
-      root.querySelector('#found').textContent = n ? `Có ${n} câu phù hợp.` : 'Chưa có câu nào phù hợp.';
+      const found = pickQuestions(packs, filter(), context);
+      const n = found.length;
+      const open = found.filter((f) => f.question.unsolved).length;
+      root.querySelector('#found').textContent = n ? `Có ${n} câu phù hợp${open ? `, trong đó ${open} câu chưa có đáp án` : ''}.` : 'Chưa có câu nào phù hợp.';
       drill.querySelector('button').disabled = !n;
     };
     drill.addEventListener('change', count);

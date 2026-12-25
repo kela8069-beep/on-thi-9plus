@@ -6,6 +6,7 @@ import { cleanSubjects, isChosen } from './chosen.js';
 import { SUBJECTS } from './exam-format.js';
 import { getLevels, isLevel } from './level.js';
 import { checkPack } from './pack.js';
+import { gradeWaiting } from './runs.js';
 
 const BACKUP_FORMAT = 'on-thi-9plus-backup/1';
 
@@ -27,7 +28,7 @@ async function importBackup(data) {
   const packs = allPacks.filter((p) => isNewer(p, packsHere.get(p.id), 'updatedAt'));
   const allCards = (data.cards || []).filter(known);
   const cards = allCards.filter((c) => isNewer(c, cardsHere.get(c.id), 'updatedAt'));
-  const attempts = (data.attempts || []).filter((a) => known(a) && Array.isArray(a.answers));
+  const attempts = (data.attempts || []).filter((a) => known(a) && Array.isArray(a.answers) && isNewer(a, attemptsHere.get(a.id), 'updatedAt'));
 
   const theirs = new Map((data.settings || []).filter((s) => s?.id).map((s) => [s.id, s]));
   const settings = ['examDate', 'target', 'dailyLimit', 'subjects'].map((id) => theirs.get(id)).filter((s) => s && (s.id !== 'subjects' || cleanSubjects(s.value).length) && isNewer(s, settingsHere.get(s.id), 'at'));
@@ -44,6 +45,7 @@ async function importBackup(data) {
   if (run?.value?.kind === 'practice' && !run.value.endsAt && known(run.value) && Array.isArray(run.value.items) && !settingsHere.has('run') && !finished) settings.push(run);
 
   await db.commit({ put: { packs, attempts, cards, settings } });
+  await gradeWaiting();
   const kept = allPacks.length - packs.length + allCards.length - cards.length;
   return { ok: true, message: `Đã khôi phục ${packs.length} đề, ${attempts.length} bài làm, ${cards.length} câu sai.${kept ? ` Giữ nguyên ${kept} mục trên máy này vì mới hơn.` : ''}` };
 }

@@ -1,23 +1,33 @@
 // Turns a PDF, a Word file or photos into page canvases, and finds where each question starts when the file has real text.
 import { PART_ORDER } from './exam-format.js';
+import { takeMarkedOptions } from './marked-options.js';
 import { findMissed } from './paper-parts.js';
+import { findRings } from './pen-marks.js';
+import { readLines, stopReading, whiten } from './photo-text.js';
+import { openPhoto } from './photo.js';
 import { openWord } from './word-file.js';
 
+// The legacy build also runs on phones that are a few years old.
 const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/';
 const PAGE_WIDTH = 1200;
+const SHARP_WIDTH = 1700;   // for reading the text in a scan
+const PHOTO_SIDE = 2400;
+const KEY_WIDTH = 1000;     // enough to see which option is marked in an answer file
 const MAX_PAGES = 24;       // drawn as pictures
 const MAX_TEXT_PAGES = 90;  // read for the answer key
 
 const QUESTION = /^c[âa]u\s*(\d{1,2})(?!\d)\s*[.:)\]([]/i;
-const END = /^(lời giải|hướng dẫn giải|bảng đáp án|đáp án|phần\s+(?:i{1,3}|[123])\b|[-–—_.\s]*hết[-–—_.\s]*$)/i;
+const END = /^(lời giải|hướng dẫn giải|bảng đáp án|đáp án|đáp số|<?\s*key\s*=|phần\s+(?:i{1,3}|iv|[1-4])\b|[-–—_.\s]*hết[-–—_.\s]*$)/i;
 
 const PART = /^ph[ầa]n\s+(i{1,3}|[123])(?![\p{L}\d])/iu;
+// How many questions a part has, as printed under its heading.
+const COUNT = /từ\s+câu\s+(\d{1,2})\s+đến\s+(?:câu\s+)?(\d{1,2})(?!\d)/iu;
 const PAPER_END = /^[-–—_.\s]*hết[-–—_.\s]*$/i;
 
 let loading;
 function loadPdfJs() {
-  loading ||= import(`${PDFJS}build/pdf.min.mjs`).then((lib) => {
-    lib.GlobalWorkerOptions.workerSrc = `${PDFJS}build/pdf.worker.min.mjs`;
+  loading ||= import(`${PDFJS}legacy/build/pdf.min.mjs`).then((lib) => {
+    lib.GlobalWorkerOptions.workerSrc = `${PDFJS}legacy/build/pdf.worker.min.mjs`;
     return lib;
   }).catch((e) => { loading = null; throw e; });
   return loading;
@@ -34,19 +44,20 @@ function newCanvas(width, height) {
 }
 
 // rows: for each pixel row, 1 when something is printed on it. left, right: the printed columns, so white margins can go.
-function inkRows(ctx, width, height) {
+// from, to: look only between these columns, so the desk around a photographed page does not count.
+function inkRows(ctx, width, height, from = 0, to = width) {
   const { data } = ctx.getImageData(0, 0, width, height);
   const rows = new Uint8Array(height);
   let left = width;
   let right = 0;
   const dark = (x, y) => { const i = (y * width + x) * 4; return data[i] + data[i + 1] + data[i + 2] < 540; };
   for (let y = 0; y < height; y++) {
-    let x = 0;
-    while (x < width && !dark(x, y)) x += 2;
-    if (x >= width) continue;
+    let x = from;
+    while (x < to && !dark(x, y)) x += 2;
+    if (x >= to) continue;
     rows[y] = 1;
     left = Math.min(left, x);
-    let end = width - 1;
+    let end = to - 1;
     while (end > x && !dark(end, y)) end -= 2;
     right = Math.max(right, end);
   }
@@ -91,7 +102,7 @@ export function gapAbove(line, { ink, lines }) {
   return Math.max(0, best);
 }
 
-async function openPdf(file) {
+async function openPdf(file, width) {
   const lib = await loadPdfJs();
   const doc = await lib.getDocument({
     data: await file.arrayBuffer(), isEvalSupported: false,
@@ -102,13 +113,19 @@ async function openPdf(file) {
     unread: 0,
     async page(n) {
       const page = await doc.getPage(n);
-      const scale = PAGE_WIDTH / page.getViewport({ scale: 1 }).width;
+      const scale = width / page.getViewport({ scale: 1 }).width;
       const viewport = page.getViewport({ scale });
       const items = (await page.getTextContent()).items.filter((i) => i.str?.trim()).map((i) => {
         const [x, y] = viewport.convertToViewportPoint(i.transform[4], i.transform[5]);
         return { x, y, str: i.str, w: i.width * scale, h: Math.hypot(i.transform[2], i.transform[3]) * scale };
       });
-      return { items, width: viewport.width, height: viewport.height, draw: (ctx) => page.render({ canvasContext: ctx, viewport }).promise };
+      return { items, width: viewport.width, height: viewport.height, draw: (ctx) => page.render({ canvasContext: ctx, viewport }).promise,
+        async sharp() {
+          const big = page.getViewport({ scale: scale * SHARP_WIDTH / width });
+          const { canvas, ctx } = newCanvas(big.width, big.height);
+          await page.render({ canvasContext: ctx, viewport: big }).promise;
+          return canvas;
+        } };
     },
     close: () => doc.destroy(),
   };
@@ -123,20 +140,67 @@ export async function kindOf(file) {
   if (starts(0x25, 0x50, 0x44, 0x46) || file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) return 'pdf';
   return 'photo';
 }
-const openPaper = async (file) => (await kindOf(file) === 'word' ? openWord(file, PAGE_WIDTH) : openPdf(file));
+const openPhotos = (files, width) => ({
+  count: files.length,
+  unread: 0,
+  async page(n) {
+    const photo = await openPhoto(files[n - 1], PHOTO_SIDE);
+    return { items: [], width, height: photo.height * width / photo.width, sharp: () => photo };
+  },
+  close() {},
+});
+const openPaper = async (file, width = PAGE_WIDTH) => (Array.isArray(file) ? openPhotos(file, width) : await kindOf(file) === 'word' ? openWord(file, width) : openPdf(file, width));
 
-// The text of a separate answer file.
-export async function readAnswerLines(file, onProgress = () => {}) {
+// Only the text, page by page.
+export async function readTextPages(file, onProgress = () => {}) {
   const doc = await openPaper(file);
   const all = [];
   try {
     const total = Math.min(doc.count, MAX_TEXT_PAGES);
     for (let n = 1; n <= total; n++) {
       onProgress(n, total);
-      all.push(...linesOf((await doc.page(n)).items));
+      all.push(linesOf((await doc.page(n)).items));
     }
   } finally { doc.close(); }
   return all;
+}
+
+// The columns the text runs over. A few stray signs at the edges do not count.
+function textColumns(lines, width) {
+  const long = lines.filter((l) => l.text.length > 20);
+  if (long.length < 4) return [0, width];
+  const at = (list, share) => list.sort((a, b) => a - b)[Math.floor(share * (list.length - 1))];
+  const from = at(long.map((l) => l.items[0].x), 0.1) - width * 0.02;
+  const to = at(long.map((l) => l.items.at(-1).x + l.items.at(-1).w), 0.95) + width * 0.02;
+  return [Math.max(0, Math.round(from)), Math.min(width, Math.round(to))];
+}
+
+// A photo or a scanned page: finds the text in the picture, and sets the page straight. Without the reader (no network yet) the page stays as it is.
+async function readPicture(page, canvas, asKey) {
+  const sharp = whiten(await page.sharp());
+  const scale = canvas.width / sharp.width;
+  const rings = findRings(sharp);
+  let found = { lines: [], tilt: 0 };
+  let failed = false;
+  try { found = await readLines(sharp, asKey, rings); } catch (error) { console.warn('No text reader:', error); failed = true; }
+  const ctx = canvas.getContext('2d');
+  const turn = Math.abs(found.tilt) > 0.003 && Math.abs(found.tilt) < 0.2 ? -found.tilt : 0;
+  const [cx, cy, sin, cos] = [canvas.width / 2, canvas.height / 2, Math.sin(turn), Math.cos(turn)];
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(turn);
+  ctx.drawImage(sharp, -cx, -cy, canvas.width, canvas.height);
+  ctx.restore();
+  sharp.width = 0;
+  const place = (left, top) => { const [x, y] = [left * scale - cx, top * scale - cy]; return [x * cos - y * sin + cx, x * sin + y * cos + cy]; };
+  const lines = found.lines.map((l) => {
+    const y = l.y * scale - cy;
+    return { y: place(l.x, l.y)[1], height: l.height * scale, text: l.text, items: l.items.map((i) => ({ str: i.str, h: i.h * scale, w: i.w * scale, x: (i.x * scale - cx) * cos - y * sin + cx })) };
+  });
+  const moved = rings.map((r) => { const [x, y] = place(r.x + r.w / 2, r.y + r.h / 2); const [w, h] = [r.w * scale, r.h * scale]; return { ...r, x: x - w / 2, y: y - h / 2, w, h }; });
+  return { lines: lines.sort((a, b) => a.y - b.y), rings: moved, failed };
 }
 
 // Adds the questions whose number is missing in the row, when their line can still be found.
@@ -153,36 +217,77 @@ function addMissed(pages, marks, parts) {
   }
 }
 
-// parts: the official parts of the subject. Pages are drawn until all questions are found and closed; later pages are only read.
-export async function readPaper(file, parts, onProgress = () => {}) {
-  const wanted = PART_ORDER.reduce((sum, p) => sum + parts[p].count, 0);
-  let part;
-  const doc = await openPaper(file);
+// Page headers and footers come back on most pages. Without this they end up inside questions that run over two pages.
+function wipeRepeats(pages) {
+  const seen = new Map();
+  const shape = (l) => l.text.replace(/\d+/g, '#');
+  for (const p of pages) for (const s of new Set(p.lines.map(shape))) if (s.length > 5 || s === '#') seen.set(s, (seen.get(s) || 0) + 1);
+  for (const { canvas, ink, lines } of pages) {
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    for (const l of lines) {
+      if (/^(câu|[a-d]\s*[.)])/i.test(l.text) || (seen.get(shape(l)) || 0) < Math.max(2, pages.length * 0.6)) continue;
+      const top = l.y < canvas.height * 0.09 && shape(l) !== '#';
+      if (!top && l.y < canvas.height * 0.92) continue;
+      const from = top ? 0 : Math.round(l.y - l.height * 0.95);
+      const to = top ? Math.round(l.y + l.height * 0.75) : canvas.height;
+      ctx.fillRect(0, from, canvas.width, to - from);
+      ink.fill(0, from, to);
+    }
+  }
+}
+
+// Phones allow only so much canvas memory in total, so pages are given back as soon as they are not needed.
+export const freePages = (pages) => pages.forEach((p) => { p.canvas.width = 0; p.canvas.height = 0; });
+
+// official: the parts of the subject. The counts printed on the paper come first; the result says which were used.
+// Pages are drawn until all questions are found and closed; later pages are only read.
+// from, to, tail: the pages of one exam in a file with several, and where the shared key begins. after: { part, found } of the pages read before, when more photos are added. asKey: an answer file, only its marks matter.
+export async function readPaper(file, official, onProgress = () => {}, { from = 1, to = Infinity, tail = Infinity, after = null, asKey = false } = {}) {
+  const parts = Object.fromEntries(PART_ORDER.map((p) => [p, { ...official[p] }]));
+  const wantedNow = () => PART_ORDER.reduce((sum, p) => sum + parts[p].count, 0);
+  let wanted = wantedNow();
+  let part = after?.part;
+  const doc = await openPaper(file, asKey ? KEY_WIDTH : PAGE_WIDTH);
+  let blind = false;       // a picture whose text could not be read
+  let pictures = 0;
   const text = [];
   const pages = [];
   const marks = [];
-  let found = 0;
+  let found = after?.found || 0;
   let closed = false;
   try {
     const total = Math.min(doc.count, MAX_TEXT_PAGES);
-    for (let n = 1; n <= total; n++) {
-      onProgress(n, total);
+    const numbers = Array.from({ length: total }, (_, i) => i + 1).filter((n) => (n >= from && n <= to) || n >= tail);
+    for (const [i, n] of numbers.entries()) {
+      onProgress(i + 1, numbers.length);
       const page = await doc.page(n);
-      const lines = linesOf(page.items);
-      text.push(...lines);
-      if (closed || n > MAX_PAGES) continue;
+      let lines = linesOf(page.items);
+      const isPicture = !lines.length && !!page.sharp;
+      if (!isPicture) text.push(...lines);
+      if ((closed && !(isPicture && asKey)) || i >= MAX_PAGES || n > to) continue;
       const { canvas, ctx } = newCanvas(page.width, page.height);
-      await page.draw(ctx);
-      const printed = inkRows(ctx, canvas.width, canvas.height);
-      const sheet = { canvas, ...printed, lines };
+      let rings = null;
+      if (!isPicture && (!asKey || lines.some((l) => /(^|\s)[A-Da-d]\s*[.)]/.test(l.text)))) await page.draw(ctx);
+      if (isPicture) {
+        pictures += 1;
+        const read = await readPicture(page, canvas, asKey);
+        ({ lines, rings } = read);
+        blind ||= read.failed;
+        text.push(...lines);
+      }
+      const printed = inkRows(ctx, canvas.width, canvas.height, ...(isPicture ? textColumns(lines, canvas.width) : []));
+      const sheet = { canvas, ...printed, lines, rings };
       pages.push(sheet);
-      for (const line of lines) {
+      for (const [at, line] of lines.entries()) {
         const heading = PART.exec(line.text)?.[1].toLowerCase();
         if (heading) part = Math.max(part ?? 0, (Number(heading) || heading.length) - 1);
+        const [, first, last] = (heading && COUNT.exec(`${line.text} ${lines[at + 1]?.text || ''}`)) || [];
+        if (last && Number(last) >= Number(first)) { parts[PART_ORDER[part]].count = Number(last) - Number(first) + 1; wanted = wantedNow(); }
         const isQuestion = QUESTION.test(line.text);
-        if (!isQuestion && !(END.test(line.text) && found && marks.at(-1)?.kind === 'question')) continue;
+        if (!isQuestion && !(END.test(line.text) && found && (marks.at(-1)?.kind ?? 'question') === 'question')) continue;
         if (isQuestion && found === wanted) {
-          if (marks.at(-1).kind === 'question') marks.push({ page: pages.length - 1, y: gapAbove(line, sheet), kind: 'end' });
+          if ((marks.at(-1)?.kind ?? 'question') === 'question') marks.push({ page: pages.length - 1, y: gapAbove(line, sheet), kind: 'end' });
           closed = true;
           break;
         }
@@ -191,22 +296,18 @@ export async function readPaper(file, parts, onProgress = () => {}) {
         else if (found === wanted || (PAPER_END.test(line.text) && found >= wanted * 0.6)) { closed = true; break; }
       }
     }
-  } finally { doc.close(); }
+  } finally { doc.close(); if (pictures) stopReading(); }
   addMissed(pages, marks, parts);
-  return { pages, marks, text, cutShort: doc.count > MAX_PAGES && !closed, unread: doc.unread };
+  if (!asKey) wipeRepeats(pages);
+  return { pages, marks, text, parts, blind, isPicture: pictures > 0, cutShort: Math.min(doc.count, to) - from >= MAX_PAGES && !closed, unread: doc.unread };
 }
 
-export async function readPhotos(files) {
-  const pages = [];
-  for (const file of files) {
-    const bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, PAGE_WIDTH / bitmap.width);
-    const { canvas, ctx } = newCanvas(bitmap.width * scale, bitmap.height * scale);
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close();
-    pages.push({ canvas, ...inkRows(ctx, canvas.width, canvas.height), lines: [] });
-  }
-  return { pages, marks: [], text: [] };
+// A separate answer file: its text, and the options marked in color or underlined.
+export async function readKeyFile(file, official, onProgress) {
+  const { pages, marks, text, parts, blind, isPicture } = await readPaper(file, official, onProgress, { asKey: true });
+  const marked = takeMarkedOptions(pages, sortMarks(marks), parts, isPicture);
+  freePages(pages);
+  return { text, blind, isPicture, marked: marked.choice.some(Boolean) ? marked : null };
 }
 
 export const sortMarks = (marks) => marks.sort((a, b) => a.page - b.page || a.y - b.y);

@@ -1,0 +1,105 @@
+// Finds the rings people draw with a colored pen around the letter they choose, and can take them off the page again.
+const WORK_WIDTH = 1600;     // pixels; a pen line is about 3 wide here
+const REACH = 3;
+const SECTORS = 16;
+
+// Photos make pen lines pale. A highlighter is lighter still: yellow and green keep the green channel high.
+// Dark print has to be clearly colored, or the soft edges of black letters would count.
+function isPen(r, g, b) {
+  const light = r * 0.3 + g * 0.59 + b * 0.11;
+  return light < 225 && Math.max(r, g, b) - Math.min(r, g, b) > (light < 120 ? 50 : 17) && !(g > 185 && b < g - 40);
+}
+
+// box: the pixels of one stroke. True when they run around an empty middle.
+function isRing(points, { l, t, r, b }) {
+  const [w, h] = [r - l + 1, b - t + 1];
+  if (w < 18 || h < 18 || w > 110 || h > 110 || w / h > 2.2 || h / w > 2.2) return false;
+  const seen = new Set();
+  let inside = 0;
+  for (const [x, y] of points) {
+    const dx = (x - (l + r) / 2) / (w / 2);
+    const dy = (y - (t + b) / 2) / (h / 2);
+    const far = Math.hypot(dx, dy);
+    if (far < 0.45) inside += 1;
+    else if (far > 0.55) seen.add(Math.floor(((Math.atan2(dy, dx) + Math.PI) / (2 * Math.PI)) * SECTORS) % SECTORS);
+  }
+  // A hand rarely closes the ring, but "4,5" and "10" in colored print are open at the top or the bottom.
+  const closed = (a, b) => seen.has(a) || seen.has(b);
+  return seen.size >= SECTORS - 4 && closed(SECTORS / 4 - 1, SECTORS / 4) && closed((SECTORS * 3) / 4 - 1, (SECTORS * 3) / 4) && inside < points.length * 0.12 && points.length < w * h * 0.45;
+}
+
+// Print in the middle that is not part of the stroke. Signs like "4,5" in colored print have none.
+function holdsPrint(points, { l, t, r, b }, isDark) {
+  const own = new Set(points.map(([x, y]) => y * WORK_WIDTH * 2 + x));
+  let dark = 0;
+  for (let y = t; y <= b; y++) for (let x = l; x <= r; x++) {
+    if (Math.hypot((x - (l + r) / 2) / ((r - l) / 2), (y - (t + b) / 2) / ((b - t) / 2)) < 0.7 && isDark(x, y) && !own.has(y * WORK_WIDTH * 2 + x)) dark += 1;
+  }
+  return dark >= 12;
+}
+
+// Returns the boxes { x, y, w, h, color } of the rings, in pixels of the canvas.
+export function findRings(canvas) {
+  const scale = Math.min(1, WORK_WIDTH / canvas.width);
+  const [width, height] = [Math.round(canvas.width * scale), Math.round(canvas.height * scale)];
+  if (!width || !height) return [];
+  const small = document.createElement('canvas');
+  small.width = width;
+  small.height = height;
+  const ctx = small.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(canvas, 0, 0, width, height);
+  const { data } = ctx.getImageData(0, 0, width, height);
+  small.width = 0;
+  const pen = new Uint8Array(width * height);
+  for (let i = 0; i < pen.length; i++) if (isPen(data[i * 4], data[i * 4 + 1], data[i * 4 + 2])) pen[i] = 1;
+  const light = (i) => data[i * 4] * 0.3 + data[i * 4 + 1] * 0.59 + data[i * 4 + 2] * 0.11;
+  const rings = [];
+  for (let start = 0; start < pen.length; start++) {
+    if (!pen[start]) continue;
+    pen[start] = 0;
+    const queue = [start];
+    const points = [];
+    const box = { l: width, t: height, r: 0, b: 0 };
+    while (queue.length) {
+      const i = queue.pop();
+      const [x, y] = [i % width, Math.floor(i / width)];
+      points.push([x, y]);
+      box.l = Math.min(box.l, x); box.r = Math.max(box.r, x); box.t = Math.min(box.t, y); box.b = Math.max(box.b, y);
+      // A few pixels far, to cross the black print under the ring.
+      for (let dy = -REACH; dy <= REACH; dy++) for (let dx = -REACH; dx <= REACH; dx++) {
+        const [nx, ny] = [x + dx, y + dy];
+        const at = ny * width + nx;
+        if (nx >= 0 && ny >= 0 && nx < width && ny < height && pen[at]) { pen[at] = 0; queue.push(at); }
+      }
+    }
+    if (points.length > 40 && isRing(points, box) && holdsPrint(points, box, (x, y) => light(y * width + x) < 150)) rings.push({ color: data[start * 4] > data[start * 4 + 2] ? 'warm' : 'cold', x: box.l / scale, y: box.t / scale, w: (box.r - box.l + 1) / scale, h: (box.b - box.t + 1) / scale });
+  }
+  return rings;
+}
+
+// Black print under a ring stays.
+export function eraseRings(canvas, rings) {
+  const ctx = canvas.getContext('2d');
+  for (const ring of rings) {
+    const edge = Math.max(3, canvas.width / 300);
+    const [x, y, w, h] = [Math.max(0, Math.floor(ring.x - edge)), Math.max(0, Math.floor(ring.y - edge)), Math.ceil(ring.w + edge * 2), Math.ceil(ring.h + edge * 2)];
+    const image = ctx.getImageData(x, y, w, h);
+    const { data } = image;
+    for (let i = 0; i < data.length; i += 4) {
+      const top = Math.max(data[i], data[i + 1], data[i + 2]);
+      if (top - Math.min(data[i], data[i + 1], data[i + 2]) > 22 && top > 90) data[i] = data[i + 1] = data[i + 2] = 255;
+    }
+    ctx.putImageData(image, x, y);
+  }
+}
+
+// four: the option letters found in one question. Returns the letter that has the only ring, or null.
+// With three letters found, a ring in the same rows but on none of them is on the fourth.
+export function ringed(four, rings) {
+  const middle = (l) => [l.x + l.h * 0.4, l.y - l.h * 0.4];
+  const near = rings.filter((r) => four.some((l) => l.page === r.page && Math.abs(r.y + r.h / 2 - middle(l)[1]) < l.h));
+  const holds = (r, l) => l.page === r.page && middle(l)[0] > r.x - l.h * 0.3 && middle(l)[0] < r.x + r.w + l.h * 0.3 && Math.abs(r.y + r.h / 2 - middle(l)[1]) < l.h;
+  const hits = near.map((r) => four.find((l) => holds(r, l))?.letter || null);
+  if (hits.length !== 1) return null;
+  return { ring: near[0], letter: hits[0] || (four.length === 3 ? [...'ABCD'].find((c) => !four.some((l) => l.letter === c)) : null) };
+}

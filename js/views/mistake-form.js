@@ -8,6 +8,7 @@ import { LEVELS } from '../level.js';
 import { guessLevelAlone } from '../level-guess.js';
 import { firstStep } from '../schedule.js';
 import { showAnswer } from '../paper-work.js';
+import { cropPhotos } from '../crop.js';
 import { shrink } from '../photo.js';
 import { guessTopic } from '../topic-guess.js';
 
@@ -70,7 +71,7 @@ export async function mistakeForm(root, params) {
     const file = e.target.files[0];
     e.target.value = '';
     if (!file) return;
-    try { image = await shrink(file); drawImage(); } catch { toast('Không đọc được ảnh này. Hãy thử ảnh JPG hoặc PNG.', true); }
+    try { const cropped = await cropPhotos([file]); if (cropped) { image = await shrink(cropped[0]); drawImage(); } } catch { toast('Không đọc được ảnh này. Hãy thử ảnh JPG hoặc PNG.', true); }
   });
 
   form.addEventListener('submit', async (e) => {

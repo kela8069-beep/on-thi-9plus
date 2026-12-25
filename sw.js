@@ -1,13 +1,13 @@
 // Own files: newest first, saved copy when offline. Libraries and fonts are pinned, so the saved copy is used first.
-const CACHE = 'on-thi-9plus-18';
+const CACHE = 'on-thi-9plus-19';
 const KATEX = 'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/';
-const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/';
+const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/';
 const FONT_CSS = 'https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;800&display=swap';
 const LIBRARIES = ['https://cdn.jsdelivr.net', 'https://fonts.googleapis.com', 'https://fonts.gstatic.com'];
 
 const OWN = [
   './', 'style.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png',
-  ...['answer-key', 'answer-reader', 'app', 'backup', 'built-in', 'card', 'chosen', 'daily', 'dates', 'day-grid', 'db', 'effects', 'exam-format', 'exam-kind', 'exam-time', 'html', 'level', 'level-field', 'level-guess', 'line-chart', 'marked-options', 'metafile', 'news', 'pack', 'paper-pages', 'paper-parts', 'paper-source', 'paper-work', 'photo', 'progress', 'question', 'reminder', 'review-queue', 'runs', 'schedule', 'scoring', 'share', 'start-check', 'stats', 'store', 'topic-guess', 'word-file', 'word-math'].map((n) => `js/${n}.js`),
+  ...['answer-key', 'answer-pad', 'answer-reader', 'app', 'backup', 'built-in', 'card', 'chosen', 'crop', 'daily', 'dates', 'day-grid', 'db', 'effects', 'exam-format', 'exam-kind', 'exam-time', 'html', 'level', 'level-field', 'level-guess', 'line-chart', 'marked-options', 'metafile', 'news', 'pack', 'paper-files', 'paper-pages', 'paper-parts', 'paper-source', 'paper-work', 'photo', 'pen-marks', 'photo-text', 'progress', 'question', 'reminder', 'review-queue', 'runs', 'schedule', 'scoring', 'share', 'start-check', 'stats', 'store', 'topic-guess', 'word-file', 'word-math'].map((n) => `js/${n}.js`),
   ...['grade', 'import', 'mistake-form', 'mistakes', 'news', 'paper', 'pick', 'practice', 'progress', 'result', 'review', 'run', 'settings', 'store', 'today', 'topics'].map((n) => `js/views/${n}.js`),
   'de-tu-soan/toan-01.json', 'de-chung/danh-sach.json', 'kho-de/danh-sach.json',
   ...['toan', 'ly', 'hoa', 'sinh'].map((n) => `cau-kho/${n}.json`),
@@ -41,8 +41,18 @@ async function fetchAndSave(request, isOwn) {
   return response;
 }
 
+// Android: files sent here with the Share button of another app. The import page picks them up.
+const SHARED = '/__nhan/';
+async function keepShared(request) {
+  const cache = await caches.open(CACHE);
+  const files = (await request.formData()).getAll('files').filter((f) => f instanceof File && f.size);
+  await Promise.all(files.map((f, i) => cache.put(new URL(`${SHARED}${Date.now()}-${i}`, location.origin), new Response(f, { headers: { 'content-type': f.type || 'application/octet-stream', 'x-name': encodeURIComponent(f.name) } }))));
+  return Response.redirect(new URL('./#/nhap-de?nhan=1', registration.scope), 303);
+}
+
 self.addEventListener('fetch', (e) => {
   const { request } = e;
+  if (request.method === 'POST' && new URL(request.url).pathname.endsWith('/nhan-de')) { e.respondWith(keepShared(request)); return; }
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (/\/kho-de\/(?!danh-sach)/.test(url.pathname)) return;      // saved with the exams, a second copy here only takes up space

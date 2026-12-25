@@ -26,6 +26,7 @@ export async function startExam(pack, minutes) {
   await saveRun(run);
 }
 
+// Questions without an answer are included: the work on them is kept and scored later (gradeWaiting).
 // level: a number, "hard" for 3 and 4, or "mine" for the ones that are hard for this user.
 export function pickQuestions(packs, { subject, part, topic, level }, { levels = {}, personal = new Set() } = {}) {
   const fits = (packId, question) => {
@@ -37,7 +38,7 @@ export function pickQuestions(packs, { subject, part, topic, level }, { levels =
   };
   const found = packs.filter((p) => p.subject === subject)
     .flatMap((p) => p.questions.map((question) => ({ packId: p.id, sample: p.sample, question })))
-    .filter(({ packId, question }) => (!part || question.part === part) && (!topic || question.topic === topic) && !question.unsolved && fits(packId, question));
+    .filter(({ packId, question }) => (!part || question.part === part) && (!topic || question.topic === topic) && fits(packId, question));
   // Sample questions only when nothing else fits: a single one would keep the whole set out of the statistics.
   const own = found.filter((f) => !f.sample);
   return own.length ? own : found;
@@ -92,6 +93,40 @@ async function markItems(run, items, today) {
   return { answers, cards };
 }
 
+// A question that has no right answer yet: what the user did is kept aside, outside every score and statistic.
+const keepAside = ({ packId, question, answer, unsure, ms, place }) => ({ packId, questionId: question.id, topic: question.topic, part: question.part, answer, unsure: !!unsure, ms: ms || 0, place });
+
+const markPlaced = async (run, items, today) => {
+  const { answers, cards } = await markItems(run, items, today);
+  return { answers: answers.map((a, i) => ({ ...a, place: items[i].place })), cards };
+};
+
+// Scores the work that was kept aside, for questions that have an answer by now. Gives how many were scored.
+export async function gradeWaiting() {
+  const open = (await db.all('attempts')).filter((a) => a.waiting?.length);
+  if (!open.length) return 0;
+  const solved = new Map((await db.all('packs')).flatMap((p) => p.questions.filter((q) => !q.unsolved).map((q) => [keyOf(p.id, q.id), q])));
+  let count = 0;
+  // Oldest first and one at a time: the same question can be waiting in two sets, and each adds to the same mistake card.
+  for (const attempt of open.sort((a, b) => a.finishedAt - b.finishedAt)) {
+    const ready = attempt.waiting.filter((w) => solved.has(keyOf(w.packId, w.questionId)));
+    if (!ready.length) continue;
+    const { answers, cards } = await markPlaced(attempt, ready.map((w) => ({ ...w, question: solved.get(keyOf(w.packId, w.questionId)) })), localDate());
+    const all = [...attempt.answers, ...answers].sort((a, b) => a.place - b.place);
+    await db.commit({ put: { attempts: [{ ...attempt, ...sumOf(attempt, all), waiting: attempt.waiting.filter((w) => !ready.includes(w)), updatedAt: Date.now() }], cards } });
+    count += ready.length;
+  }
+  return count;
+}
+
+// An answer can be filled in while the set is still open.
+export async function freshen(run) {
+  const old = run.items.filter((i) => i.question.unsolved);
+  if (!old.length) return;
+  const packs = new Map((await db.all('packs')).map((p) => [p.id, p]));
+  old.forEach((i) => { i.question = packs.get(i.packId)?.questions.find((q) => q.id === i.question.id) || i.question; });
+}
+
 // Saves the result and puts every missed or unsure question into the mistake book.
 export async function finishRun(run) {
   const now = Date.now();
@@ -100,11 +135,13 @@ export async function finishRun(run) {
   // An exam opened by mistake says nothing about the user.
   if (run.items.every((i) => isBlank(i.question, i.answer) && !i.checked)) { await dropRun(); return null; }
   // In practice, questions never reached are left out rather than counted as wrong.
-  const items = run.kind === 'practice' ? run.items.filter((i) => i.checked || !isBlank(i.question, i.answer)) : run.items;
-  const { answers, cards } = await markItems(run, items, today);
+  const items = (run.kind === 'practice' ? run.items.filter((i) => i.checked || !isBlank(i.question, i.answer)) : run.items).map((i, n) => ({ ...i, place: n + 1 }));
+  const { answers, cards } = await markPlaced(run, items.filter((i) => !i.question.unsolved), today);
+  const waiting = items.filter((i) => i.question.unsolved).map(keepAside);
   const attempt = {
     id: run.id, title: run.title, kind: run.kind, packId: run.packId, full: run.full, ...sumOf(run, answers),
     startedAt: run.startedAt, finishedAt, on: today, minutes: run.minutes || null, standard: run.standard || null, leftOut: run.items.length - items.length,
+    ...(waiting.length ? { waiting } : {}),
   };
   await db.commit({ put: { attempts: [attempt], cards }, remove: { settings: ['run'] } });
   return attempt;

@@ -37,6 +37,7 @@ export function workDays(attempts, cards) {
   const days = new Map();
   const at = (on) => { if (!days.has(on)) days.set(on, { on, questions: 0, points: 0, max: 0, reviews: 0, right: 0 }); return days.get(on); };
   for (const a of real(attempts)) for (const x of a.answers) { const d = at(a.on); d.questions += isSkipped(x) ? 0 : 1; d.points += x.points; d.max += x.max; }
+  for (const a of real(attempts)) if (a.waiting?.length) at(a.on).questions += a.waiting.length;     // work without a score yet
   for (const c of cards.filter((c) => !c.sample)) for (const h of c.history || []) if (!h.inRun) { const d = at(h.on); d.reviews += 1; d.right += h.correct ? 1 : 0; }
   return [...days.values()].map((d) => ({ ...d, rate: d.max ? Math.round((d.points / d.max) * 100) : null })).sort((a, b) => (a.on < b.on ? 1 : -1));
 }

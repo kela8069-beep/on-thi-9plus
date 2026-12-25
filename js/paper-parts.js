@@ -35,7 +35,8 @@ function byNumber(marks, want) {
   let base = 0;       // for papers whose part II goes on counting from part I
   return marks.map((m, i) => {
     if (m.n) {
-      const next = headed && m.part !== undefined ? Math.max(part, m.part) : m.n <= printed ? Math.min(LAST, part + 1) : part;
+      const again = m.n === 1 && printed > 1 ? Math.min(LAST, part + 1) : part;     // a heading can be missing or misread, a new Câu 1 is clear enough
+      const next = headed && m.part !== undefined ? Math.max(again, m.part) : m.n <= printed ? Math.min(LAST, part + 1) : part;
       if (next !== part) { base = m.n > printed ? printed : 0; part = next; last = 0; }
       last = Math.max(last + 1, m.n - base);
       printed = m.n;

@@ -1,8 +1,13 @@
-// Papers "with answers" often print the right option in color, highlighted or underlined. This finds those marks
+// Papers "with answers" often print the right option in color, highlighted or underlined, or somebody drew a ring around it. This finds those marks
 // and then removes them from the page, so the pictures used for practice do not show the answer.
+import { planParts } from './paper-parts.js';
+import { eraseRings, findRings, ringed } from './pen-marks.js';
+
 const COLORS = { red: (r, g, b) => r > g + 60 && r > b + 60, blue: (r, g, b) => b > r + 60 && b > g + 20, green: (r, g, b) => g > r + 50 && g > b + 20, yellow: (r, g, b) => r > 190 && g > 190 && b < 150 };
 
-function optionLetters(line, small = false) {
+// isLoose: in a photo the dot after the letter often gets lost, "C4" is "C. 4".
+function optionLetters(line, small = false, isLoose = false) {
+  if (isLoose) return line.items.flatMap(({ str, x, h }) => (/^[ABCD](?!\p{L})/u.test(str) ? [{ letter: str[0], x, y: line.y, h }] : []));
   const [one, any] = small ? [/^[abcd]$/, /(?:^|\s)([abcd])\s*[.)]/g] : [/^[ABCD]$/, /(?:^|\s)([ABCD])\s*[.)]/g];
   return line.items.flatMap((item, i) => {
     const single = one.test(item.str.trim()) && /^\s*[.)]/.test(line.items[i + 1]?.str || '');
@@ -60,21 +65,29 @@ function dropColors(canvas) {
   ctx.putImageData(image, 0, 0);
 }
 
-// The letters of each question, in reading order.
-function lettersOf(pages, marks, mark, small) {
+// The letters of each question, in reading order. In a photo one of the four can be misread, three still tell which one stands out.
+function lettersOf(pages, marks, mark, small, isPicture, isLoose = false) {
   const next = marks[marks.indexOf(mark) + 1] || { page: pages.length - 1, y: Infinity };
   const letters = [];
   for (let p = mark.page; p <= next.page; p++) {
-    for (const line of pages[p].lines) if ((p > mark.page || line.y > mark.y) && (p < next.page || line.y <= next.y)) optionLetters(line, small).forEach((l) => letters.push({ ...l, page: p }));
+    for (const line of pages[p].lines) if ((p > mark.page || line.y > mark.y) && (p < next.page || line.y <= next.y)) optionLetters(line, small, isLoose).forEach((l) => letters.push({ ...l, page: p }));
   }
-  return letters.slice(-4);
+  const last = letters.slice(-4);
+  const all = small ? 'abcd' : 'ABCD';
+  const word = last.map((l) => l.letter).join('');
+  if (word === all) return last;
+  const three = letters.slice(-3);
+  if (!isPicture || small) return [];
+  const loose = isLoose ? [] : lettersOf(pages, marks, mark, small, isPicture, true);
+  if (loose.length) return loose;
+  return /^(ABC|ABD|ACD|BCD)$/.test(three.map((l) => l.letter).join('')) ? three : [];
 }
 
 // True/false questions: the statements that look different from most are the true ones.
 function takeMarkedStatements(pages, marks, questions) {
   const all = questions.map((mark) => {
     const four = lettersOf(pages, marks, mark, true);
-    return four.map((l) => l.letter).join('') === 'abcd' ? four.map((l) => ({ ...l, ...look(pages[l.page].canvas.getContext('2d'), l) })) : null;
+    return four.length ? four.map((l) => ({ ...l, ...look(pages[l.page].canvas.getContext('2d'), l) })) : null;
   });
   const seen = all.flat().filter(Boolean);
   const kinds = seen.map((s) => (s.line >= 0 ? 'line' : s.color));
@@ -87,28 +100,38 @@ function takeMarkedStatements(pages, marks, questions) {
   return { answers: all.map((four) => four && four.map(isTrue)), marked };
 }
 
-// marks: sorted. parts: the official parts of the subject; multiple choice comes first, then true/false.
-// Returns { choice, truefalse }: a letter or four true/false values per question, null where nothing stands out.
-export function takeMarkedOptions(pages, marks, parts) {
+// marks: sorted. parts: the parts of the paper; multiple choice comes first, then true/false.
+// Returns { choice, truefalse }: a letter or four true/false values under the printed number (Câu 1 first), null where nothing stands out.
+export function takeMarkedOptions(pages, marks, parts, isPicture = false) {
   const count = parts.choice.count;
   const questions = marks.filter((m) => m.kind === 'question');
-  const second = takeMarkedStatements(pages, marks, questions.slice(count, count + parts.truefalse.count));
+  // A question that was not found leaves its place empty, so the answers after it stay with their own numbers.
+  const { numbers } = planParts(questions, parts);
+  const second = takeMarkedStatements(pages, marks, questions.slice(numbers.choice.length, numbers.choice.length + numbers.truefalse.length));
+  const truefalse = Array(parts.truefalse.count).fill(null);
+  numbers.truefalse.forEach((n, i) => { truefalse[n - 1] = second.answers[i]; });
   const answers = Array(count).fill(null);
   const lines = [];
+  const rings = pages.flatMap((p, page) => (p.rings || findRings(p.canvas)).map((r) => ({ ...r, page })));
+  const used = [];
   let colored = false;
-  questions.slice(0, count).forEach((mark, n) => {
-    const four = lettersOf(pages, marks, mark);
-    if (four.map((l) => l.letter).join('') !== 'ABCD') return;
+  questions.slice(0, numbers.choice.length).forEach((mark, i) => {
+    const n = numbers.choice[i] - 1;
+    const four = lettersOf(pages, marks, mark, false, isPicture);
+    if (!four.length) return;
+    const hit = ringed(four, rings);
+    if (hit?.letter) { answers[n] = hit.letter; used.push(hit.ring); return; }
     const seen = four.map((l) => look(pages[l.page].canvas.getContext('2d'), l));
     const byColor = oddOne(seen.map((s) => s.color));
     const byLine = oddOne(seen.map((s) => s.line >= 0));
-    if (byColor >= 0 && seen[byColor].color !== 'plain') { answers[n] = 'ABCD'[byColor]; colored = true; }
-    if (byLine >= 0 && seen[byLine].line >= 0) { answers[n] ??= 'ABCD'[byLine]; lines.push({ ...four[byLine], line: seen[byLine].line }); }
+    if (byColor >= 0 && seen[byColor].color !== 'plain') { answers[n] = four[byColor].letter; colored = true; }
+    if (byLine >= 0 && seen[byLine].line >= 0) { answers[n] ??= four[byLine].letter; lines.push({ ...four[byLine], line: seen[byLine].line }); }
   });
   // A few hits by chance are not an answer key.
   if (answers.filter(Boolean).length < Math.max(3, count / 3)) return { choice: Array(count).fill(null), truefalse: [] };
   second.marked.forEach((s) => { if (s.line >= 0) lines.push(s); else colored = true; });
   lines.forEach((l) => eraseLine(pages[l.page].canvas, l.x, l.line));
+  pages.forEach((p, page) => eraseRings(p.canvas, rings.filter((r) => r.page === page && used.some((u) => u.color === r.color))));
   if (colored) pages.forEach((p) => dropColors(p.canvas));
-  return { choice: answers, truefalse: second.answers };
+  return { choice: answers, truefalse };
 }

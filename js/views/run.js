@@ -3,7 +3,7 @@ import { ask, esc, toast, typeset } from '../html.js';
 import { answerInputs, answerReview, pointsText, questionBody, readAnswer } from '../question.js';
 import { LEVELS, levelOf, showTime } from '../level.js';
 import { cross, tick } from '../effects.js';
-import { dropRun, finishRun, getRun, saveRun } from '../runs.js';
+import { dropRun, finishRun, freshen, getRun, saveRun } from '../runs.js';
 import { isBlank, isComplete, scoreQuestion } from '../scoring.js';
 
 const clock = (ms) => {
@@ -14,6 +14,7 @@ const clock = (ms) => {
 export async function runView(root) {
   const run = await getRun();
   if (!run) { location.replace('#/luyen'); return undefined; }
+  await freshen(run);
   const isExam = run.kind === 'exam';
   const timed = !!run.endsAt;
   const low = Math.min(5, (run.minutes || 90) / 5) * 60000;     // when the clock turns red
@@ -65,14 +66,15 @@ export async function runView(root) {
       <div class="desk">
         <article class="paper ${how}">
           <div class="qhead"><h1>Câu ${run.pos + 1}</h1><p>${PARTS[q.part]}${isExam ? '' : `, ${esc(topicName(run.subject, q.topic))}${levelOf(q) ? `, ${LEVELS[levelOf(q)].toLowerCase()}` : ''}`}</p></div>
+          ${q.unsolved ? '<p class="note">Câu này chưa có đáp án. App lưu bài làm và chưa tính điểm, khi bạn điền đáp án cho đề thì app chấm.</p>' : ''}
           ${questionBody(q)}
           <form id="answer">${item.checked
             ? `<p class="verdict ${result.correct ? 'right' : 'wrong'}">${result.correct ? tick(how === 'checked') : cross(how === 'checked')}<span>${result.correct ? 'Đúng' : 'Chưa đúng'}, ${pointsText(result.points, result.max)}, làm trong ${showTime(item.ms || 0)}${row >= 3 ? `<small>${row} câu đúng liên tiếp</small>` : ''}</span></p>${answerReview(q, item.answer)}`
             : answerInputs(q, item.answer)}
-            <label class="check"><input type="checkbox" id="unsure"${item.unsure ? ' checked' : ''}><span>Chưa chắc chắn, đưa vào sổ lỗi sai</span></label>
+            <label class="check"><input type="checkbox" id="unsure"${item.unsure ? ' checked' : ''}><span>${q.unsolved ? 'Chưa chắc chắn, có đáp án thì đưa vào sổ lỗi sai' : 'Chưa chắc chắn, đưa vào sổ lỗi sai'}</span></label>
           </form>
           <div class="row between"><button class="btn quiet" id="prev"${run.pos ? '' : ' disabled'}>Câu trước</button>
-            <div class="row">${isExam || item.checked ? '' : '<button class="btn" id="check">Kiểm tra</button>'}
+            <div class="row">${isExam || item.checked || q.unsolved ? '' : '<button class="btn" id="check">Kiểm tra</button>'}
             ${last ? '' : '<button class="btn quiet" id="next">Câu sau</button>'}</div></div>
         </article>
         <nav class="sheet" aria-label="Phiếu trả lời">${run.items.map((it, i) => {

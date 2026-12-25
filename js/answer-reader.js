@@ -2,10 +2,14 @@
 // The kind of answer tells the part: a letter A-D, four Đ/S, or a number.
 // lines: [{ text, items: [{ x, w, str }] }] in reading order.
 
+import { readChoices, readTrueFalse } from './answer-key.js';
+
 const NUMBER = /^[-−–]?\d+(?:[.,]\d+)?$/;
 const LEAD = /^(câu|hỏi|số|stt|tt|đáp|án|đ\/a|đa|chọn|trả|lời|kết|quả|mã|đề|thi|phần|:|\|)$/i;
-const isLead = (t) => LEAD.test(t) || /^[a-d][).:]?$/.test(t);
+const CORNER = /^(câu|đề|mã)[\\/|](câu|đề|mã)$/i;     // "Đề\câu" in the corner of a table
+const isLead = (t) => LEAD.test(t) || CORNER.test(t) || /^[a-d][).:]?$/.test(t);
 const KEY_HEADING = /^(bảng\s+)?(đáp án|hướng dẫn|lời giải|key)|^[-–—_.\s]*hết[-–—_.\s]*$/i;
+const IN_QUESTION = /^(lời giải|hướng dẫn giải|đáp án\s*[:=.])/i;     // under a question these open its own solution, not the key of the paper
 const PAPER_CODE = /mã\s+đề(?:\s+thi)?\s*[:.]?\s*(\d{3,4})(?!\d)/i;
 const PAPER_NUMBER = /^đề\s+(?:thi\s+)?(?:số\s+)?0?(\d{1,2})\s*[.:]?$/i;
 
@@ -103,7 +107,7 @@ export function findAnswers(lines, parts, code = null) {
       codes.add(rowCode);
       if (rowCode !== code) return true;
     }
-    const answers = cellsOf(words.filter((w, i) => !(i < 3 && isLead(w.text)) && !/^[a-d][).:]?$/.test(w.text)), table.columns);
+    const answers = cellsOf(words.slice(rowCode ? 1 : 0).filter((w, i) => !(i < 3 && isLead(w.text)) && !/^[a-d][).:]?$/.test(w.text)), table.columns);
     const filled = answers.filter(Boolean);
     if (filled.length < table.columns.length / 2) return false;
     if (filled.every((t) => oneTruth(t) !== null)) {
@@ -113,6 +117,8 @@ export function findAnswers(lines, parts, code = null) {
     }
     const kinds = new Set(filled.map((t) => (/^[ABCD]$/.test(t) ? 'choice' : fourTruths(t) ? 'truefalse' : NUMBER.test(t) ? 'short' : 'none')));
     if (kinds.has('none') || kinds.size > 1) return false;
+    // Two rows of numbers without a label are an answer key only when they cover the whole part.
+    if (kinds.has('short') && !table.named && table.columns.length !== parts.short.count) return false;
     table.columns.forEach((c, i) => answers[i] && putCell(c.n, answers[i]));
     return true;
   }
@@ -122,13 +128,13 @@ export function findAnswers(lines, parts, code = null) {
     const named = rest.length < words.length;
     if (rest.length < 2 || !rest.every((w) => /^\d{1,4}$/.test(w.text)) || (!named && !inKey)) return false;
     const values = rest.map((w) => Number(w.text));
-    if (rest.every((w) => w.text.length >= 3) && /^(câu|mã|đề)$/i.test(words[0].text)) {
+    if (rest.every((w) => w.text.length >= 3) && (/^(câu|mã|đề)$/i.test(words[0].text) || CORNER.test(words[0].text))) {
       values.forEach((v) => codes.add(String(v)));
       table = { byCode: true, columns: rest, misses: 0 };
       return true;
     }
     if (/^(đáp|đ\/a|đa|chọn|trả|kết)$/i.test(words[0].text) || !values.every((v, i) => !i || v === values[i - 1] + 1) || values.at(-1) > 40) return false;
-    table = { columns: rest.map((w, i) => ({ n: values[i], x: w.x })), misses: 0 };
+    table = { columns: rest.map((w, i) => ({ n: values[i], x: w.x })), named, misses: 0 };
     return true;
   }
 
@@ -152,6 +158,8 @@ export function findAnswers(lines, parts, code = null) {
   }
 
   function readSolution(text) {
+    const key = /<?\s*key\s*[=:]\s*([^\s>]+)/i.exec(text)?.[1];
+    if (key && putCell(current.n, key)) return;
     const chosen = [...text.matchAll(/(?:chọn|Chọn|CHỌN|đáp án|Đáp án|ĐÁP ÁN)(?:\s+(?:đáp án|phương án|đúng|là))*\s*[:.]?\s*([ABCD])(?![\p{L}\d])(?!\s*(?:sai|không))/gu)].at(-1)?.[1];
     if (chosen && (!part || part === 'choice')) put('choice', current.n, chosen, 1);
     if (!part || part === 'truefalse') {
@@ -170,7 +178,7 @@ export function findAnswers(lines, parts, code = null) {
   for (const line of lines) {
     let { text } = line;
     let words = wordsOf(line);
-    if (KEY_HEADING.test(text) && text.length < 70) inKey = true;
+    if (KEY_HEADING.test(text) && text.length < 70 && !(current && IN_QUESTION.test(text))) inKey = true;
     const heading = text.length < 160 && /^phần\s*(i{1,3}|[123])(?![\p{L}\d])/iu.exec(text);
     if (heading) {
       part = { i: 'choice', 1: 'choice', ii: 'truefalse', 2: 'truefalse', iii: 'short', 3: 'short' }[heading[1].toLowerCase()];
@@ -197,10 +205,67 @@ export function findAnswers(lines, parts, code = null) {
     }
     if (readPairs(text)) continue;
     const question = /^câu\s*(\d{1,2})(?!\d)/i.exec(text);
-    if (question) current = { n: Number(question[1]), truths: {} };
+    if (question) {
+      current = { n: Number(question[1]), truths: {} };
+      if (text.length > 30) inKey = false;     // full solutions follow, their tables are not the key
+    }
     if (current) readSolution(text);
   }
 
   const list = (p) => Array.from({ length: parts[p].count }, (_, i) => found[p].get(i + 1)?.value ?? null);
   return { choice: list('choice'), truefalse: list('truefalse'), short: list('short'), doubts, codes: [...codes] };
+}
+
+// "1 2 3 … B A C …" (a table copied column by column) or "1 B 2 A 3 C …", whatever the line breaks.
+function pairsIn(tokens, isValue) {
+  const isNext = (i, step, k) => tokens[i + k * step] === String(Number(tokens[i]) + k);
+  const pairs = [];
+  for (let i = 0; i < tokens.length; i++) {
+    if (!/^\d{1,2}$/.test(tokens[i])) continue;
+    let run = 1;
+    while (isNext(i, 1, run)) run += 1;
+    let from = i + run;
+    while (from < tokens.length && isLead(tokens[from]) && !isValue(tokens[from])) from += 1;
+    const values = tokens.slice(from, from + run);
+    if (run > 2 && values.length === run && values.every(isValue)) {
+      values.forEach((v, k) => pairs.push([Number(tokens[i]) + k, v]));
+      i = from + run - 1;
+      continue;
+    }
+    let turns = 0;
+    while (isNext(i, 2, turns) && isValue(tokens[i + turns * 2 + 1] ?? '')) turns += 1;
+    if (turns > 2) for (let k = 0; k < turns; k++) pairs.push([Number(tokens[i]) + k, tokens[i + k * 2 + 1]]);
+    if (turns > 2) i += turns * 2 - 1;
+  }
+  return pairs;
+}
+
+// Text typed or pasted by the user: everything findAnswers knows, tables that lost their shape, and bare rows such as "BACD", "ĐSĐĐ ĐSĐS" or "4,8; 540".
+export function readTyped(text, parts, code = null) {
+  const clean = text.normalize('NFC');
+  const result = findAnswers(textLines(`ĐÁP ÁN\n${clean}`), parts, code);
+  if (result.codes.length > 1) return result;
+  const isEmpty = (part) => result[part].every((v) => v === null);
+  const fill = (part, values) => { if (isEmpty(part)) values.slice(0, parts[part].count).forEach((v, i) => { result[part][i] = v; }); };
+  const tokens = clean.replace(/(\d)\s*[.:)]\s+/g, '$1 ').split(/[\s;|]+/).filter(Boolean);
+  const before = { choice: 0, truefalse: parts.choice.count, short: parts.choice.count + parts.truefalse.count };
+  const kinds = { choice: (t) => /^[ABCD]$/.test(t), truefalse: (t) => !!fourTruths(t), short: (t) => /^[-−–]?\d+[.,]\d+$/.test(t) };
+  for (const [part, isValue] of Object.entries(kinds)) {
+    if (!isEmpty(part)) continue;
+    for (const [n, v] of pairsIn(tokens, isValue)) {
+      const at = [n, n - before[part]].find((m) => m >= 1 && m <= parts[part].count);
+      if (at) result[part][at - 1] ??= part === 'choice' ? v : part === 'truefalse' ? fourTruths(v) : cleanNumber(v);
+    }
+  }
+  const rows = clean.split('\n').map((t) => t.replace(/^\s*phần\s*(i{1,3}|[123])\s*[.:)\-–]*/i, '').trim()).filter(Boolean);
+  const bare = { choice: '', truefalse: '', short: [] };
+  for (const row of rows) {
+    if (/^[abcd?\s,.;-]+$/i.test(row) && /[abcd]/i.test(row)) bare.choice += row;
+    else if (/^[đds?\s,.;-]+$/i.test(row)) bare.truefalse += ` ${row}`;
+    else if (/^[-−–]?\d+(?:[.,]\d+)?(?:\s*(?:[;\n]|\s)\s*(?:[-−–]?\d+(?:[.,]\d+)?|\?))*\s*;?$/.test(row)) bare.short.push(row);
+  }
+  fill('choice', readChoices(bare.choice));
+  fill('truefalse', readTrueFalse(bare.truefalse).groups);
+  fill('short', bare.short.join(';').split(/[;\s]+/).filter(Boolean).map((t) => (t === '?' ? null : cleanNumber(t))));
+  return result;
 }

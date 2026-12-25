@@ -7,6 +7,7 @@ import { esc, figure, num, options, toast } from '../html.js';
 import { isDaily } from '../daily.js';
 import { isSolved } from '../pack.js';
 import { matchAnswers, promptFor, readReply, rightAnswer, showAnswer } from '../paper-work.js';
+import { cropPhotos } from '../crop.js';
 import { shrink } from '../photo.js';
 import { savePaper } from '../runs.js';
 import { isBlank, outOfTen, round2, scoreQuestion } from '../scoring.js';
@@ -115,7 +116,9 @@ export async function gradeView(root, params) {
   $('#photos').addEventListener('change', async (e) => {
     const files = [...e.target.files];
     e.target.value = '';
-    for (const file of files) {
+    let cropped = null;
+    try { cropped = files.length ? await cropPhotos(files) : null; } catch { toast('Có ảnh không đọc được. Hãy thử ảnh JPG hoặc PNG.', true); }
+    for (const file of cropped || []) {
       try {
         const url = await shrink(file, PHOTO_SIDE);
         photos.push({ url, file: new File([await (await fetch(url)).blob()], `bai-lam-${photos.length + 1}.jpg`, { type: 'image/jpeg' }) });
