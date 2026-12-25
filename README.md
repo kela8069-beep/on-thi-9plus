@@ -7,6 +7,7 @@ Web app ôn thi tốt nghiệp THPT ba môn Toán, Hóa, Sinh. HTML, CSS và Jav
 - `js/level.js`: mức độ khó, thời gian dự kiến, cách xếp hạng đề
 - `js/views/`: mỗi màn hình một tệp
 - `de-tu-soan/`: đề do Claude soạn, tự thêm vào app một lần (`js/built-in.js`). Mỗi đề có tệp `tests/*.check.js` tính lại đáp án
+- `de-chung/`: đề chủ app chia sẻ công khai, ai mở app cũng tự có. Chép tệp từ nút Chia sẻ vào đây (đổi đuôi thành .json), thêm dòng `{ "id", "path" }` vào `danh-sach.json` rồi đẩy lên
 - `js/news.js`: đề mới trên mạng ở `#/de-moi`. App tự đọc danh sách bài của toanmath.com, tailieuonthi.edu.vn, mathvn.com, de.math.vn, tối đa ba giờ một lần, chỉ lưu tên và link
 - Đề thiếu đáp án: câu có `unsolved: true`, chưa thi được. Nút "Nhờ Claude giải" tải về `can-giai-<id>.json` (có ảnh từng câu). Claude giải rồi ghi `dap-an/<id>.json` theo `js/solutions.js`, app tự nhận khi mở lại, chỉ điền vào câu còn trống và ghi rõ là Claude giải. Câu sai người dùng tự thêm mà chưa có đáp án cũng vậy: `can-giai-so-loi-sai.json`, trả lời vào `dap-an/so-loi-sai.json`. Giá trị người dùng đã tự đặt không bao giờ bị ghi đè
 - `js/views/pick.js`: chọn từng câu trong một đề để luyện, ở `#/chon-cau?id=`
@@ -22,6 +23,7 @@ Web app ôn thi tốt nghiệp THPT ba môn Toán, Hóa, Sinh. HTML, CSS và Jav
 - `mau/`: đề mẫu, cũng là ví dụ về định dạng đề
 - `tests/`: mở `/tests/` trong trình duyệt để kiểm tra phần lõi
 - `sw.js`: chạy offline. Khi thêm tệp mới, thêm tên vào `OWN` và tăng số trong `CACHE`
+- `js/start-check.js`: chạy trước app. GitHub Pages cho trình duyệt giữ file 10 phút, nên sau khi cập nhật có thể lẫn file cũ và mới làm app trống. Tệp này tải lại mọi file một lần, vẫn không được thì hiện nút Tải lại
 - `js/backup.js`: khôi phục là gộp, mục nào sửa sau thì giữ (`updatedAt`, `at`). Bài luyện dở đi theo tệp, bài đang bấm giờ thì không
 - `js/paper-parts.js`: chia câu vào ba phần theo số in trên đề, tìm câu bị sót
 

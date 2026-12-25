@@ -1,5 +1,5 @@
 // Own files: newest first, saved copy when offline. Libraries and fonts are pinned, so the saved copy is used first.
-const CACHE = 'on-thi-9plus-15';
+const CACHE = 'on-thi-9plus-16';
 const KATEX = 'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/';
 const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/';
 const FONT_CSS = 'https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;800&display=swap';
@@ -7,9 +7,9 @@ const LIBRARIES = ['https://cdn.jsdelivr.net', 'https://fonts.googleapis.com', '
 
 const OWN = [
   './', 'style.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png',
-  ...['answer-key', 'answer-reader', 'app', 'backup', 'built-in', 'card', 'daily', 'dates', 'day-grid', 'db', 'effects', 'exam-format', 'exam-time', 'html', 'level', 'level-field', 'level-guess', 'line-chart', 'marked-options', 'news', 'pack', 'paper-pages', 'paper-parts', 'paper-work', 'photo', 'progress', 'question', 'reminder', 'review-queue', 'runs', 'schedule', 'scoring', 'share', 'solutions', 'stats', 'topic-guess'].map((n) => `js/${n}.js`),
+  ...['answer-key', 'answer-reader', 'app', 'backup', 'built-in', 'card', 'daily', 'dates', 'day-grid', 'db', 'effects', 'exam-format', 'exam-time', 'html', 'level', 'level-field', 'level-guess', 'line-chart', 'marked-options', 'news', 'pack', 'paper-pages', 'paper-parts', 'paper-work', 'photo', 'progress', 'question', 'reminder', 'review-queue', 'runs', 'schedule', 'scoring', 'share', 'solutions', 'start-check', 'stats', 'topic-guess'].map((n) => `js/${n}.js`),
   ...['grade', 'import', 'mistake-form', 'mistakes', 'news', 'paper', 'pick', 'practice', 'progress', 'result', 'review', 'run', 'settings', 'today', 'topics'].map((n) => `js/views/${n}.js`),
-  'de-tu-soan/toan-01.json',
+  'de-tu-soan/toan-01.json', 'de-chung/danh-sach.json',
   ...['toan', 'hoa', 'sinh'].map((n) => `cau-kho/${n}.json`),
   ...['toan', 'hoa', 'sinh'].map((n) => `mau/${n}.json`),
 ];
@@ -21,7 +21,7 @@ const EXTRA = [
 
 async function install() {
   const cache = await caches.open(CACHE);
-  await cache.addAll(OWN);
+  await cache.addAll(OWN.map((url) => new Request(url, { cache: 'no-cache' })));
   await Promise.allSettled(EXTRA.map((url) => cache.add(url)));
   // The font stylesheet names the files this browser needs.
   const css = await (await cache.match(FONT_CSS))?.text() || '';
@@ -34,8 +34,9 @@ self.addEventListener('activate', (e) => e.waitUntil((async () => {
   await self.clients.claim();
 })()));
 
-async function fetchAndSave(request) {
-  const response = await fetch(request);
+// Own files are always checked with the server: a mix of old and new files does not start.
+async function fetchAndSave(request, isOwn) {
+  const response = await (isOwn ? fetch(request.url, { cache: 'no-cache' }) : fetch(request));
   if (response.ok) (await caches.open(CACHE)).put(request, response.clone());
   return response;
 }
@@ -47,6 +48,6 @@ self.addEventListener('fetch', (e) => {
   if (LIBRARIES.includes(url.origin)) {
     e.respondWith(caches.match(request).then((hit) => hit || fetchAndSave(request)));
   } else if (url.origin === location.origin && !url.pathname.startsWith('/__')) {
-    e.respondWith(fetchAndSave(request).catch(async () => (await caches.match(request, { ignoreSearch: true })) || (request.mode === 'navigate' ? caches.match('./') : Response.error())));
+    e.respondWith(fetchAndSave(request, true).catch(async () => (await caches.match(request, { ignoreSearch: true })) || (request.mode === 'navigate' ? caches.match('./') : Response.error())));
   }
 });
