@@ -8,7 +8,6 @@ import { LEVELS, getLevels, levelOf } from '../level.js';
 import { bindLevelFields, levelField } from '../level-field.js';
 import { reviewQueue } from '../review-queue.js';
 import { dueDay } from '../schedule.js';
-import { saveBookForClaude } from '../solutions.js';
 
 const PAGE = 30;
 
@@ -24,7 +23,7 @@ export async function mistakes(root, params, refresh) {
   const shown = cards.filter((c) => (!subject || c.subject === subject)
     && (!reason || (reason === 'chua' ? !c.reason : c.reason === reason))
     && (!level || String(levelOfCard(c)) === level)
-    && (status === 'tat-ca' || (status === 'da-thuoc' ? c.mastered : !c.mastered)))
+    && (status === 'tat-ca' || (status === 'da-thuoc' ? c.mastered : status === 'thieu' ? isWaiting(c) : !c.mastered)))
     .sort((a, b) => (a.dueOn || '9999').localeCompare(b.dueOn || '9999') || b.updatedAt - a.updatedAt);
   const due = reviewQueue({ cards: cards.filter(isChosen), attempts, today: day, examDate, limit }).now.length;
   const waiting = cards.filter(isWaiting).length;
@@ -42,8 +41,8 @@ export async function mistakes(root, params, refresh) {
       <label class="field">Môn<select name="mon"><option value="">Tất cả</option>${options(subjectEntries(subject), subject)}</select></label>
       <label class="field">Lý do<select name="ly-do"><option value="">Tất cả</option>${options([['chua', 'Chưa ghi'], ...Object.entries(REASONS)], reason)}</select></label>
       <label class="field">Độ khó<select name="kho"><option value="">Tất cả</option>${options(Object.entries(LEVELS), level)}</select></label>
-      <label class="field">Trạng thái<select name="tt">${options([['dang-on', 'Đang ôn'], ['da-thuoc', 'Đã thuộc'], ['tat-ca', 'Tất cả']], status)}</select></label></form>` : ''}
-    ${waiting ? `<div class="note waiting"><p>${waiting} câu bạn thêm chưa có đáp án.</p><button class="btn quiet small" id="solve">Nhờ Claude giải</button></div>` : ''}
+      <label class="field">Trạng thái<select name="tt">${options([['dang-on', 'Đang ôn'], ['da-thuoc', 'Đã thuộc'], ['thieu', 'Chưa có đáp án'], ['tat-ca', 'Tất cả']], status)}</select></label></form>` : ''}
+    ${waiting ? `<div class="note waiting"><p>${waiting} câu bạn thêm chưa có đáp án. Mở câu, bấm Sửa để điền.</p>${status === 'thieu' ? '' : `<a class="btn quiet small" href="#/loi-sai?tt=thieu${subject ? `&mon=${subject}` : ''}">Xem các câu này</a>`}</div>` : ''}
     <div id="cards"></div>
     ${cards.length ? '' : '<div class="blank"><h3>Sổ đang trống</h3><p>Câu sai trong app tự vào đây. Câu sai trên đề giấy thì chụp ảnh rồi thêm vào.</p></div>'}
   </main>`;
@@ -75,10 +74,6 @@ export async function mistakes(root, params, refresh) {
     }));
   };
   draw();
-
-  root.querySelector('#solve')?.addEventListener('click', async () => {
-    if (await ask('App sẽ tải về một tệp chứa các câu chưa có đáp án. Sau đó bạn mở Claude trên máy này và nhắn: giải sổ lỗi sai. Giải xong, mở lại app là có đáp án.', 'Tải tệp')) saveBookForClaude(cards);
-  });
 
   root.querySelector('#filter')?.addEventListener('change', (e) => {
     location.hash = `#/loi-sai?${new URLSearchParams([...new FormData(e.currentTarget)].filter(([, v]) => v))}`;

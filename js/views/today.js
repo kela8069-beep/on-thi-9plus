@@ -1,17 +1,18 @@
 import * as db from '../db.js';
 import { chosenIds, isChosen, isChosenByUser } from '../chosen.js';
 import { SUBJECTS, subjectNames, topicName } from '../exam-format.js';
-import { daysBetween, localDate, showDate } from '../dates.js';
+import { addDays, daysBetween, localDate, showDate } from '../dates.js';
 import { ask, esc, num } from '../html.js';
 import { askExamTime } from '../exam-time.js';
-import { getLevels, rateExam } from '../level.js';
+import { LEVELS, getLevels, rateExam } from '../level.js';
 import { averageScore, planToday } from '../stats.js';
 import { reviewQueue } from '../review-queue.js';
 import { dayGrid } from '../day-grid.js';
 import { scoreDays, streakOf, studyDays, totalNow } from '../progress.js';
 import { getRun, startExam, startPractice, startSingle } from '../runs.js';
 import { dailyQuestions, isDaily } from '../daily.js';
-import { refreshNews, savedNews, unseenPapers } from '../news.js';
+import { placeList, refreshNews, savedNews, unseenPapers } from '../news.js';
+import { byInterest, joinCopies } from '../paper-source.js';
 import { paperRow } from './news.js';
 
 export async function today(root) {
@@ -45,7 +46,7 @@ export async function today(root) {
     tasks.push(`<li><div><h3>Đã ôn đủ phần hôm nay</h3><p>Đã làm lại ${done} câu. Còn ${later.length} câu để các ngày sau</p></div><a class="btn quiet" href="#/on-lai?them=1">Ôn thêm</a></li>`);
   }
   if (weak && !run) tasks.push(`<li><div><h3>Luyện ${esc(topicName(weak.subject, weak.id))}</h3><p>${SUBJECTS[weak.subject].name}, đã mất ${num(weak.lost)} điểm trong 60 ngày qua</p></div><button class="btn quiet" id="weak">Luyện ${Math.min(10, weak.available)} câu</button></li>`);
-  if (exam && !run) tasks.push(`<li><div><h3>Thi thử ${SUBJECTS[exam.subject].name}</h3><p>${esc(exam.title)}${rated ? `, độ khó ${num(rated.score)}/10` : ''}</p></div><button class="btn quiet" id="exam">Vào thi</button></li>`);
+  if (exam && !run) tasks.push(`<li><div><h3>Thi thử ${SUBJECTS[exam.subject].name}</h3><p>${esc(exam.title)}${rated ? `, mức ${rated.name}` : ''}</p></div><button class="btn quiet" id="exam">Vào thi</button></li>`);
 
   const empty = !allPacks.some((p) => !isDaily(p)) && !allAttempts.length && !allCards.length;
   const reasonsMissing = cards.filter((c) => !c.reason && !c.mastered).length;
@@ -79,7 +80,7 @@ export async function today(root) {
       ${reasonsMissing ? `<p class="note">${reasonsMissing} câu sai chưa ghi lý do. <a href="#/loi-sai?ly-do=chua">Ghi lý do</a></p>` : ''}
       ${cards.length && !reminder && left > 1 ? '<p class="note">Bạn chưa đặt nhắc ôn mỗi ngày. <a href="#/cai-dat">Đặt giờ nhắc</a></p>' : ''}
       ${backupOld ? '<p class="note">Dữ liệu chỉ nằm trên máy này, đã hơn hai tuần chưa sao lưu. <a href="#/cai-dat">Sao lưu</a></p>' : ''}
-      ${daily.length ? `<section><h2>Câu khó mỗi ngày</h2><ul class="list">${daily.map((d) => `<li><div><h3>${SUBJECTS[d.subject].name}: ${esc(topicName(d.subject, d.question.topic))}</h3><p>${d.question.id === day ? 'Câu hôm nay' : `Câu ngày ${showDate(d.question.id)}`}, mức ${d.question.level}${d.done ? '. Đã làm' : ''}</p></div><button class="btn quiet" data-daily="${d.subject}">${d.done ? 'Làm lại' : 'Làm'}</button></li>`).join('')}</ul></section>` : ''}
+      ${daily.length ? `<section><h2>Câu khó mỗi ngày</h2><ul class="list">${daily.map((d) => `<li><div><h3>${SUBJECTS[d.subject].name}: ${esc(topicName(d.subject, d.question.topic))}</h3><p>${d.question.id === day ? 'Câu hôm nay' : `Câu ngày ${showDate(d.question.id)}`}, mức ${LEVELS[d.question.level]}${d.done ? '. Đã làm' : ''}</p></div><button class="btn quiet" data-daily="${d.subject}">${d.done ? 'Làm lại' : 'Làm'}</button></li>`).join('')}</ul></section>` : ''}
       <section id="news"></section>
     </main>`;
 
@@ -93,9 +94,12 @@ export async function today(root) {
   const drawNews = async (news) => {
     const fresh = await unseenPapers(news);
     const count = subjects.map((s) => [s, fresh.filter((i) => i.subject === s).length]).filter(([, n]) => n);
-    root.querySelector('#fresh').innerHTML = count.length ? `<p class="note"><b>Có ${fresh.length} đề mới.</b> ${count.map(([s, n]) => `<a href="#/de-moi?mon=${s}">${SUBJECTS[s].name}: ${n}</a>`).join(', ')}</p>` : '';
+    const notable = fresh.filter((i) => i.trusted || i.hosts.length > 1).sort(byInterest).slice(0, 3);
+    root.querySelector('#fresh').innerHTML = count.length ? `<p class="note"><b>Có ${fresh.length} đề mới.</b> ${count.map(([s, n]) => `<a href="#/de-moi?mon=${s}">${SUBJECTS[s].name}: ${n}</a>`).join(', ')}${notable.length ? `<br>Đáng chú ý: ${notable.map((i) => `<a href="${esc(i.url)}" target="_blank" rel="noopener noreferrer">${esc(i.title)}</a>`).join('; ')}` : ''}</p>` : '';
     const urls = new Set(fresh.map((i) => i.url));
-    const newest = news.items.filter((i) => i.kind === 'trial' && isChosen(i)).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 4);
+    const since = addDays(localDate(), -14);
+    const exams = joinCopies(news.items.filter(isChosen), await placeList());
+    const newest = [...exams.filter((i) => i.date >= since).sort(byInterest), ...exams.filter((i) => i.date < since)].slice(0, 5);
     root.querySelector('#news').innerHTML = newest.length ? `<div class="head"><h2>Đề mới trên mạng</h2><a class="btn text" href="#/de-moi">Xem tất cả</a></div><ul class="list">${newest.map((i) => paperRow(i, urls.has(i.url))).join('')}</ul>` : '';
   };
   await drawNews(await savedNews());

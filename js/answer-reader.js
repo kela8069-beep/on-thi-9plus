@@ -176,6 +176,8 @@ export function findAnswers(lines, parts, code = null) {
       part = { i: 'choice', 1: 'choice', ii: 'truefalse', 2: 'truefalse', iii: 'short', 3: 'short' }[heading[1].toLowerCase()];
       table = null;
       current = null;
+      // "PHẦN I. 1.B 2.A 3.C": the answers can follow on the same line.
+      readPairs(text.slice(heading[0].length).replace(/^[\s.:)\-–]+/, ''));
       continue;
     }
     if (startTable(words)) continue;

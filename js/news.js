@@ -2,6 +2,7 @@
 import * as db from './db.js';
 import { chosenIds, isChosen } from './chosen.js';
 import { addDays, localDate } from './dates.js';
+import { DEFAULT_PLACES, joinCopies } from './paper-source.js';
 
 const FRESH_MS = 3 * 3600000;
 const KEEP_DAYS = 120;
@@ -10,9 +11,9 @@ const LIMIT = 40;       // per subject
 const wordpress = (host, query) => ({ host, kind: 'wordpress', url: `https://${host}/wp-json/wp/v2/posts?per_page=40&_fields=date,title,link&${new URLSearchParams(query)}` });
 const blogger = (host, label) => ({ host, kind: 'blogger', url: `https://${host}/feeds/posts/summary/-/${encodeURIComponent(label)}?alt=json-in-script&max-results=40&callback=got` });
 
-// Category numbers of tailieuonthi.edu.vn: grade 12, national mock exams and surveys of each subject.
+// Category numbers of toanmath.com: term tests of grade 12, then mock exams and surveys. Of tailieuonthi.edu.vn: grade 12, national mock exams and surveys of each subject.
 const LISTINGS = {
-  toan: [wordpress('toanmath.com', { search: 'THPT 2027 môn Toán' }), wordpress('tailieuonthi.edu.vn', { categories: '3,51,140' }), blogger('www.mathvn.com', 'Toán 12'), blogger('de.math.vn', 'Môn Toán')],
+  toan: [wordpress('toanmath.com', { categories: '56,272,279,37' }), wordpress('toanmath.com', { categories: '23,20' }), wordpress('tailieuonthi.edu.vn', { categories: '3,51,140' }), blogger('www.mathvn.com', 'Toán 12'), blogger('de.math.vn', 'Môn Toán')],
   ly: [blogger('de.math.vn', 'Môn Vật lí'), blogger('de.math.vn', 'Môn Vật lý'), wordpress('tailieuonthi.edu.vn', { categories: '8,128,148' })],
   hoa: [blogger('de.math.vn', 'Môn Hóa học'), wordpress('tailieuonthi.edu.vn', { categories: '5,130,147' })],
   sinh: [blogger('de.math.vn', 'Môn Sinh học'), wordpress('tailieuonthi.edu.vn', { categories: '7,184' })],
@@ -25,7 +26,7 @@ const SCHOOL_TEST = /kiểm tra|học k[ìỳ]|cuối k[ìỳ]|giữa k[ìỳ]|t
 const TRIAL = /tốt nghiệp|tn thpt|thi thử|khảo sát|kscl/;
 
 // "trial" for a mock of the national exam, "test" for a school test, null for anything else.
-export function paperKind(title, subject, year) {
+export function paperKind(title, subject, year = '') {
   const t = title.normalize('NFC').toLowerCase();
   if (!t.includes(String(year)) || !NAMES[subject].test(t) || OTHER_GRADE.test(t) || NOT_A_PAPER.test(t)) return null;
   if (!/^(đề|bộ|đáp án|thi thử|\d+ đề)/.test(t)) return null;
@@ -69,14 +70,36 @@ function belongs(url, host) {
 const empty = { at: 0, items: [], failed: [] };
 export const savedNews = async () => (await db.getSetting('news')) || empty;
 
+export const placeList = async () => (await db.getSetting('closePlaces')) ?? DEFAULT_PLACES;
+export const savePlaces = (text) => db.setSetting('closePlaces', text);
+
 const NEW_DAYS = 14;
-// Papers found since the user last looked at that subject. The very first listing does not count as new.
+// Exams found since the user last looked at that subject. The very first listing does not count as new,
+// and neither does another copy of an exam that was already listed.
 export async function unseenPapers(news) {
   const seen = (await db.getSetting('newsSeen')) || {};
   const since = addDays(localDate(), -NEW_DAYS);
-  return news.items.filter((i) => isChosen(i) && i.foundAt > (seen[i.subject] || 0) && i.date >= since);
+  return joinCopies(news.items.filter(isChosen), await placeList())
+    .filter((exam) => exam.date >= since && exam.copies.every((i) => i.foundAt > (seen[i.subject] || 0)));
 }
 export const markSeen = async (subject) => db.setSetting('newsSeen', { ...(await db.getSetting('newsSeen')), [subject]: Date.now() });
+
+const readSite = (site) => (site.kind === 'blogger' ? readBlogger(site) : readWordpress(site));
+
+// Asks the sites' own search, so older exams can be found as well. Nothing is saved.
+export async function searchPapers(subject, text) {
+  const name = { toan: 'Toán', ly: 'Vật lí', hoa: 'Hóa học', sinh: 'Sinh học' }[subject];
+  const query = NAMES[subject].test(text.normalize('NFC').toLowerCase()) ? text : `${text} ${name}`;
+  const blog = (host) => ({ host, kind: 'blogger', url: `https://${host}/feeds/posts/summary?${new URLSearchParams({ q: query })}&alt=json-in-script&max-results=40&callback=got` });
+  const sites = [wordpress('tailieuonthi.edu.vn', { search: query }), blog('de.math.vn'), ...(subject === 'toan' ? [wordpress('toanmath.com', { search: query }), blog('www.mathvn.com')] : [])];
+  const results = await Promise.allSettled(sites.map(readSite));
+  const found = new Map();
+  results.forEach((result, i) => (result.value || []).forEach(({ title, url, date }) => {
+    const kind = paperKind(title, subject);
+    if (kind && belongs(url, sites[i].host) && /^\d{4}-\d\d-\d\d$/.test(date)) found.set(url, { subject, kind, title: title.slice(0, 200), url, date, host: sites[i].host });
+  }));
+  return { items: [...found.values()], failed: [...new Set(sites.filter((_, i) => results[i].status === 'rejected').map((s) => s.host))] };
+}
 
 let running = null;
 // Reads the listings again when the saved copy is old. One site failing does not lose the others.
@@ -93,7 +116,7 @@ async function load(force) {
   if (!navigator.onLine || (!force && Date.now() - old.at < FRESH_MS && subjects.every((s) => read.includes(s)))) return old;
   const year = (await db.getSetting('examDate')).slice(0, 4);
   const jobs = subjects.flatMap((subject) => LISTINGS[subject].map((site) => ({ subject, site })));
-  const results = await Promise.allSettled(jobs.map(({ site }) => (site.kind === 'blogger' ? readBlogger(site) : readWordpress(site))));
+  const results = await Promise.allSettled(jobs.map(({ site }) => readSite(site)));
   const found = new Map(old.items.map((i) => [i.url, i]));
   const failed = new Set();
   results.forEach((result, i) => {

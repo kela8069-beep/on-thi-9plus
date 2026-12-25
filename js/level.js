@@ -4,7 +4,8 @@ import * as db from './db.js';
 import { SUBJECTS, minutesFor } from './exam-format.js';
 import { round2, scoreQuestion } from './scoring.js';
 
-export const LEVELS = { 1: 'Nhận biết', 2: 'Thông hiểu', 3: 'Vận dụng', 4: 'Vận dụng cao' };
+// Named after the score a question decides. In the terms of the exam: nhận biết, thông hiểu, vận dụng, vận dụng cao.
+export const LEVELS = { 1: 'Cơ bản', 2: '7+', 3: '8+', 4: '9+' };
 export const LEVEL_IDS = [1, 2, 3, 4];
 export const isLevel = (v) => LEVEL_IDS.includes(v);
 export const keyOf = (packId, questionId) => `${packId}/${questionId}`;
@@ -59,7 +60,7 @@ export function expectedMs(subject, q, chosen) {
 export const isSlow = (a) => !!a.expectedMs && a.ms > a.expectedMs * SLOW;
 
 const WEIGHT = { 1: 0, 2: 0.3, 3: 1, 4: 1.8 };
-const RATINGS = [[1.8, 'Dễ'], [2.8, 'Vừa'], [3.8, 'Khó'], [Infinity, 'Rất khó']];
+const RATINGS = [[1.8, '7+'], [2.8, '8+'], [Infinity, '9+']];     // 8+ is about as hard as an official exam
 
 // Points sitting in hard questions, adjusted by how long the exam takes against its time limit.
 // 2 to 3 is about an official exam. Null until every question has a level.

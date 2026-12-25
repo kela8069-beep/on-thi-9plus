@@ -8,8 +8,11 @@ Web app ôn thi tốt nghiệp THPT bốn môn Toán, Lý, Hóa, Sinh. HTML, CSS
 - `js/views/`: mỗi màn hình một tệp
 - `de-tu-soan/`: đề do Claude soạn, tự thêm vào app một lần (`js/built-in.js`). Mỗi đề có tệp `tests/*.check.js` tính lại đáp án
 - `de-chung/`: đề chủ app chia sẻ công khai, ai mở app cũng tự có. Chép tệp từ nút Chia sẻ vào đây (đổi đuôi thành .json), thêm dòng `{ "id", "path" }` vào `danh-sach.json` rồi đẩy lên
+- `kho-de/`: kho đề công khai ở `#/kho-de`, chỉ tải khi người dùng bấm Thêm (`js/store.js`). Tệp đặt tên `<id>.json`, mỗi đề một dòng trong `danh-sach.json`. Đáp án do Claude giải
+- `js/paper-source.js`: đọc nơi ra đề từ tên đề, tô đậm nơi nằm trong danh sách `closePlaces` (người dùng sửa được), gộp các trang cùng đăng một đề
 - `js/news.js`: đề mới trên mạng ở `#/de-moi`. App tự đọc danh sách bài của toanmath.com, tailieuonthi.edu.vn, mathvn.com, de.math.vn, tối đa ba giờ một lần, chỉ lưu tên và link
-- Đề thiếu đáp án: câu có `unsolved: true`, chưa thi được. Nút "Nhờ Claude giải" tải về `can-giai-<id>.json` (có ảnh từng câu). Claude giải rồi ghi `dap-an/<id>.json` theo `js/solutions.js`, app tự nhận khi mở lại, chỉ điền vào câu còn trống và ghi rõ là Claude giải. Câu sai người dùng tự thêm mà chưa có đáp án cũng vậy: `can-giai-so-loi-sai.json`, trả lời vào `dap-an/so-loi-sai.json`. Giá trị người dùng đã tự đặt không bao giờ bị ghi đè
+- Đề thiếu đáp án: câu có `unsolved: true`, chưa thi được. Nút "Điền đáp án" mở lại đề ở `#/nhap-de?id=` để điền. Câu sai người dùng tự thêm mà chưa có đáp án thì lọc ở Sổ lỗi sai (`tt=thieu`) rồi bấm Sửa
+- `js/exam-kind.js`: đoán loại đề (giữa kì, cuối kì, khảo sát) từ tên đề, dùng cho ô lọc ở trang Luyện đề
 - `js/views/pick.js`: chọn từng câu trong một đề để luyện, ở `#/chon-cau?id=`
 - `js/schedule.js`: ôn sau 1, 3, 7, 21 ngày, tự rút ngắn khi gần thi, 21 ngày cuối đưa cả câu đã thuộc trở lại một lần. `js/review-queue.js`: chọn câu ưu tiên, mặc định 15 câu mỗi ngày
 - `js/reminder.js`: lịch nhắc mỗi ngày qua ứng dụng Lịch, app không có máy chủ nên không tự gửi thông báo khi đang đóng
@@ -30,13 +33,13 @@ Web app ôn thi tốt nghiệp THPT bốn môn Toán, Lý, Hóa, Sinh. HTML, CSS
 
 ## Định dạng đề
 
-Người dùng tự nhập đề từ PDF hoặc ảnh ở `#/nhap-de`: `js/paper-pages.js` đọc trang và cắt câu, `js/answer-reader.js` tìm đáp án trong file (bảng, danh sách, lời giải, nhiều mã đề), `js/marked-options.js` nhận phương án in màu hoặc gạch chân rồi xóa dấu, `js/answer-key.js` đọc dãy đáp án gõ tay, `js/topic-guess.js` và `js/level-guess.js` đoán chuyên đề và mức khó. Người dùng sửa được tất cả. PDF.js chỉ tải khi cần.
+Người dùng tự nhập đề từ PDF, Word (.docx) hoặc ảnh ở `#/nhap-de`: `js/paper-pages.js` đọc trang và cắt câu, `js/word-file.js` vẽ file Word thành trang (`js/word-math.js` cho công thức, `js/metafile.js` cho hình WMF và EMF cũ), `js/answer-reader.js` tìm đáp án trong file (bảng, danh sách, lời giải, nhiều mã đề), `js/marked-options.js` nhận phương án in màu hoặc gạch chân rồi xóa dấu, `js/answer-key.js` đọc dãy đáp án gõ tay, `js/topic-guess.js` và `js/level-guess.js` đoán chuyên đề và mức khó. Người dùng sửa được tất cả. PDF.js chỉ tải khi cần.
 
 Trong app, mỗi đề là một gói JSON theo định dạng dưới đây. Đề thật để trong `de/`, thư mục này không đưa lên GitHub.
 
 - Đề: `format` (`on-thi-9plus/1`), `id`, `subject` (`toan`, `ly`, `hoa`, `sinh`), `title`, `source`, `questions`
 - Mọi câu: `id`, `part`, `topic` (mã trong `exam-format.js`), `stem`, và nếu có `explain`, `table`, `image` (data URL), `origin` (`goc` hoặc `ai`)
-- Độ khó: `level` từ 1 (nhận biết) đến 4 (vận dụng cao), `hard` là một dòng nói khó ở đâu. Câu `truefalse` đặt `level` ở từng ý. Đề chỉ được xếp hạng khi mọi câu đều có mức
+- Độ khó: `level` từ 1 đến 4, app hiện là Cơ bản, 7+, 8+, 9+ (nhận biết, thông hiểu, vận dụng, vận dụng cao), `hard` là một dòng nói khó ở đâu. Câu `truefalse` đặt `level` ở từng ý. Đề chỉ được xếp hạng khi mọi câu đều có mức
 - `choice`: `options` gồm 4 phương án, `answer` là `A` đến `D`
 - `truefalse`: `statements` gồm 4 ý `{ "text", "answer": true/false, "level" }`
 - `short`: `answer` là chuỗi, ví dụ `"0,71"`

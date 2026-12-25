@@ -8,10 +8,10 @@ import { afterReview, dueDay, firstStep, isDue } from '../js/schedule.js';
 import { addDays, daysBetween } from '../js/dates.js';
 import { compare } from './toan-01.check.js';
 import { findAnswers, paperCode, textLines } from '../js/answer-reader.js';
-import { solveCard } from '../js/solutions.js';
 import { guessLevel, guessLevelAlone } from '../js/level-guess.js';
 import { SHOW, readChoices, readShorts, readTrueFalse, showTrueFalse } from '../js/answer-key.js';
 import { paperKind } from '../js/news.js';
+import { DEFAULT_PLACES, byInterest, isTestSeason, isTrusted, joinCopies, placeOf } from '../js/paper-source.js';
 import { dailyQuestions } from '../js/daily.js';
 import { findMissed, planParts } from '../js/paper-parts.js';
 import { guessTopic } from '../js/topic-guess.js';
@@ -20,8 +20,15 @@ import { expectedMs, isSlow, ownLevel, rateExam, showTime, splitByLevel } from '
 import { pickQuestions } from '../js/runs.js';
 import { readLimit, readMinutes } from '../js/exam-time.js';
 import { bareQuestion, matchAnswers, promptFor, readReply, rightAnswer } from '../js/paper-work.js';
+import { isRecent, kindOf as examKind, titleMatches } from '../js/exam-kind.js';
+import { sumUp } from '../js/backup.js';
 import { fileNameOf } from '../js/share.js';
 import { wholeExams as countedExams } from '../js/stats.js';
+import { symbolChar } from '../js/metafile.js';
+import { countAs } from '../js/word-file.js';
+import { toMathML } from '../js/word-math.js';
+import { gapAbove, kindOf, linesOf, readAnswerLines, readPaper } from '../js/paper-pages.js';
+import { takeMarkedOptions } from '../js/marked-options.js';
 import { averageScore, hardForMe, lossesByLevel, lossesByTopic, planToday } from '../js/stats.js';
 
 const lines = [];
@@ -106,7 +113,7 @@ const exam = (choice, statements, short) => {
 const easy = rateExam(exam([10, 2, 0, 0], [8, 6, 2, 0], [3, 3, 0, 0]));
 const usual = rateExam(exam([8, 4, 0, 0], [5, 6, 4, 1], [0, 2, 3, 1]));
 const tough = rateExam(exam([6, 4, 2, 0], [3, 4, 5, 4], [0, 0, 3, 3]));
-is('ratings', [easy.name, usual.name, tough.name], ['Dễ', 'Vừa', 'Rất khó']);
+is('ratings', [easy.name, usual.name, tough.name], ['7+', '8+', '9+']);
 is('hard points', usual.hardPoints, 3.25);
 is('unleveled exam has no rating', rateExam({ id: 'e', subject: 'toan', questions: [{ id: '1', part: 'choice' }] }), null);
 lines.push(`     ${JSON.stringify([easy, usual, tough])}`);
@@ -144,6 +151,20 @@ is('new papers sorted by kind', [
   ['ly', 'Đề thi thử môn Vật lí năm 2027 trường THPT Việt Đức Hà Nội'], ['ly', 'Đề khảo sát chất lượng Vật Lý 11 năm 2027'], ['ly', 'Đề khảo sát địa lý 12 năm 2027'],
   ['sinh', 'Đề thi chọn học sinh khảo sát 2027 môn Toán'], ['sinh', 'Đề thi thử tốt nghiệp THPT 2026 môn Sinh học'], ['sinh', 'Đề khảo sát môn Sinh học 12 năm 2027'],
 ].map(([s, t]) => paperKind(t, s, '2027')), ['trial', 'test', null, null, null, 'trial', null, 'trial', null, null, null, null, 'trial']);
+const PAPERS = ['Đề cuối học kỳ 1 Toán 12 năm 2026 – 2027 sở GD&ĐT Phú Thọ', 'Đề Kiểm Tra Cuối Học Kỳ 1 Toán 12 Năm 2026 – 2027 Sở GD&ĐT Phú Thọ', 'Đề thi khảo sát chất lượng môn Toán lớp 12 năm 2026-2027 Sở Hải Phòng - Mã đề 101', '20 đề cuối kì 1 Toán 12 năm 2026 – 2027 theo cấu trúc đề thi sở GD&ĐT Hà Nội',
+  'Đề thi thử tốt nghiệp THPT môn Toán năm 2027 trường THPT Chuyên Phan Bội Châu - Mã 1', 'Đề Ôn Tập Học Kỳ 1 Toán 12 Năm 2026 – 2027 Trường THPT Quế Võ Số 2 – Bắc Ninh', 'Đề Thi Kết Thúc Học Kỳ 1 Vật Lí 12 Năm 2026 – 2027 Trường THPT Chuyên KHTN', 'Đề Thi Thử Tốt Nghiệp THPT Năm 2027 Hóa Học Trường THPT Lê Xoay – Phú Thọ', 'Đề cuối học kỳ 1 Toán 12 năm 2026 – 2027 sở GD&ĐT TP Hồ Chí Minh'];
+is('where an exam comes from', PAPERS.map(placeOf), ['so phu tho', 'so phu tho', 'so hai phong', '', 'chuyen phan boi chau', '', 'chuyen khtn', 'le xoay phu tho', 'so ho chi minh']);
+is('trusted places', PAPERS.map((t) => isTrusted(placeOf(t), DEFAULT_PLACES)), [true, true, true, false, true, false, true, false, true]);
+is('trusted places chosen by the user', ['Sở Phú Thọ', 'sở', 'Lê Xoay', ''].map((list) => PAPERS.filter((t) => isTrusted(placeOf(t), list)).length), [2, 4, 1, 0]);
+is('a school number is not a Sở', ['Đề Kiểm Tra Cuối Học Kì 1 Toán 12 Năm 2026 – 2027 Trường THPT Quế Võ Số 2', 'Đề kiểm tra giữa học kì 1 môn Sinh học lớp 12 THPT Số 1 Ngô Gia Tự năm 2026 - 2027'].map((t) => isTrusted(placeOf(t), 'Sở')), [false, false]);
+is('two ways to write one city', placeOf('Đề cuối học kỳ 1 Toán 12 sở GD&ĐT TPHCM'), 'so ho chi minh');
+const store = await (await fetch('../kho-de/danh-sach.json')).json();
+is('exam store list', [new Set(store.map((e) => e.id)).size === store.length, store.every((e) => SUBJECTS[e.subject] && e.title && e.count > 0 && e.bytes > 0)], [true, true]);
+const copies = joinCopies(PAPERS.slice(0, 5).map((title, i) => ({ subject: 'toan', title, url: `u${i}`, date: `2026-12-2${i}`, host: `h${i}` })));
+is('copies of one exam are joined', copies.map((c) => [c.url, c.hosts.length, c.term]), [['u4', 1, 'thu'], ['u3', 1, 'ck1'], ['u2', 1, 'thu'], ['u1', 2, 'ck1']]);
+is('exams of interest first', [...copies].sort(byInterest).map((c) => c.url), ['u1', 'u4', 'u2', 'u3']);
+is('search in titles', [['Đề cuối học kỳ 1 Toán 12 sở GD&ĐT Hà Tĩnh', 'cuoi ki 1 ha tinh'], ['Đề cuối học kỳ 1 Toán 12 sở GD&ĐT Hà Tĩnh', 'hk1'], ['Đề cuối học kỳ 1 Toán 12', 'kì 2'], ['Giữa kì 1, Sở Hưng Yên', 'gk1 hưng'], ['Đề HKI Toán 12', 'kì 1'], ['Đề số 15', 'đề 1'], ['Đề bất kì', '']].map(([t, q]) => titleMatches(t, q)), [true, true, false, true, true, false, true]);
+is('test season', ['2026-12-25', '2027-03-01', '2027-05-01'].map(isTestSeason), [true, false, true]);
 const dailyPack = { id: 'cau-kho-toan', questions: ['2026-12-24', '2026-12-26', '2026-12-25'].map((id) => ({ id })) };
 is('daily question is the newest up to today', dailyQuestions([dailyPack], [{ answers: [{ packId: 'cau-kho-toan', questionId: '2026-12-25' }] }], '2026-12-25').map((d) => [d.question.id, d.done]), [['2026-12-25', true]]);
 
@@ -160,6 +181,7 @@ is('key numbered 1 to 22', readKey('ĐÁP ÁN\n1B 2A 3C 4D 5A 6D 7B 8C 9B 10D 11
 is('answers inside the solutions', readKey(['PHẦN I.', ...[...'BACDADBCBDAC'].flatMap((l, i) => [`Câu ${i + 1}. Cho hàm số`, 'Lời giải', `Ta có kết quả. ${i % 2 ? 'Chọn' : 'Chọn đáp án'} ${l}.`]), 'PHẦN II.', ...['ĐSĐĐ', 'ĐSĐS', 'SĐSĐ', 'ĐĐSS'].flatMap((g, i) => [`Câu ${i + 1}. Xét`, 'a) Hàm số đồng biến.', 'Lời giải', ...[...g].map((v, j) => `${'abcd'[j]}) ${v === 'Đ' ? 'Đúng' : 'Sai'}. Vì ta có 3`)]), 'PHẦN III.', ...['4,8', '0,88', '540', '21', '13', '2,4'].flatMap((v, i) => [`Câu ${i + 1}. Tính`, `Đáp án: ${v}`])].join('\n')), KEY);
 const byCode = `ĐÁP ÁN MÔN TOÁN\nCâu 0101 0102 0103\n${[...'BACDADBCBDAC'].map((l, i) => `${i + 1} A ${l} D`).join('\n')}\n${['ĐSĐĐ', 'ĐSĐS', 'SĐSĐ', 'ĐĐSS'].map((g, i) => `${i + 1} SSSS ${g} ĐĐĐĐ`).join('\n')}\n${['4,8', '0,88', '540', '21', '13', '2,4'].map((v, i) => `${i + 1} 7 ${v} 9`).join('\n')}`;
 is('key shared by several paper codes', readKey(byCode, '102'), KEY);
+is('answers on the line of the part heading', readKey('ĐÁP ÁN\nPHẦN I. 1.B 2.A 3.D 4.C\nPHẦN II. Câu 1: a) Đúng b) Sai c) Đúng d) Sai\nPHẦN III: Câu 1: 5 Câu 2: 0,25'), 'BADC???????? / ĐSĐS ???? ???? ???? / 5; 0,25; ?; ?; ?; ?');
 is('shared key needs the code', [readKey(byCode).includes('B'), findAnswers(textLines(byCode), TOAN).codes], [false, ['101', '102', '103']]);
 is('answers of another code are left out', readKey('Mã đề 101\n1.B 2.A 3.C\nMã đề 102\n1.D 2.D 3.D', '101').slice(0, 12), 'BAC?????????');
 is('two different answers are flagged', [...findAnswers(textLines('ĐÁP ÁN\n1.B 2.A 3.C\nCâu 2. Ta có\nChọn D'), TOAN).doubts], ['choice-2']);
@@ -168,13 +190,6 @@ is('code of the paper', [paperCode(textLines('SỞ GD\nMã đề thi 0102\nCâu 
 is('levels follow the place and the wording', [guessLevel('toan', 'choice', 0, 12, 'Câu 1. Họ nguyên hàm của hàm số là'), guessLevel('hoa', 'choice', 17, 18, 'Câu 18. Cho các phát biểu sau'), guessLevel('toan', 'truefalse', 3, 4), guessLevel('toan', 'short', 5, 6)], [1, 3, [1, 2, 2, 4], 4]);
 is('paper without answers is kept but not used', (() => { const p = checkPack({ ...scan, questions: [{ ...scan.questions[0], answer: '', unsolved: true, guessed: true, level: 2 }, scan.questions[1]] }); return [p.errors, isSolved(p.pack), pickQuestions([p.pack], { subject: scan.subject }).map((f) => f.question.id)]; })(), [[], false, ['2']]);
 
-// A question added to the mistake book without answer, topic or level.
-const added = { id: 'c1', subject: 'toan', part: 'choice', text: 'x', answer: '', topic: 'khac', level: 2, guessed: ['topic', 'level'] };
-const byClaude = { answer: 'B', explain: 'Vì thế', topic: 'day-so', level: 3 };
-const pickCard = (c) => c && [c.answer, c.answerBy, c.topic, c.level, c.guessed];
-is('Claude fills an empty card', pickCard(solveCard(added, byClaude)), ['B\nVì thế', 'claude', 'day-so', 3, []]);
-is('topic and level set by the user stay', pickCard(solveCard({ ...added, guessed: [] }, byClaude)), ['B\nVì thế', 'claude', 'khac', 2, []]);
-is('answers by the user and deleted answers stay', [solveCard({ ...added, answer: 'C' }, byClaude), solveCard({ ...added, rejected: 'B\nVì thế' }, byClaude)], [null, null]);
 is('level of a question on its own', [guessLevelAlone('toan', 'choice'), guessLevelAlone('hoa', 'truefalse'), guessLevelAlone('sinh', 'short', 'Tính xác suất')], [2, 3, 3]);
 
 // Review plan close to the exam, and a limited number a day
@@ -249,6 +264,68 @@ is('extra time keeps an exam out of the total', countedExams([75, 90, 120, undef
   is('paper answers without a topic', [lossesByTopic([done()], 'toan', '2027-01-02').length, hardForMe([done()], 'toan').length, countedExams([done({ full: true }), done({ full: false })], 'toan').length, studyDays([done()], []).get('2027-01-01')], [0, 0, 1, 1]);
   is('file name of a shared exam', fileNameOf('Đề Sở Hà Nội lần 1, 2027'), 'de-so-ha-noi-lan-1-2027');
 }
+
+// Word files. A small .docx is put together here: a zip without compression, checksums left at zero.
+function docx(files) {
+  const bytes = (s) => new TextEncoder().encode(s);
+  const numbers = (...pairs) => { const out = []; pairs.forEach(([v, size]) => { for (let i = 0; i < size; i++) out.push((v >>> (8 * i)) & 255); }); return new Uint8Array(out); };
+  const body = [];
+  const list = [];
+  let at = 0;
+  Object.entries(files).forEach(([name, text]) => {
+    const [n, d] = [bytes(name), bytes(text)];
+    body.push(numbers([0x04034b50, 4], [20, 2], [0, 2], [0, 2], [0, 4], [0, 4], [d.length, 4], [d.length, 4], [n.length, 2], [0, 2]), n, d);
+    list.push(numbers([0x02014b50, 4], [20, 2], [20, 2], [0, 2], [0, 2], [0, 4], [0, 4], [d.length, 4], [d.length, 4], [n.length, 2], [0, 2], [0, 2], [0, 2], [0, 2], [0, 4], [at, 4]), n);
+    at += 30 + n.length + d.length;
+  });
+  const size = list.reduce((s, b) => s + b.length, 0);
+  return new File([...body, ...list, numbers([0x06054b50, 4], [0, 4], [list.length / 2, 2], [list.length / 2, 2], [size, 4], [at, 4], [0, 2])], 'de.docx');
+}
+const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"';
+const wr = (text, look = '') => `<w:r><w:rPr>${look}</w:rPr><w:t xml:space="preserve">${text}</w:t></w:r>`;
+const wp = (inner, pr = '') => `<w:p><w:pPr>${pr}</w:pPr>${inner}</w:p>`;
+const pen = '<w:highlight w:val="yellow"/><w:b/>';
+const optionRow = (right) => wp([...'ABCD'].map((l) => wr(`${l}. `, l === right ? pen : '') + wr(`ý ${l}`, l === right ? pen : '') + '<w:r><w:tab/></w:r>').join(''));
+const listed = '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>';
+const small = { choice: { count: 4 }, truefalse: { count: 1 }, short: { count: 1 } };
+const wordPaper = docx({
+  'word/document.xml': `<w:document ${W}><w:body>${wp(wr('PHẦN I. Trắc nghiệm'))}${[...'BADC'].map((r) => wp(wr('Nội dung H') + wr('2', '<w:vertAlign w:val="subscript"/>') + wr('O') + '<m:oMath><m:f><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den><m:r><m:t>x</m:t></m:r></m:den></m:f></m:oMath>', listed) + optionRow(r)).join('')}${wp(wr('PHẦN II. Đúng sai'))}${wp(wr('Câu 1. Cho đoạn'))}${[...'abcd'].map((l) => wp(wr(`${l}) `, 'ac'.includes(l) ? pen : '') + wr('phát biểu'))).join('')}${wp(wr('PHẦN III. Trả lời ngắn'))}${wp(wr('Câu 1. Tính.'))}${wp(wr('HẾT'))}</w:body></w:document>`,
+  'word/numbering.xml': `<w:numbering ${W}><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="Câu %1."/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>`,
+});
+const read = await readPaper(wordPaper, small);
+is('Word file: questions found', read.marks.filter((m) => m.kind === 'question').map((m) => [m.part, m.n]), [[0, 1], [0, 2], [0, 3], [0, 4], [1, 1], [2, 1]]);
+is('Word file: numbers and small text stay in the line', read.pages[0].lines.find((l) => l.text.startsWith('Câu 2')).text.startsWith('Câu 2. Nội dung H2O1x'), true);
+const shown = takeMarkedOptions(read.pages, read.marks, small);
+is('Word file: highlighted answers', [shown.choice.join(''), shown.truefalse], ['BADC', [[true, false, true, false]]]);
+is('Word file: no highlight is left', (() => { const c = read.pages[0].canvas; const { data } = c.getContext('2d').getImageData(0, 0, c.width, c.height); for (let i = 0; i < data.length; i += 4) if (Math.max(data[i], data[i + 1], data[i + 2]) - Math.min(data[i], data[i + 1], data[i + 2]) > 40) return false; return true; })(), true);
+is('Word file as an answer key', findAnswers(await readAnswerLines(docx({ 'word/document.xml': `<w:document ${W}><w:body>${wp(wr('1.B 2.A 3.D 4.C'))}</w:body></w:document>` })), small).choice, ['B', 'A', 'D', 'C']);
+const inkOf = (x, w, line) => { const { data } = read.pages[0].canvas.getContext('2d').getImageData(Math.round(x), Math.round(line.y - line.h), Math.round(w), Math.round(line.h * 1.3)); let ink = 0; for (let i = 0; i < data.length; i += 4) ink += 255 - data[i]; return ink; };
+is('Word file: the marked option is not bolder than the others', (() => {
+  const rows = read.pages[0].lines.filter((l) => /^A\. ý A/.test(l.text)).slice(0, 2);
+  const at = (line, letter) => { const all = line.items.map((i) => i.str).join('|'); const items = line.items.filter((i) => i.str.includes(letter)); return items.length ? inkOf(items[0].x, items[0].w, { y: line.y, h: items[0].h }) : all; };
+  // Row 1 has B marked, row 2 has A marked, so the same letter can be compared with and without its mark.
+  const ratios = ['A', 'B'].map((l) => at(rows[0], l) / at(rows[1], l));
+  return ratios.every((r) => r > 0.93 && r < 1.07) || ratios;
+})(), true);
+is('kinds of files', await Promise.all([wordPaper, new File([new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 1, 1, 1, 1])], 'a.docx'), new File(['%PDF-1.7'], 'a'), new File(['x'], 'a.jpg')].map(kindOf)), ['word', 'old-word', 'pdf', 'photo']);
+is('list numbers', [countAs(3, 'decimal'), countAs(2, 'upperLetter'), countAs(14, 'lowerRoman'), countAs(4, 'upperRoman')], ['3', 'B', 'xiv', 'IV']);
+is('symbol font', [0x44, 0x73, 0xae, 0xb4, 0xde, 0xe5].map(symbolChar).join(''), 'Δσ→×⇒∑');
+is('equation', toMathML(new DOMParser().parseFromString(`<m:oMath ${W}><m:sSup><m:e><m:r><m:t>x</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:oMath>`, 'application/xml').documentElement).outerHTML.replace(/ xmlns="[^"]*"/g, ''), '<math><mrow><msup><mrow><mi>x</mi></mrow><mrow><mn>2</mn></mrow></msup></mrow></math>');
+
+is('exam kinds', ['Cuối học kì 1, Sở GD&ĐT Lạng Sơn 2026-2027', 'Giữa kì 1, Sở Hưng Yên 2026-2027 (đề 1)', 'GKI 2', 'đề HKI Khánh Hòa', 'HK2', 'Học kì II lớp 12', 'Khảo sát lần 1, THPT A 2026-2027', 'Đề thi tốt nghiệp THPT 2026 lần 2', 'Bộ 15 đề 8-9 điểm, đề 01'].map(examKind), ['ck1', 'gk1', 'gk2', 'ck1', 'ck2', 'ck2', 'thu', 'thu', 'khac']);
+is('message for several files', [sumUp([{ ok: true, message: 'Đã nhập A.' }]), sumUp([{ ok: true, message: 'x' }, { ok: true, known: true, message: 'x' }, { ok: false, message: 'c.json: hỏng.' }])],
+  ['Đã nhập A.', 'Đã nhập 1 tệp. 1 đề đã có sẵn trong app nên được giữ nguyên. 1 tệp không nhập được: c.json: hỏng.']);
+is('recent exams', [1, 6.9, 7.1].map((d) => isRecent({ addedAt: 1e12 - d * 86400000 }, 1e12)), [true, true, false]);
+is('a number split in two pieces', linesOf([{ x: 10, y: 50, str: 'Câu 1', w: 40, h: 16 }, { x: 50, y: 51, str: '0.', w: 14, h: 16 }, { x: 80, y: 50, str: 'Cho', w: 30, h: 16 }]).map((l) => l.text), ['Câu 10. Cho']);
+{
+  const ink = Array(200).fill(false);
+  for (let y = 60; y < 120; y++) ink[y] = true;
+  const above = { y: 80, height: 16, text: 'D. phương án của câu trước' };
+  const line = { y: 104, height: 16, text: 'Câu 2. Tiếp theo' };
+  const cut = gapAbove(line, { ink, lines: [above, line] });
+  is('tight lines: the cut stays between them', cut > 80 && cut < 104, true);
+}
+is('"phản ứng" is not pH', [guessTopic('hoa', 'Phản ứng của glucose với thuốc thử Tollens') === guessTopic('hoa', 'pH của dung dịch là'), guessTopic('hoa', 'pH của dung dịch là')], [false, 'can-bang-hoa-hoc']);
 
 lines.push('', failed ? `${failed} FAILED` : `All passed`);
 document.getElementById('out').textContent = lines.join('\n');

@@ -30,7 +30,7 @@ export async function mistakeForm(root, params) {
         <label class="field">Môn<select name="subject">${options(subjectEntries(subject), subject)}</select></label>
         <div class="photo"><div id="preview"></div><div class="row"><label class="btn quiet" for="photo">Chụp hoặc chọn ảnh</label><input class="sr" type="file" id="photo" accept="image/*"><button type="button" class="btn text" id="nophoto">Bỏ ảnh</button></div></div>
         <label class="field">Nội dung câu hỏi<textarea name="text" rows="3" placeholder="Có ảnh thì không cần gõ. Gõ vài từ khóa giúp app đoán chuyên đề đúng hơn">${esc(card?.text)}</textarea></label>
-        <label class="field">Đáp án và cách giải<textarea name="answer" rows="3" placeholder="Để trống nếu chưa có, rồi nhờ Claude giải ở Sổ lỗi sai">${esc(card?.answer ?? (missed ? `Đáp án: ${showAnswer(missed.part, missed.right)}` : ''))}</textarea></label>`}
+        <label class="field">Đáp án và cách giải<textarea name="answer" rows="3" placeholder="Để trống nếu chưa có, điền sau cũng được">${esc(card?.answer ?? (missed ? `Đáp án: ${showAnswer(missed.part, missed.right)}` : ''))}</textarea></label>`}
       <label class="field">Chuyên đề<select name="topic"></select></label>
       ${fromPack ? '' : `<label class="field">Dạng câu<select name="part">${options(Object.entries(PARTS), card?.part || missed?.part)}</select></label>
         <label class="field">Độ khó<select name="level"><option value=""></option>${options(Object.entries(LEVELS), card?.level && !auto.has('level') ? String(card.level) : '')}</select></label>`}
@@ -83,9 +83,8 @@ export async function mistakeForm(root, params) {
     if (!fromPack) {
       const guessed = ['topic', 'level'].filter((name) => !form[name].value);
       const answer = form.answer.value.trim();
-      own = { subject, part: form.part.value, text, image, answer, answerBy: answer && answer === card?.answer ? card.answerBy || null : null,
-        topic: form.topic.value || guess().topic, level: Number(form.level.value) || guess().level, guessed,
-        rejected: card?.answerBy === 'claude' && answer !== card.answer ? card.answer : card?.rejected || null };
+      own = { subject, part: form.part.value, text, image, answer,
+        topic: form.topic.value || guess().topic, level: Number(form.level.value) || guess().level, guessed };
     }
     try {
       const saved = { ...base, ...own, reason: form.reason.value || null, note: form.note.value.trim(), updatedAt: Date.now() };

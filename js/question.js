@@ -59,9 +59,8 @@ export function answerReview(q, answer) {
     body = `<ul class="review"><li class="${ok ? 'right' : 'wrong'}"><span>Đáp án: <strong>${esc(q.answer)}</strong></span><em>${isBlank(q, answer) ? 'bạn bỏ trống' : `bạn điền ${esc(answer)}`}</em></li></ul>`;
   }
   const ai = q.origin === 'ai' ? '<p class="hint">Câu này do AI soạn, hãy đối chiếu nếu thấy đáp án lạ.</p>' : '';
-  const claude = q.answerBy === 'claude' ? '<p class="hint">Claude giải câu này, không phải đáp án chính thức. Thấy sai thì vào Luyện đề, bấm Sửa.</p>' : '';
   const hard = q.hard ? `<div class="explain"><h3>Khó ở đâu</h3><p>${rich(q.hard)}</p></div>` : '';
-  return `${body}${hard}${q.explain ? `<div class="explain"><h3>Lời giải</h3><p>${rich(q.explain)}</p></div>` : ''}${ai}${claude}`;
+  return `${body}${hard}${q.explain ? `<div class="explain"><h3>Lời giải</h3><p>${rich(q.explain)}</p></div>` : ''}${ai}`;
 }
 
 export const pointsText = (points, max) => `${num(points)}/${num(max)} điểm`;

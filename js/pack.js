@@ -15,8 +15,8 @@ function checkQuestion(raw, subject, at, errors, warnings) {
   if (raw.inImage === true) q.inImage = true;     // the picture holds the options and statements too
   if (raw.unsolved === true) q.unsolved = true;   // saved without an answer, not used until it has one
   if (raw.guessed === true) q.guessed = true;     // the level is the app's own guess
-  if (raw.topicByHand === true) q.topicByHand = true;     // chosen by the user, so never replaced
-  if (['file', 'claude'].includes(raw.answerBy)) q.answerBy = raw.answerBy;
+  if (raw.topicByHand === true) q.topicByHand = true;     // chosen by the user, so the app does not guess it again
+  if (raw.answerBy === 'file') q.answerBy = 'file';
   if (!q.id) fail('thiếu id');
   const level = (v) => {
     if (v === undefined || v === null) return null;

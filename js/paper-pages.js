@@ -1,6 +1,7 @@
-// Turns a PDF or photos into page canvases, and finds where each question starts when the PDF has real text.
+// Turns a PDF, a Word file or photos into page canvases, and finds where each question starts when the file has real text.
 import { PART_ORDER } from './exam-format.js';
 import { findMissed } from './paper-parts.js';
+import { openWord } from './word-file.js';
 
 const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/';
 const PAGE_WIDTH = 1200;
@@ -52,56 +53,89 @@ function inkRows(ctx, width, height) {
   return { ink: rows, left: Math.max(0, left - 12), right: Math.min(width, right + 12) };
 }
 
-function linesOf(content, viewport, scale) {
+// A PDF cuts words into pieces ("Câu 1" + "0."), so a space goes in only where the paper shows a gap.
+const joinPieces = (items) => items.map((piece, i) => {
+  const before = items[i - 1];
+  const gap = before && (before.w === undefined || piece.x - before.x - before.w > 0.13 * Math.min(piece.h || 20, before.h || 20));
+  return (gap ? ' ' : '') + piece.str;
+}).join('');
+
+export function linesOf(items) {
   const lines = [];
-  for (const item of content.items) {
-    if (!item.str?.trim()) continue;
-    const [x, y] = viewport.convertToViewportPoint(item.transform[4], item.transform[5]);
-    const height = Math.hypot(item.transform[2], item.transform[3]) * scale;
+  for (const { x, y, str, w, h } of items) {
     let line = lines.find((l) => Math.abs(l.y - y) < 5);
     if (!line) lines.push(line = { y, height: 0, items: [] });
-    line.items.push({ x, str: item.str, w: item.width * scale, h: height });
-    line.height = Math.max(line.height, height);
+    line.items.push({ x, str, w, h });
+    line.height = Math.max(line.height, h);
   }
   return lines.sort((a, b) => a.y - b.y).map((l) => ({
     y: l.y, height: l.height, items: l.items.sort((a, b) => a.x - b.x),
-    text: l.items.map((i) => i.str).join(' ').normalize('NFC').replace(/\s+/g, ' ').replace(/^c â u/i, 'Câu').trim(),
+    text: joinPieces(l.items).normalize('NFC').replace(/\s+/g, ' ').replace(/^c â u/i, 'Câu').trim(),
   }));
 }
 
 // Moves up from the line to the first clear gap, so a tall fraction on the first line is not cut.
-function gapAbove(line, ink) {
-  let y = Math.round(line.y - line.height * 0.6);
-  const stop = Math.max(0, y - 90);
+// It never goes past the text line above: on tightly set pages that line belongs to the question before.
+export function gapAbove(line, { ink, lines }) {
+  const start = Math.round(line.y - line.height * 0.6);
+  const above = lines.filter((l) => l.y < line.y - line.height * 1.05 && l.text.length > 3).at(-1);
+  const stop = Math.max(0, start - 90, above ? Math.round(above.y) + 1 : 0);
   let clear = 0;
-  for (; y > stop; y--) {
+  let widest = 0;
+  let best = Math.max(stop, Math.round(line.y - line.height * 1.0));
+  for (let y = start; y > stop; y--) {
     clear = ink[y] ? 0 : clear + 1;
     if (clear === 4) return y;
+    if (clear > widest) { widest = clear; best = y; }
   }
-  return Math.max(0, Math.round(line.y - line.height * 1.3));
+  return Math.max(0, best);
 }
 
 async function openPdf(file) {
   const lib = await loadPdfJs();
-  return lib.getDocument({
+  const doc = await lib.getDocument({
     data: await file.arrayBuffer(), isEvalSupported: false,
     cMapUrl: `${PDFJS}cmaps/`, cMapPacked: true, standardFontDataUrl: `${PDFJS}standard_fonts/`,
   }).promise;
+  return {
+    count: doc.numPages,
+    unread: 0,
+    async page(n) {
+      const page = await doc.getPage(n);
+      const scale = PAGE_WIDTH / page.getViewport({ scale: 1 }).width;
+      const viewport = page.getViewport({ scale });
+      const items = (await page.getTextContent()).items.filter((i) => i.str?.trim()).map((i) => {
+        const [x, y] = viewport.convertToViewportPoint(i.transform[4], i.transform[5]);
+        return { x, y, str: i.str, w: i.width * scale, h: Math.hypot(i.transform[2], i.transform[3]) * scale };
+      });
+      return { items, width: viewport.width, height: viewport.height, draw: (ctx) => page.render({ canvasContext: ctx, viewport }).promise };
+    },
+    close: () => doc.destroy(),
+  };
 }
 
-async function readLines(page) {
-  const scale = PAGE_WIDTH / page.getViewport({ scale: 1 }).width;
-  const viewport = page.getViewport({ scale });
-  return { viewport, lines: linesOf(await page.getTextContent(), viewport, scale) };
+// The first bytes tell what a file is; phones often send files without a type or with a changed name.
+export async function kindOf(file) {
+  const b = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+  const starts = (...bytes) => bytes.every((v, i) => b[i] === v);
+  if (starts(0x50, 0x4b, 3, 4)) return 'word';
+  if (starts(0xd0, 0xcf, 0x11, 0xe0)) return 'old-word';
+  if (starts(0x25, 0x50, 0x44, 0x46) || file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) return 'pdf';
+  return 'photo';
 }
+const openPaper = async (file) => (await kindOf(file) === 'word' ? openWord(file, PAGE_WIDTH) : openPdf(file));
 
 // The text of a separate answer file.
-export async function readPdfLines(file) {
-  const doc = await openPdf(file);
+export async function readAnswerLines(file, onProgress = () => {}) {
+  const doc = await openPaper(file);
   const all = [];
   try {
-    for (let n = 1; n <= Math.min(doc.numPages, MAX_TEXT_PAGES); n++) all.push(...(await readLines(await doc.getPage(n))).lines);
-  } finally { doc.destroy(); }
+    const total = Math.min(doc.count, MAX_TEXT_PAGES);
+    for (let n = 1; n <= total; n++) {
+      onProgress(n, total);
+      all.push(...linesOf((await doc.page(n)).items));
+    }
+  } finally { doc.close(); }
   return all;
 }
 
@@ -115,51 +149,51 @@ function addMissed(pages, marks, parts) {
     const hit = findMissed(sortMarks(marks).filter((m) => m.kind === 'question'), parts, between);
     if (!hit) return;
     const { line, page } = hit.line;
-    marks.push({ page, y: gapAbove(line, pages[page].ink), kind: 'question', n: hit.n, part: hit.part });
+    marks.push({ page, y: gapAbove(line, pages[page]), kind: 'question', n: hit.n, part: hit.part });
   }
 }
 
 // parts: the official parts of the subject. Pages are drawn until all questions are found and closed; later pages are only read.
-export async function readPdf(file, parts, onProgress = () => {}) {
+export async function readPaper(file, parts, onProgress = () => {}) {
   const wanted = PART_ORDER.reduce((sum, p) => sum + parts[p].count, 0);
   let part;
-  const doc = await openPdf(file);
+  const doc = await openPaper(file);
   const text = [];
   const pages = [];
   const marks = [];
   let found = 0;
   let closed = false;
   try {
-    const total = Math.min(doc.numPages, MAX_TEXT_PAGES);
+    const total = Math.min(doc.count, MAX_TEXT_PAGES);
     for (let n = 1; n <= total; n++) {
       onProgress(n, total);
-      const page = await doc.getPage(n);
-      const { viewport, lines } = await readLines(page);
+      const page = await doc.page(n);
+      const lines = linesOf(page.items);
       text.push(...lines);
       if (closed || n > MAX_PAGES) continue;
-      const { canvas, ctx } = newCanvas(viewport.width, viewport.height);
-      await page.render({ canvasContext: ctx, viewport }).promise;
+      const { canvas, ctx } = newCanvas(page.width, page.height);
+      await page.draw(ctx);
       const printed = inkRows(ctx, canvas.width, canvas.height);
-      const { ink } = printed;
-      pages.push({ canvas, ...printed, lines });
+      const sheet = { canvas, ...printed, lines };
+      pages.push(sheet);
       for (const line of lines) {
         const heading = PART.exec(line.text)?.[1].toLowerCase();
         if (heading) part = Math.max(part ?? 0, (Number(heading) || heading.length) - 1);
         const isQuestion = QUESTION.test(line.text);
         if (!isQuestion && !(END.test(line.text) && found && marks.at(-1)?.kind === 'question')) continue;
         if (isQuestion && found === wanted) {
-          if (marks.at(-1).kind === 'question') marks.push({ page: pages.length - 1, y: gapAbove(line, ink), kind: 'end' });
+          if (marks.at(-1).kind === 'question') marks.push({ page: pages.length - 1, y: gapAbove(line, sheet), kind: 'end' });
           closed = true;
           break;
         }
-        marks.push({ page: pages.length - 1, y: gapAbove(line, ink), kind: isQuestion ? 'question' : 'end', ...(isQuestion && { n: Number(QUESTION.exec(line.text)[1]), part }) });
+        marks.push({ page: pages.length - 1, y: gapAbove(line, sheet), kind: isQuestion ? 'question' : 'end', ...(isQuestion && { n: Number(QUESTION.exec(line.text)[1]), part }) });
         if (isQuestion) found += 1;
         else if (found === wanted || (PAPER_END.test(line.text) && found >= wanted * 0.6)) { closed = true; break; }
       }
     }
-  } finally { doc.destroy(); }
+  } finally { doc.close(); }
   addMissed(pages, marks, parts);
-  return { pages, marks, text, cutShort: doc.numPages > MAX_PAGES && !closed };
+  return { pages, marks, text, cutShort: doc.count > MAX_PAGES && !closed, unread: doc.unread };
 }
 
 export async function readPhotos(files) {

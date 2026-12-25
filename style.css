@@ -3,6 +3,7 @@
   color-scheme: light dark;
   --bg: light-dark(#ffffff, #15121f);
   --panel: light-dark(#f4f1fc, #211c31);
+  --marker: light-dark(#ffe27a, #5a4a12);
   --ink: light-dark(#1d1730, #ece8f7);
   --soft: light-dark(#5d5575, #aea6c6);
   --line: light-dark(#d8d0ef, #3b3356);
@@ -192,6 +193,11 @@ dialog::backdrop { background: #1d1730a6; }
 .field.inline select { width: auto; }
 .head h2 { margin-bottom: 0; }
 .head + .list, .head + .hint { margin-top: 8px; }
+.list .exam h3 { font-weight: 400; }
+.list .exam.key h3 { font-weight: 800; }
+.list .exam.key h3 span { background: linear-gradient(transparent 55%, var(--marker) 55%); }
+.only { width: fit-content; margin: 12px 0 0; }
+#online { margin-top: 20px; }
 .rating { color: var(--violet); font-weight: 600; }
 .review small { display: block; }
 .qa .body > .filters { margin-top: 14px; }
@@ -336,3 +342,13 @@ dialog::backdrop { background: #1d1730a6; }
 .compare td:first-child, .compare th:first-child { width: 56px; }
 #form section > .row + .hint { margin-top: 10px; }
 @media (max-width: 350px) { #nav a { font-size: 11px; } }
+
+/* Adding an exam on a phone */
+.touch { display: none; }
+@media (pointer: coarse) { .touch { display: inline-flex; } }
+.savebar { position: sticky; bottom: calc(60px + env(safe-area-inset-bottom, 0px)); z-index: 3; display: flex; gap: 8px; align-items: center; padding: 10px 0; background: var(--bg); border-top: 1px solid var(--line); }
+.savebar #missing { flex: 1; justify-content: flex-start; padding-left: 0; text-align: left; line-height: 1.3; }
+.savebar #missing:disabled { opacity: 1; color: var(--soft); text-decoration: none; }
+#questions details, #key { scroll-margin-top: 8px; }
+#cut-done { margin-top: 4px; }
+@media (min-width: 760px) { .savebar { bottom: 0; } #questions details, #key { scroll-margin-top: 72px; } }

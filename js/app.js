@@ -15,13 +15,13 @@ import { importView } from './views/import.js';
 import { progress } from './views/progress.js';
 import { pickView } from './views/pick.js';
 import { newsView } from './views/news.js';
-import { syncSolutions } from './solutions.js';
+import { storeView } from './views/store.js';
 import { syncDaily } from './daily.js';
 import { settings } from './views/settings.js';
 
 // path: [screen, tab it belongs to]
 const ROUTES = {
-  '': [today, ''], luyen: [practice, 'luyen'], lam: [runView, 'luyen'], 'ket-qua': [result, 'luyen'], 'diem-giay': [paper, 'luyen'], 'cham-bai': [gradeView, 'luyen'], 'nhap-de': [importView, 'luyen'], 'de-moi': [newsView, 'luyen'], 'chon-cau': [pickView, 'luyen'],
+  '': [today, ''], luyen: [practice, 'luyen'], lam: [runView, 'luyen'], 'ket-qua': [result, 'luyen'], 'diem-giay': [paper, 'luyen'], 'cham-bai': [gradeView, 'luyen'], 'nhap-de': [importView, 'luyen'], 'de-moi': [newsView, 'luyen'], 'kho-de': [storeView, 'luyen'], 'chon-cau': [pickView, 'luyen'],
   'loi-sai': [mistakes, 'loi-sai'], 'them-loi': [mistakeForm, 'loi-sai'], 'on-lai': [review, 'loi-sai'],
   'chuyen-de': [topics, 'chuyen-de'], 'tien-bo': [progress, ''], 'cai-dat': [settings, 'cai-dat'],
 };
@@ -68,7 +68,7 @@ document.addEventListener('visibilitychange', () => {
 addEventListener('unhandledrejection', (e) => { console.error(e.reason); toast('Có lỗi khi lưu dữ liệu. Hãy tải lại trang.', true); });
 show();
 loadMath();
-Promise.all([addBuiltIn(), syncDaily(), syncSolutions()]).then((added) => {
+Promise.all([addBuiltIn(), syncDaily()]).then((added) => {
   if (added.some(Boolean) && /^#?\/?(luyen|loi-sai|\?|$)/.test(location.hash)) show({ keepScroll: true });
 }).catch((e) => console.warn('Built-in exams were not added:', e.message));
 

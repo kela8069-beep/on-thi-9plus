@@ -2,11 +2,12 @@
 // and then removes them from the page, so the pictures used for practice do not show the answer.
 const COLORS = { red: (r, g, b) => r > g + 60 && r > b + 60, blue: (r, g, b) => b > r + 60 && b > g + 20, green: (r, g, b) => g > r + 50 && g > b + 20, yellow: (r, g, b) => r > 190 && g > 190 && b < 150 };
 
-function optionLetters(line) {
+function optionLetters(line, small = false) {
+  const [one, any] = small ? [/^[abcd]$/, /(?:^|\s)([abcd])\s*[.)]/g] : [/^[ABCD]$/, /(?:^|\s)([ABCD])\s*[.)]/g];
   return line.items.flatMap((item, i) => {
-    const single = /^[ABCD]$/.test(item.str.trim()) && /^\s*[.)]/.test(line.items[i + 1]?.str || '');
+    const single = one.test(item.str.trim()) && /^\s*[.)]/.test(line.items[i + 1]?.str || '');
     if (single) return [{ letter: item.str.trim(), x: item.x, y: line.y, h: item.h }];
-    return [...item.str.matchAll(/(?:^|\s)([ABCD])\s*[.)](?!\d)/g)].map((m) => ({ letter: m[1], x: item.x + ((m.index + m[0].indexOf(m[1])) / item.str.length) * item.w, y: line.y, h: item.h }));
+    return [...item.str.matchAll(any)].map((m) => ({ letter: m[1], x: item.x + ((m.index + m[0].indexOf(m[1])) / item.str.length) * item.w, y: line.y, h: item.h }));
   });
 }
 
@@ -51,24 +52,52 @@ function dropColors(canvas) {
   for (let i = 0; i < data.length; i += 4) {
     const low = Math.min(data[i], data[i + 1], data[i + 2]);
     if (Math.max(data[i], data[i + 1], data[i + 2]) - low < 40) continue;
+    // Black on a yellow highlight: the edges of the letters keep their own gray, or the marked option would look bolder.
+    if (Math.abs(data[i] - data[i + 1]) < 30 && data[i + 2] < data[i]) { data[i] = data[i + 1] = data[i + 2] = Math.max(data[i], data[i + 1]); continue; }
     const light = data[i] * 0.3 + data[i + 1] * 0.59 + data[i + 2] * 0.11 > 190;
     data[i] = data[i + 1] = data[i + 2] = light ? 255 : low;
   }
   ctx.putImageData(image, 0, 0);
 }
 
-// marks: sorted. count: how many multiple-choice questions come first. Returns a list of letters, null where nothing stands out.
-export function takeMarkedOptions(pages, marks, count) {
+// The letters of each question, in reading order.
+function lettersOf(pages, marks, mark, small) {
+  const next = marks[marks.indexOf(mark) + 1] || { page: pages.length - 1, y: Infinity };
+  const letters = [];
+  for (let p = mark.page; p <= next.page; p++) {
+    for (const line of pages[p].lines) if ((p > mark.page || line.y > mark.y) && (p < next.page || line.y <= next.y)) optionLetters(line, small).forEach((l) => letters.push({ ...l, page: p }));
+  }
+  return letters.slice(-4);
+}
+
+// True/false questions: the statements that look different from most are the true ones.
+function takeMarkedStatements(pages, marks, questions) {
+  const all = questions.map((mark) => {
+    const four = lettersOf(pages, marks, mark, true);
+    return four.map((l) => l.letter).join('') === 'abcd' ? four.map((l) => ({ ...l, ...look(pages[l.page].canvas.getContext('2d'), l) })) : null;
+  });
+  const seen = all.flat().filter(Boolean);
+  const kinds = seen.map((s) => (s.line >= 0 ? 'line' : s.color));
+  // A highlight or an underline is always a mark; a color only when it is the rarer one.
+  const usual = [...new Set(kinds)].filter((k) => k !== 'yellow' && k !== 'line').sort((a, b) => kinds.filter((k) => k === b).length - kinds.filter((k) => k === a).length)[0];
+  const isTrue = (s) => (s.line >= 0 ? 'line' : s.color) !== usual;
+  const marked = seen.filter(isTrue);
+  // Everything marked, or next to nothing: that is decoration, not a key.
+  if (marked.length < 2 || marked.length < seen.length / 6 || !usual) return { answers: questions.map(() => null), marked: [] };
+  return { answers: all.map((four) => four && four.map(isTrue)), marked };
+}
+
+// marks: sorted. parts: the official parts of the subject; multiple choice comes first, then true/false.
+// Returns { choice, truefalse }: a letter or four true/false values per question, null where nothing stands out.
+export function takeMarkedOptions(pages, marks, parts) {
+  const count = parts.choice.count;
+  const questions = marks.filter((m) => m.kind === 'question');
+  const second = takeMarkedStatements(pages, marks, questions.slice(count, count + parts.truefalse.count));
   const answers = Array(count).fill(null);
   const lines = [];
   let colored = false;
-  marks.filter((m) => m.kind === 'question').slice(0, count).forEach((mark, n) => {
-    const next = marks[marks.indexOf(mark) + 1] || { page: pages.length - 1, y: Infinity };
-    const letters = [];
-    for (let p = mark.page; p <= next.page; p++) {
-      for (const line of pages[p].lines) if ((p > mark.page || line.y > mark.y) && (p < next.page || line.y <= next.y)) optionLetters(line).forEach((l) => letters.push({ ...l, page: p }));
-    }
-    const four = letters.slice(-4);
+  questions.slice(0, count).forEach((mark, n) => {
+    const four = lettersOf(pages, marks, mark);
     if (four.map((l) => l.letter).join('') !== 'ABCD') return;
     const seen = four.map((l) => look(pages[l.page].canvas.getContext('2d'), l));
     const byColor = oddOne(seen.map((s) => s.color));
@@ -77,8 +106,9 @@ export function takeMarkedOptions(pages, marks, count) {
     if (byLine >= 0 && seen[byLine].line >= 0) { answers[n] ??= 'ABCD'[byLine]; lines.push({ ...four[byLine], line: seen[byLine].line }); }
   });
   // A few hits by chance are not an answer key.
-  if (answers.filter(Boolean).length < Math.max(3, count / 3)) return Array(count).fill(null);
+  if (answers.filter(Boolean).length < Math.max(3, count / 3)) return { choice: Array(count).fill(null), truefalse: [] };
+  second.marked.forEach((s) => { if (s.line >= 0) lines.push(s); else colored = true; });
   lines.forEach((l) => eraseLine(pages[l.page].canvas, l.x, l.line));
   if (colored) pages.forEach((p) => dropColors(p.canvas));
-  return answers;
+  return { choice: answers, truefalse: second.answers };
 }

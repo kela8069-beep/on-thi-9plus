@@ -46,8 +46,8 @@ export async function topics(root, params) {
         action: pickQuestions(own, { subject, topic: t.id }).length ? `<button class="btn text" data-topic="${esc(t.id)}">Luyện chuyên đề này</button>` : '',
       })), 'điểm')}` : `<p class="note">${byTopic.length ? 'Chưa mất điểm ở chuyên đề nào.' : 'Chưa có dữ liệu. Làm một đề trong app để thấy chuyên đề nào đang mất điểm.'}</p>`}</section>
     ${byPart.some((p) => p.lost) ? `<section><h2>Theo dạng câu</h2>${bars(byPart.map((p) => ({ name: PARTS[p.id] || '', value: p.lost, detail: `trên ${num(p.max)} điểm đã làm` })), 'điểm')}</section>` : ''}
-    ${byLevel.length ? `<section><h2>${leaning === 0 ? 'Điểm mất theo độ khó' : leaning < 0 ? 'Phần lớn điểm mất ở câu mức 1 và 2' : 'Phần lớn điểm mất ở câu mức 3 và 4'}</h2>
-      <p class="hint">${!easyLost && !hardLost ? 'Chưa mất điểm ở mức nào.' : leaning === 0 ? 'Câu cơ bản và câu khó đang mất điểm ngang nhau. Hãy sửa câu cơ bản trước vì lấy lại nhanh hơn.' : leaning < 0 ? 'Đây là phần lấy lại nhanh nhất. Hãy sửa lỗi ở câu cơ bản trước khi luyện câu khó.' : 'Phần cơ bản đã khá chắc. Hãy luyện thêm câu mức 3 và 4.'}</p>
+    ${byLevel.length ? `<section><h2>${leaning === 0 ? 'Điểm mất theo độ khó' : leaning < 0 ? 'Phần lớn điểm mất ở câu cơ bản và 7+' : 'Phần lớn điểm mất ở câu 8+ và 9+'}</h2>
+      <p class="hint">${!easyLost && !hardLost ? 'Chưa mất điểm ở mức nào.' : leaning === 0 ? 'Câu cơ bản và câu khó đang mất điểm ngang nhau. Hãy sửa câu cơ bản trước vì lấy lại nhanh hơn.' : leaning < 0 ? 'Đây là phần lấy lại nhanh nhất. Hãy sửa lỗi ở câu cơ bản trước khi luyện câu khó.' : 'Phần cơ bản đã khá chắc. Hãy luyện thêm câu 8+ và 9+.'}</p>
       ${bars(byLevel.map((l) => ({ name: LEVELS[l.id], value: l.lost, detail: `trên ${num(l.max)} điểm đã làm${l.count ? `, trung bình ${showTime(l.ms / l.count)} mỗi câu` : ''}` })), 'điểm')}</section>` : ''}
     ${tough.length ? `<section><div class="head"><h2>${tough.length} câu khó với riêng bạn</h2><button class="btn quiet" id="tough">Luyện ${Math.min(10, tough.length)} câu</button></div>
       <p class="hint">Lần làm gần nhất bị sai, chưa chắc hoặc lâu hơn gấp rưỡi dự kiến.</p>

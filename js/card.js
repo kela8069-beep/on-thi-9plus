@@ -9,7 +9,7 @@ export const cardFront = (card) => (card.question ? questionBody(card.question)
   : `${card.text ? `<div class="stem">${rich(card.text)}</div>` : ''}${card.image ? `${figure(card.image, 'Ảnh câu hỏi')}` : ''}`);
 
 export const cardBack = (card, answer = null) => `${card.question ? answerReview(card.question, answer)
-  : `<div class="explain"><h3>Đáp án</h3><p>${card.answer ? rich(card.answer) : 'Câu này chưa có đáp án. Vào Lỗi sai, bấm Sửa để điền hoặc Nhờ Claude giải.'}</p>${card.answerBy === 'claude' ? '<p class="hint">Claude giải câu này, không phải đáp án chính thức. Thấy sai thì vào Lỗi sai, bấm Sửa.</p>' : ''}</div>`}
+  : `<div class="explain"><h3>Đáp án</h3><p>${card.answer ? rich(card.answer) : 'Câu này chưa có đáp án. Vào Lỗi sai, bấm Sửa để điền.'}</p></div>`}
   ${card.note ? `<div class="explain"><h3>Ghi chú của bạn</h3><p>${rich(card.note)}</p></div>` : ''}`;
 
 // HTML for a list. A long question is cut short, but never inside a formula.

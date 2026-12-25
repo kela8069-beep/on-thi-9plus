@@ -9,9 +9,9 @@ import { hardForMe } from '../stats.js';
 import { getRun, pickQuestions, startExam, startPractice } from '../runs.js';
 import { outOfTen } from '../scoring.js';
 import { isDaily } from '../daily.js';
+import { KINDS, isRecent, kindOf, plainText } from '../exam-kind.js';
 import { savedNews, unseenPapers } from '../news.js';
 import { isSolved } from '../pack.js';
-import { saveForClaude } from '../solutions.js';
 import { sharePack } from '../share.js';
 
 const SORTS = { moi: 'Mới nhập', de: 'Dễ đến khó', kho: 'Khó đến dễ' };
@@ -22,7 +22,12 @@ export async function practice(root, params, refresh) {
   const [allPacks, attempts, run, levels] = await Promise.all([db.all('packs'), db.all('attempts'), getRun(), getLevels()]);
   const fresh = (await unseenPapers(await savedNews())).filter((i) => i.subject === subject).length;
   const packs = allPacks.filter((p) => p.subject === subject).sort((a, b) => b.addedAt - a.addedAt);
-  const exams = packs.filter((p) => !isDaily(p));
+  const allExams = packs.filter((p) => !isDaily(p));
+  const kinds = [['', `Tất cả (${allExams.length})`], ['vua-them', 'Thêm trong 7 ngày qua', (p) => isRecent(p)], ...Object.entries(KINDS).map(([id, name]) => [id, name, (p) => kindOf(p.title) === id])]
+    .map(([id, name, fits]) => (fits ? [id, name, fits, allExams.filter(fits).length] : [id, name])).filter((k) => !k[2] || k[3])
+    .map(([id, name, fits, count]) => [id, fits ? `${name} (${count})` : name, fits]);
+  const kind = kinds.find((k) => k[0] === params.get('loai')) || kinds[0];
+  const exams = kind[2] ? allExams.filter(kind[2]) : allExams;
   const rating = new Map(packs.map((p) => [p.id, rateExam(p, levels)]));
   if (sort !== 'moi') {
     // Exams without a rating go last either way.
@@ -34,6 +39,7 @@ export async function practice(root, params, refresh) {
   root.innerHTML = `<main class="inner">
     <div class="head"><h1>Luyện đề</h1><div class="row">
       <a class="btn" href="#/nhap-de?mon=${subject}">Nhập đề</a>
+      <a class="btn quiet" href="#/kho-de?mon=${subject}">Kho đề</a>
       <a class="btn quiet" href="#/cham-bai?mon=${subject}">Chấm bài làm giấy</a>
       <a class="btn quiet" href="#/de-moi?mon=${subject}">Đề mới nhất${fresh ? ` (${fresh})` : ''}</a></div></div>
     ${pickSubject(shownSubjects(subject), subject, (id) => `#/luyen?mon=${id}&xep=${sort}`)}
@@ -43,19 +49,22 @@ export async function practice(root, params, refresh) {
         <form id="drill" class="filters">
           <label class="field">Chuyên đề<select name="topic"><option value="">Tất cả</option>${options(Object.entries(SUBJECTS[subject].topics))}</select></label>
           <label class="field">Dạng câu<select name="part"><option value="">Tất cả</option>${options(Object.entries(PARTS))}</select></label>
-          <label class="field">Độ khó<select name="level"><option value="">Tất cả</option>${options([['mine', 'Khó với bạn'], ['hard', 'Mức 3 và 4'], ...Object.entries(LEVELS)])}</select></label>
+          <label class="field">Độ khó<select name="level"><option value="">Tất cả</option>${options([['mine', 'Khó với bạn'], ['hard', '8+ và 9+'], ...Object.entries(LEVELS)])}</select></label>
           <label class="field">Số câu<select name="count">${options([['5', '5'], ['10', '10'], ['20', '20']], '10')}</select></label>
           ${limitField}
           <button class="btn">Bắt đầu</button>
         </form><p class="hint" id="found" aria-live="polite"></p></section>` : ''}
-    ${exams.length ? `<section><div class="head"><h2>Thi thử bấm giờ</h2>${exams.length > 1 ? `<label class="field inline">Xếp theo<select id="sort">${options(Object.entries(SORTS), sort)}</select></label>` : ''}</div><ul class="list">${exams.map((p) => {
+    ${exams.length ? `<section><h2>Thi thử bấm giờ</h2>${allExams.length > 1 ? `<div class="filters">
+        <label class="field">Loại đề<select id="kind">${options(kinds, kind[0])}</select></label>
+        <label class="field">Xếp theo<select id="sort">${options(Object.entries(SORTS), sort)}</select></label>
+        <label class="field">Tìm theo tên<input type="search" id="find" placeholder="VD: Bắc Ninh" autocomplete="off"></label></div>` : ''}<p class="hint" id="no-exam" aria-live="polite"></p><p class="hint">Đề 8+ khó ngang đề thi thật, 7+ dễ hơn, 9+ khó hơn. Mức của đề và câu là ước tính.</p><ul class="list" id="exams">${exams.map((p) => {
         const best = attempts.filter((a) => a.packId === p.id && a.kind !== 'practice').map(outOfTen).sort((a, b) => b - a)[0];
         const rated = rating.get(p.id);
-        return `<li><div><h3>${esc(p.title)}</h3><p>${p.questions.length} câu, ${minutesFor(subject, p.questions)} phút${isFullExam(subject, p.questions) ? '' : ', chưa đủ đề'}${best === undefined ? '' : `, cao nhất ${num(best)}`}${p.source ? `. Nguồn: ${esc(p.source)}` : ''}</p>
-          <p>${isSolved(p) ? '' : `Chờ đáp án ${p.questions.filter((q) => q.unsolved).length} câu. `}${rated ? `<b class="rating">${rated.name} ${num(rated.score)}/10</b> ${num(rated.hardPoints)} điểm ở mức 3 và 4, làm hết khoảng ${rated.minutes} phút${p.questions.some((q) => q.guessed) ? '. App ước tính' : ''}` : 'Chưa xếp độ khó'}</p></div>
-          <div class="row">${isSolved(p) ? `<button class="btn quiet" data-exam="${esc(p.id)}">Vào thi</button>` : `<button class="btn quiet" data-solve="${esc(p.id)}">Nhờ Claude giải</button>`}${p.questions.some((q) => !q.unsolved) ? `<a class="btn text" href="#/chon-cau?id=${encodeURIComponent(p.id)}">Chọn câu</a>` : ''}${p.questions.every((q) => q.inImage) ? `<a class="btn text" href="#/nhap-de?id=${encodeURIComponent(p.id)}">Sửa</a>` : ''}<button class="btn text" data-share="${esc(p.id)}">Chia sẻ</button><button class="btn text" data-remove="${esc(p.id)}">Xóa</button></div></li>`;
+        return `<li><div><h3>${esc(p.title)}</h3><p>${p.questions.length} câu, ${minutesFor(subject, p.questions)} phút${isFullExam(subject, p.questions) ? '' : ', chưa đủ đề'}${best === undefined ? '' : `, cao nhất ${num(best)}`}${p.source && p.source !== p.title ? `. Nguồn: ${esc(p.source)}` : ''}</p>
+          <p>${isSolved(p) ? '' : `Chờ đáp án ${p.questions.filter((q) => q.unsolved).length} câu. `}${rated ? `<b class="rating">Đề ${rated.name}</b> ${num(rated.hardPoints)} điểm ở câu 8+ và 9+, làm hết khoảng ${rated.minutes} phút${p.questions.some((q) => q.guessed) ? '. App ước tính' : ''}` : 'Chưa xếp độ khó'}</p></div>
+          <div class="row">${isSolved(p) ? `<button class="btn quiet" data-exam="${esc(p.id)}">Vào thi</button>` : `<a class="btn quiet" href="#/nhap-de?id=${encodeURIComponent(p.id)}">Điền đáp án</a>`}${p.questions.some((q) => !q.unsolved) ? `<a class="btn text" href="#/chon-cau?id=${encodeURIComponent(p.id)}">Chọn câu</a>` : ''}${isSolved(p) && p.questions.every((q) => q.inImage) ? `<a class="btn text" href="#/nhap-de?id=${encodeURIComponent(p.id)}">Sửa</a>` : ''}<button class="btn text" data-share="${esc(p.id)}">Chia sẻ</button><button class="btn text" data-remove="${esc(p.id)}">Xóa</button></div></li>`;
       }).join('')}</ul></section>`
-      : `<div class="blank"><h3>Chưa có đề ${SUBJECTS[subject].name}</h3><p>Bấm Nhập đề để thêm đề từ file PDF hoặc ảnh. Bạn cũng có thể nạp đề mẫu 4 câu mỗi môn để xem cách app chạy.</p>
+      : `<div class="blank"><h3>Chưa có đề ${SUBJECTS[subject].name}</h3><p>Mở <a href="#/kho-de?mon=${subject}">Kho đề</a> để lấy đề có sẵn, hoặc bấm Nhập đề để thêm đề từ file PDF, Word hoặc ảnh. Bạn cũng có thể nạp đề mẫu 4 câu mỗi môn để xem cách app chạy.</p>
         <div class="row"><button class="btn quiet" id="samples">Nạp đề mẫu</button></div></div>`}
   </main>`;
 
@@ -90,7 +99,18 @@ export async function practice(root, params, refresh) {
     });
   }
 
-  root.querySelector('#sort')?.addEventListener('change', (e) => { location.hash = `#/luyen?mon=${subject}&xep=${e.target.value}`; });
+  const [sortBy, kindBy, find] = ['#sort', '#kind', '#find'].map((id) => root.querySelector(id));
+  [sortBy, kindBy].forEach((box) => box?.addEventListener('change', () => { location.hash = `#/luyen?mon=${subject}&xep=${sortBy.value}&loai=${kindBy.value}`; }));
+  find?.addEventListener('input', () => {
+    const words = plainText(find.value).split(/\s+/).filter(Boolean);
+    let shown = 0;
+    root.querySelectorAll('#exams > li').forEach((row, i) => {
+      const title = plainText(exams[i].title);
+      row.hidden = !words.every((w) => title.includes(w));
+      shown += !row.hidden;
+    });
+    root.querySelector('#no-exam').textContent = shown ? '' : 'Không có đề nào khớp tên này.';
+  });
 
   root.querySelectorAll('[data-exam]').forEach((b) => b.addEventListener('click', async () => {
     const pack = packs.find((p) => p.id === b.dataset.exam);
@@ -98,12 +118,6 @@ export async function practice(root, params, refresh) {
     if (!minutes) return;
     await startExam(pack, minutes);
     location.hash = '#/lam';
-  }));
-
-  root.querySelectorAll('[data-solve]').forEach((b) => b.addEventListener('click', async () => {
-    const pack = packs.find((p) => p.id === b.dataset.solve);
-    if (!(await ask(`App sẽ tải về một tệp chứa các câu chưa có đáp án của "${pack.title}". Sau đó bạn mở Claude trên máy này và nhắn: giải đề ${pack.title}. Giải xong, mở lại app là có đáp án.`, 'Tải tệp'))) return;
-    saveForClaude(pack);
   }));
 
   root.querySelectorAll('[data-share]').forEach((b) => b.addEventListener('click', async () => {

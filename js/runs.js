@@ -55,7 +55,7 @@ function shuffle(list) {
 export async function startPractice(packs, filter, count, context, minutes) {
   const found = shuffle(pickQuestions(packs, filter, context)).slice(0, count);
   if (!found.length) return false;
-  const byLevel = { mine: 'Câu khó với bạn', hard: 'Câu mức 3 và 4' }[filter.level] || (filter.level ? `Câu ${LEVELS[filter.level].toLowerCase()}` : 'Luyện tổng hợp');
+  const byLevel = { mine: 'Câu khó với bạn', hard: 'Câu 8+ và 9+' }[filter.level] || (filter.level ? `Câu ${LEVELS[filter.level].toLowerCase()}` : 'Luyện tổng hợp');
   const what = filter.topic ? SUBJECTS[filter.subject].topics[filter.topic] : byLevel;
   await saveRun(newRun({
     kind: 'practice', subject: filter.subject, title: what, packId: null, full: false,

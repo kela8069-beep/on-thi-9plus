@@ -48,13 +48,23 @@ async function importBackup(data) {
   return { ok: true, message: `Đã khôi phục ${packs.length} đề, ${attempts.length} bài làm, ${cards.length} câu sai.${kept ? ` Giữ nguyên ${kept} mục trên máy này vì mới hơn.` : ''}` };
 }
 
+// One message for several files: counts for what went well, details only for what did not.
+export function sumUp(results) {
+  if (results.length < 3) return results.map((r) => r.message).join(' ');
+  const known = results.filter((r) => r.known).length;
+  const added = results.filter((r) => r.ok).length - known;
+  const failed = results.filter((r) => !r.ok);
+  return [added && `Đã nhập ${added} tệp.`, known && `${known} đề đã có sẵn trong app nên được giữ nguyên.`,
+    failed.length && `${failed.length} tệp không nhập được: ${failed.slice(0, 3).map((r) => r.message).join(' ')}`].filter(Boolean).join(' ');
+}
+
 export async function importFile(file) {
   let data;
   try { data = JSON.parse(await file.text()); } catch { return { ok: false, message: `${file.name}: không phải tệp JSON hợp lệ.` }; }
   if (data?.format === BACKUP_FORMAT) return importBackup(data);
   const { pack, errors, warnings } = checkPack(data);
   if (!pack) return { ok: false, message: `${file.name}: ${errors.slice(0, 6).join('. ')}${errors.length > 6 ? `, và ${errors.length - 6} lỗi khác` : ''}.` };
-  if (await db.get('packs', pack.id)) return { ok: true, message: `"${pack.title}" đã có trong app nên bản của bạn được giữ nguyên. Muốn lấy bản trong tệp thì xóa đề đó rồi nhập lại.` };
+  if (await db.get('packs', pack.id)) return { ok: true, known: true, message: `"${pack.title}" đã có trong app nên bản của bạn được giữ nguyên. Muốn lấy bản trong tệp thì xóa đề đó rồi nhập lại.` };
   await db.put('packs', { ...pack, addedAt: Date.now(), updatedAt: Date.now() });
   return { ok: true, message: `Đã nhập "${pack.title}", ${pack.questions.length} câu.${warnings.length ? ` ${warnings.length} câu chưa rõ chuyên đề.` : ''}${isChosen(pack) ? '' : ` Môn ${SUBJECTS[pack.subject].name} đang ẩn, bật trong Cài đặt để thấy đề này.`}` };
 }

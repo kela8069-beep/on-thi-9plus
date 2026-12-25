@@ -17,7 +17,7 @@ export async function pickView(root, params) {
   const open = rows.filter((r) => !r.q.unsolved);
 
   const sets = [
-    ['Tất cả', () => true], ['Chưa làm', (r) => r.status === 'new'], ['Từng sai', (r) => r.status === 'wrong'], ['Mức 3 và 4', (r) => r.level >= 3],
+    ['Tất cả', () => true], ['Chưa làm', (r) => r.status === 'new'], ['Từng sai', (r) => r.status === 'wrong'], ['Câu 8+ và 9+', (r) => r.level >= 3],
     ...Object.entries(PARTS).map(([part, name]) => [name, (r) => r.q.part === part]),
   ].map(([name, fits]) => ({ name, fits, count: open.filter(fits).length })).filter((s) => s.count);
 

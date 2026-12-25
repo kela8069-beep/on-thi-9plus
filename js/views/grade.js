@@ -60,7 +60,7 @@ export async function gradeView(root, params) {
     root.querySelectorAll('[data-side=key]').forEach((el) => { el.hidden = !!pack; });
     root.querySelectorAll('.pair').forEach((el, i) => { el.hidden = !!pack && !countsOf(pack)[PART_ORDER[i]]; });
     $('#kind').textContent = pack ? 'Đáp án lấy từ đề trong app. Câu sai tự vào sổ lỗi sai kèm câu hỏi.'
-      : 'Nếu có file PDF của đề, hãy Nhập đề trước rồi chọn đề đó ở đây: câu sai sẽ tự vào sổ lỗi sai kèm câu hỏi.';
+      : 'Nếu có file đề (PDF hoặc Word), hãy Nhập đề trước rồi chọn đề đó ở đây: câu sai sẽ tự vào sổ lỗi sai kèm câu hỏi.';
     $('#what').textContent = pack ? 'Chụp rõ phần bạn ghi đáp án.' : 'Chụp rõ phần bạn ghi đáp án và cả bảng đáp án của đề.';
   }
 
