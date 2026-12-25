@@ -1,0 +1,21 @@
+{
+  "format": "on-thi-9plus/1", "id": "mau-toan", "subject": "toan", "title": "Đề mẫu Toán", "source": "Soạn để thử app", "sample": true,
+  "questions": [
+    { "id": "1", "part": "choice", "level": 2, "topic": "khao-sat-ham-so", "origin": "ai", "stem": "Hàm số $y = x^3 - 3x + 1$ nghịch biến trên khoảng nào dưới đây?",
+      "options": ["$(-\\infty; -1)$", "$(-1; 1)$", "$(1; +\\infty)$", "$(0; 2)$"], "answer": "B",
+      "explain": "$y' = 3x^2 - 3 < 0 \\Leftrightarrow -1 < x < 1$." },
+    { "id": "2", "part": "choice", "level": 1, "topic": "nguyen-ham-tich-phan", "origin": "ai", "stem": "Họ nguyên hàm của hàm số $f(x) = 2x + e^x$ là",
+      "options": ["$x^2 + e^x + C$", "$2 + e^x + C$", "$x^2 + xe^{x-1} + C$", "$2x^2 + e^x + C$"], "answer": "A",
+      "explain": "$\\int 2x\\,dx = x^2 + C$ và $\\int e^x\\,dx = e^x + C$." },
+    { "id": "3", "part": "truefalse", "hard": "Ý d cần viết phương trình mặt phẳng rồi so sánh, dễ nhầm dấu.", "topic": "toa-do-oxyz", "origin": "ai", "stem": "Trong không gian $Oxyz$, cho hai điểm $A(1; 2; 3)$ và $B(3; 0; 1)$.",
+      "statements": [
+        { "text": "$\\overrightarrow{AB} = (2; -2; -2)$.", "answer": true, "level": 1 },
+        { "text": "Độ dài đoạn thẳng $AB$ bằng $2\\sqrt{3}$.", "answer": true, "level": 1 },
+        { "text": "Trung điểm của đoạn thẳng $AB$ là $M(2; 1; 1)$.", "answer": false, "level": 2 },
+        { "text": "Mặt phẳng trung trực của đoạn thẳng $AB$ có phương trình $x - y - z + 1 = 0$.", "answer": true, "level": 3 }
+      ],
+      "explain": "Trung điểm là $M(2; 1; 2)$. Mặt phẳng trung trực đi qua $M$, nhận $(1; -1; -1)$ làm vectơ pháp tuyến: $(x-2) - (y-1) - (z-2) = 0 \\Leftrightarrow x - y - z + 1 = 0$." },
+    { "id": "4", "part": "short", "level": 2, "topic": "xac-suat-co-dieu-kien", "origin": "ai", "stem": "Một hộp có 5 viên bi đỏ và 3 viên bi xanh. Lấy ngẫu nhiên lần lượt 2 viên, không trả lại. Biết viên thứ nhất màu xanh, tính xác suất viên thứ hai màu đỏ (làm tròn đến hàng phần trăm).",
+      "answer": "0,71", "explain": "Sau khi lấy 1 viên xanh, hộp còn 7 viên, trong đó có 5 viên đỏ: $\\dfrac{5}{7} \\approx 0{,}71$." }
+  ]
+}

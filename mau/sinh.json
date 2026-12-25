@@ -1,0 +1,21 @@
+{
+  "format": "on-thi-9plus/1", "id": "mau-sinh", "subject": "sinh", "title": "Đề mẫu Sinh", "source": "Soạn để thử app", "sample": true,
+  "questions": [
+    { "id": "1", "part": "choice", "level": 1, "topic": "di-truyen-phan-tu", "origin": "ai", "stem": "Codon mở đầu dịch mã trên mRNA là",
+      "options": ["5'UAA3'", "5'AUG3'", "5'UAG3'", "5'UGA3'"], "answer": "B",
+      "explain": "Ba codon còn lại là codon kết thúc." },
+    { "id": "2", "part": "choice", "level": 2, "topic": "di-truyen-quan-the", "origin": "ai", "stem": "Một quần thể cân bằng di truyền, xét một gene có hai allele A và a, tần số allele A là 0,6. Tần số kiểu gene Aa là",
+      "options": ["0,16", "0,24", "0,36", "0,48"], "answer": "D",
+      "explain": "$2pq = 2 \\cdot 0{,}6 \\cdot 0{,}4 = 0{,}48$." },
+    { "id": "3", "part": "truefalse", "topic": "sinh-thai-quan-the", "origin": "ai", "stem": "Xét các phát biểu về quần thể sinh vật.",
+      "statements": [
+        { "text": "Mật độ là số lượng cá thể trên một đơn vị diện tích hoặc thể tích.", "answer": true, "level": 1 },
+        { "text": "Tăng trưởng theo tiềm năng sinh học có đường cong dạng chữ J.", "answer": true, "level": 2 },
+        { "text": "Khi mật độ quần thể giảm, cạnh tranh cùng loài thường tăng.", "answer": false, "level": 2 },
+        { "text": "Trong môi trường bị giới hạn, đường cong tăng trưởng có dạng chữ S.", "answer": true, "level": 1 }
+      ],
+      "explain": "Mật độ giảm thì mỗi cá thể có nhiều nguồn sống hơn, nên cạnh tranh cùng loài thường giảm." },
+    { "id": "4", "part": "short", "level": 2, "topic": "quy-luat-di-truyen", "origin": "ai", "stem": "Cho cây có kiểu gene AaBb tự thụ phấn, hai cặp gene phân li độc lập. Theo lí thuyết, cây con dị hợp về cả hai cặp gene chiếm bao nhiêu phần trăm?",
+      "answer": "25", "explain": "$\\dfrac{1}{2} \\cdot \\dfrac{1}{2} = \\dfrac{1}{4} = 25\\%$." }
+  ]
+}

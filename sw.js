@@ -1,0 +1,50 @@
+// Own files: newest first, saved copy when offline. Libraries and fonts are pinned, so the saved copy is used first.
+const CACHE = 'on-thi-9plus-7';
+const KATEX = 'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/';
+const FONT_CSS = 'https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;800&display=swap';
+const LIBRARIES = ['https://cdn.jsdelivr.net', 'https://fonts.googleapis.com', 'https://fonts.gstatic.com'];
+
+const OWN = [
+  './', 'style.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png',
+  ...['answer-key', 'answer-reader', 'app', 'backup', 'built-in', 'card', 'daily', 'dates', 'db', 'exam-format', 'html', 'level', 'level-field', 'level-guess', 'marked-options', 'news', 'pack', 'paper-pages', 'question', 'runs', 'schedule', 'scoring', 'solutions', 'stats', 'topic-guess'].map((n) => `js/${n}.js`),
+  ...['import', 'mistake-form', 'mistakes', 'news', 'paper', 'pick', 'practice', 'result', 'review', 'run', 'settings', 'today', 'topics'].map((n) => `js/views/${n}.js`),
+  'de-tu-soan/toan-01.json',
+  ...['toan', 'hoa', 'sinh'].map((n) => `cau-kho/${n}.json`),
+  ...['toan', 'hoa', 'sinh'].map((n) => `mau/${n}.json`),
+];
+const EXTRA = [
+  FONT_CSS, KATEX + 'katex.min.css', KATEX + 'katex.min.js', KATEX + 'contrib/mhchem.min.js',
+  ...['Main-Regular', 'Main-Bold', 'Main-Italic', 'Math-Italic', 'AMS-Regular', 'Size1-Regular', 'Size2-Regular', 'Size3-Regular', 'Size4-Regular'].map((n) => `${KATEX}fonts/KaTeX_${n}.woff2`),
+];
+
+async function install() {
+  const cache = await caches.open(CACHE);
+  await cache.addAll(OWN);
+  await Promise.allSettled(EXTRA.map((url) => cache.add(url)));
+  // The font stylesheet names the files this browser needs.
+  const css = await (await cache.match(FONT_CSS))?.text() || '';
+  await Promise.allSettled([...css.matchAll(/url\((https:\/\/fonts\.gstatic\.com\/[^)]+)\)/g)].map((m) => cache.add(m[1])));
+}
+
+self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(install()); });
+self.addEventListener('activate', (e) => e.waitUntil((async () => {
+  for (const name of await caches.keys()) if (name.startsWith('on-thi-9plus-') && name !== CACHE) await caches.delete(name);
+  await self.clients.claim();
+})()));
+
+async function fetchAndSave(request) {
+  const response = await fetch(request);
+  if (response.ok) (await caches.open(CACHE)).put(request, response.clone());
+  return response;
+}
+
+self.addEventListener('fetch', (e) => {
+  const { request } = e;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  if (LIBRARIES.includes(url.origin)) {
+    e.respondWith(caches.match(request).then((hit) => hit || fetchAndSave(request)));
+  } else if (url.origin === location.origin && !url.pathname.startsWith('/__')) {
+    e.respondWith(fetchAndSave(request).catch(async () => (await caches.match(request, { ignoreSearch: true })) || (request.mode === 'navigate' ? caches.match('./') : Response.error())));
+  }
+});

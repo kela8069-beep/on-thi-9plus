@@ -1,0 +1,22 @@
+{
+  "format": "on-thi-9plus/1", "id": "mau-hoa", "subject": "hoa", "title": "Đề mẫu Hóa", "source": "Soạn để thử app", "sample": true,
+  "questions": [
+    { "id": "1", "part": "choice", "level": 1, "topic": "ester-lipid", "origin": "ai", "stem": "Tên gọi của ester $\\ce{CH3COOC2H5}$ là",
+      "options": ["methyl acetate", "ethyl acetate", "ethyl formate", "methyl propionate"], "answer": "B",
+      "explain": "Gốc $\\ce{C2H5}$ là ethyl, gốc $\\ce{CH3COO}$ là acetate." },
+    { "id": "2", "part": "choice", "level": 2, "topic": "pin-dien-phan", "origin": "ai", "stem": "Cho thế điện cực chuẩn của hai cặp oxi hóa - khử trong bảng. Sức điện động chuẩn của pin Galvani Zn - Cu là",
+      "table": [["Cặp oxi hóa - khử", "$\\ce{Zn^{2+}/Zn}$", "$\\ce{Cu^{2+}/Cu}$"], ["$E^\\circ$ (V)", "−0,76", "+0,34"]],
+      "options": ["0,42 V", "0,76 V", "1,10 V", "−1,10 V"], "answer": "C",
+      "explain": "$E^\\circ_{pin} = 0{,}34 - (-0{,}76) = 1{,}10$ V." },
+    { "id": "3", "part": "truefalse", "topic": "carbohydrate", "origin": "ai", "stem": "Xét các phát biểu về glucose.",
+      "statements": [
+        { "text": "Glucose là một monosaccharide.", "answer": true, "level": 1 },
+        { "text": "Glucose phản ứng được với thuốc thử Tollens khi đun nóng nhẹ.", "answer": true, "level": 2 },
+        { "text": "Thủy phân glucose trong môi trường acid thu được fructose.", "answer": false, "level": 2 },
+        { "text": "Phân tử khối của glucose là 180.", "answer": true, "level": 1 }
+      ],
+      "explain": "Glucose là monosaccharide nên không bị thủy phân." },
+    { "id": "4", "part": "short", "hard": "Phải đổi từ số mol electron sang số mol Cu, dễ quên chia 2.", "level": 3, "topic": "pin-dien-phan", "origin": "ai", "stem": "Điện phân dung dịch $\\ce{CuSO4}$ (điện cực trơ) với cường độ dòng điện không đổi 2 A trong 1930 giây, $\\ce{Cu^{2+}}$ vẫn còn dư. Tính khối lượng Cu bám ở cathode theo gam (cho Cu = 64, F = 96500 C/mol, hiệu suất 100%).",
+      "answer": "1,28", "explain": "$n_e = \\dfrac{2 \\cdot 1930}{96500} = 0{,}04$ mol, $n_{\\ce{Cu}} = 0{,}02$ mol, $m = 0{,}02 \\cdot 64 = 1{,}28$ gam." }
+  ]
+}

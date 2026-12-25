@@ -1,0 +1,10 @@
+{
+  "format": "on-thi-9plus/1", "id": "cau-kho-toan", "subject": "toan", "title": "Câu khó mỗi ngày", "source": "Claude soạn mới",
+  "questions": [
+    { "id": "2026-12-25", "part": "short", "level": 3, "topic": "xac-suat-co-dieu-kien", "origin": "ai",
+      "hard": "Phải chia trường hợp rồi tính ngược bằng công thức Bayes",
+      "stem": "Hộp I có 5 viên bi đỏ và 4 viên bi xanh, hộp II có 3 viên bi đỏ và 5 viên bi xanh, các viên bi cùng kích thước và khối lượng. Lấy ngẫu nhiên đồng thời 2 viên bi từ hộp I bỏ sang hộp II, sau đó lấy ngẫu nhiên 1 viên bi từ hộp II thì được viên bi đỏ. Tính xác suất để 2 viên bi đã chuyển từ hộp I sang hộp II đều là bi đỏ (kết quả làm tròn đến hàng phần trăm).",
+      "answer": "0,34",
+      "explain": "Gọi $A_k$ là biến cố có $k$ bi đỏ trong 2 bi được chuyển, $B$ là biến cố lấy được bi đỏ từ hộp II.\n$P(A_2) = \\dfrac{C_5^2}{C_9^2} = \\dfrac{10}{36}$, $P(A_1) = \\dfrac{5 \\cdot 4}{36} = \\dfrac{20}{36}$, $P(A_0) = \\dfrac{C_4^2}{36} = \\dfrac{6}{36}$.\nSau khi chuyển, hộp II có 10 bi, trong đó có $3 + k$ bi đỏ nên $P(B \\mid A_k) = \\dfrac{3 + k}{10}$.\n$P(B) = \\dfrac{10 \\cdot 5 + 20 \\cdot 4 + 6 \\cdot 3}{360} = \\dfrac{148}{360}$.\n$P(A_2 \\mid B) = \\dfrac{50}{148} = \\dfrac{25}{74} \\approx 0{,}34$." }
+  ]
+}

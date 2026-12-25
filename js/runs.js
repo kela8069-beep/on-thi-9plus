@@ -1,0 +1,100 @@
+// Starting, finishing and recording a set of questions.
+import * as db from './db.js';
+import { SUBJECTS, isFullExam, minutesFor } from './exam-format.js';
+import { localDate } from './dates.js';
+import { LEVELS, expectedMs, getLevels, keyOf, ownLevel, splitByLevel } from './level.js';
+import { firstStep } from './schedule.js';
+import { isBlank, round2, scoreQuestion } from './scoring.js';
+
+export const getRun = () => db.getSetting('run');
+export const saveRun = (run) => db.setSetting('run', run);
+export const dropRun = () => db.remove('settings', 'run');
+
+function newRun(fields, items) {
+  return { id: db.newId(), startedAt: Date.now(), pos: 0, items: items.map((i) => ({ ...i, answer: null, unsure: false, checked: false, ms: 0 })), ...fields };
+}
+
+export async function startExam(pack) {
+  const run = newRun({
+    kind: 'exam', subject: pack.subject, title: pack.title, packId: pack.id, sample: pack.sample,
+    full: isFullExam(pack.subject, pack.questions),
+    endsAt: Date.now() + minutesFor(pack.subject, pack.questions) * 60000,
+  }, pack.questions.map((question) => ({ packId: pack.id, question })));
+  await saveRun(run);
+}
+
+// level: a number, "hard" for 3 and 4, or "mine" for the ones that are hard for this user.
+export function pickQuestions(packs, { subject, part, topic, level }, { levels = {}, personal = new Set() } = {}) {
+  const fits = (packId, question) => {
+    if (!level) return true;
+    const key = keyOf(packId, question.id);
+    if (level === 'mine') return personal.has(key);
+    const own = levels[key] || ownLevel(question);
+    return level === 'hard' ? own >= 3 : own === Number(level);
+  };
+  return packs.filter((p) => p.subject === subject)
+    .flatMap((p) => p.questions.map((question) => ({ packId: p.id, sample: p.sample, question })))
+    .filter(({ packId, question }) => (!part || question.part === part) && (!topic || question.topic === topic) && !question.unsolved && fits(packId, question));
+}
+
+function shuffle(list) {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+export async function startPractice(packs, filter, count, context) {
+  const found = shuffle(pickQuestions(packs, filter, context)).slice(0, count);
+  if (!found.length) return false;
+  const byLevel = { mine: 'Câu khó với bạn', hard: 'Câu mức 3 và 4' }[filter.level] || (filter.level ? `Câu ${LEVELS[filter.level].toLowerCase()}` : 'Luyện tổng hợp');
+  const what = filter.topic ? SUBJECTS[filter.subject].topics[filter.topic] : byLevel;
+  await saveRun(newRun({
+    kind: 'practice', subject: filter.subject, title: what, packId: null, full: false, endsAt: null,
+    sample: found.some((f) => f.sample),
+  }, found.map(({ packId, question }) => ({ packId, question }))));
+  return true;
+}
+
+// Saves the result and puts every missed or unsure question into the mistake book.
+export async function finishRun(run) {
+  const today = localDate();
+  const now = Date.now();
+  const levels = await getLevels();
+  const existing = new Map((await db.all('cards')).map((c) => [c.id, c]));
+  const cards = [];
+  // In practice, questions never reached are left out rather than counted as wrong.
+  const items = run.kind === 'practice' ? run.items.filter((i) => i.checked || !isBlank(i.question, i.answer)) : run.items;
+
+  const answers = items.map(({ packId, question, answer, unsure, ms }) => {
+    const { points, max, correct } = scoreQuestion(run.subject, question, answer);
+    const cardId = keyOf(packId, question.id);
+    if (!correct || unsure) {
+      const old = existing.get(cardId);
+      cards.push({
+        id: cardId, packId, sample: !!run.sample, subject: run.subject, topic: question.topic, part: question.part, question,
+        note: old?.note || '', history: old?.history || [], createdOn: old?.createdOn || today,
+        reason: correct ? 'chua-chac' : isBlank(question, answer) && run.kind === 'exam' ? 'het-gio' : old?.reason || null,
+        ...firstStep(today), updatedAt: now,
+      });
+    }
+    return { packId, questionId: question.id, topic: question.topic, part: question.part, answer, unsure, points, max,
+      ms: ms || 0, level: ownLevel(question), expectedMs: expectedMs(run.subject, question, levels[cardId]), split: splitByLevel(run.subject, question, answer) };
+  });
+
+  if (!answers.length) { await dropRun(); return null; }
+  const attempt = {
+    id: run.id, subject: run.subject, title: run.title, kind: run.kind, packId: run.packId, full: run.full, sample: !!run.sample,
+    startedAt: run.startedAt, finishedAt: Math.min(now, run.endsAt || now), on: today, answers,
+    score: round2(answers.reduce((s, a) => s + a.points, 0)), max: round2(answers.reduce((s, a) => s + a.max, 0)),
+  };
+  await db.commit({ put: { attempts: [attempt], cards }, remove: { settings: ['run'] } });
+  return attempt;
+}
+
+export const startSingle = async ({ subject, pack, question }, title) => saveRun(newRun({ kind: 'practice', subject, title, packId: null, full: false, endsAt: null, sample: false }, [{ packId: pack.id, question }]));
+
+// Questions picked by hand from one paper, in the order of the paper.
+export const startChosen = async (pack, questions) => saveRun(newRun({ kind: 'practice', subject: pack.subject, title: `${pack.title}, ${questions.length} câu tự chọn`, packId: null, full: false, endsAt: null, sample: pack.sample }, questions.map((question) => ({ packId: pack.id, question }))));

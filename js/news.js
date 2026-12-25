@@ -1,0 +1,100 @@
+// New exam papers from other sites: titles and links only. The app reads each site's own public listing.
+import * as db from './db.js';
+import { addDays, localDate } from './dates.js';
+
+const FRESH_MS = 3 * 3600000;
+const KEEP_DAYS = 120;
+const LIMIT = 40;       // per subject
+
+const wordpress = (host, query) => ({ host, kind: 'wordpress', url: `https://${host}/wp-json/wp/v2/posts?per_page=40&_fields=date,title,link&${new URLSearchParams(query)}` });
+const blogger = (host, label) => ({ host, kind: 'blogger', url: `https://${host}/feeds/posts/summary/-/${encodeURIComponent(label)}?alt=json-in-script&max-results=40&callback=got` });
+
+// Category numbers of tailieuonthi.edu.vn: grade 12, national mock exams and surveys of each subject.
+const LISTINGS = {
+  toan: [wordpress('toanmath.com', { search: 'THPT 2027 môn Toán' }), wordpress('tailieuonthi.edu.vn', { categories: '3,51,140' }), blogger('www.mathvn.com', 'Toán 12'), blogger('de.math.vn', 'Môn Toán')],
+  hoa: [blogger('de.math.vn', 'Môn Hóa học'), wordpress('tailieuonthi.edu.vn', { categories: '5,130,147' })],
+  sinh: [blogger('de.math.vn', 'Môn Sinh học'), wordpress('tailieuonthi.edu.vn', { categories: '7,184' })],
+};
+
+const NAMES = { toan: /toán/, hoa: /hóa|hoá/, sinh: /sinh học|môn sinh/ };
+const OTHER_GRADE = /(toán|hóa|hoá|học|lớp|khối)\s*(1[01]|[1-9])(?!\d)/;
+const NOT_A_PAPER = /hsg|học sinh giỏi|đề cương|đánh giá năng lực|ma trận|kế hoạch/;
+const SCHOOL_TEST = /kiểm tra|học k[ìỳ]|cuối k[ìỳ]|giữa k[ìỳ]|thường xuyên/;
+const TRIAL = /tốt nghiệp|tn thpt|thi thử|khảo sát|kscl/;
+
+// "trial" for a mock of the national exam, "test" for a school test, null for anything else.
+export function paperKind(title, subject, year) {
+  const t = title.normalize('NFC').toLowerCase();
+  if (!t.includes(String(year)) || !NAMES[subject].test(t) || OTHER_GRADE.test(t) || NOT_A_PAPER.test(t)) return null;
+  if (!/^(đề|bộ|đáp án|thi thử|\d+ đề)/.test(t)) return null;
+  if (SCHOOL_TEST.test(t)) return /12/.test(t.replace(/mã.*$/, '')) ? 'test' : null;
+  return TRIAL.test(t) ? 'trial' : null;
+}
+
+const plain = (html) => new DOMParser().parseFromString(html, 'text/html').body.textContent.trim();
+
+async function readWordpress({ url }) {
+  const response = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(20000) });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return (await response.json()).map((p) => ({ title: plain(String(p.title?.rendered)), url: p.link, date: String(p.date).slice(0, 10) }));
+}
+
+// Blogger only answers other sites with a script. It runs in a sandboxed frame that cannot reach the app or its data.
+function readBlogger({ url }) {
+  return new Promise((resolve, reject) => {
+    const frame = document.createElement('iframe');
+    frame.hidden = true;
+    frame.setAttribute('sandbox', 'allow-scripts');
+    frame.referrerPolicy = 'no-referrer';
+    const finish = (settle, value) => { clearTimeout(timer); removeEventListener('message', listen); frame.remove(); settle(value); };
+    const listen = (e) => {
+      if (e.source !== frame.contentWindow) return;
+      if (!Array.isArray(e.data)) { finish(reject, new Error('no listing')); return; }
+      finish(resolve, e.data.map((p) => ({ title: String(p?.title).trim(), url: String(p?.url), date: String(p?.date).slice(0, 10) })));
+    };
+    const timer = setTimeout(() => finish(reject, new Error('timeout')), 20000);
+    addEventListener('message', listen);
+    frame.srcdoc = `<script>function got(d){parent.postMessage((d.feed.entry||[]).map(function(e){return{title:e.title.$t,date:e.published.$t,url:(e.link.filter(function(l){return l.rel==='alternate'})[0]||{}).href}}),'*')}<\/script><script src="${url.replace(/&/g, '&amp;')}" onerror="parent.postMessage(null,'*')"><\/script>`;
+    document.body.append(frame);
+  });
+}
+
+// Only links to the site that was asked, so a listing cannot send the user elsewhere.
+function belongs(url, host) {
+  try { const u = new URL(url); return u.protocol === 'https:' && u.hostname === host; } catch { return false; }
+}
+
+const empty = { at: 0, items: [], failed: [] };
+export const savedNews = async () => (await db.getSetting('news')) || empty;
+
+let running = null;
+// Reads the listings again when the saved copy is old. One site failing does not lose the others.
+export function refreshNews({ force = false } = {}) {
+  running ??= load(force).finally(() => { running = null; });
+  return running;
+}
+
+async function load(force) {
+  const old = await savedNews();
+  if (!navigator.onLine || (!force && Date.now() - old.at < FRESH_MS)) return old;
+  const year = (await db.getSetting('examDate')).slice(0, 4);
+  const jobs = Object.entries(LISTINGS).flatMap(([subject, sites]) => sites.map((site) => ({ subject, site })));
+  const results = await Promise.allSettled(jobs.map(({ site }) => (site.kind === 'blogger' ? readBlogger(site) : readWordpress(site))));
+  const found = new Map(old.items.map((i) => [i.url, i]));
+  const failed = new Set();
+  results.forEach((result, i) => {
+    const { subject, site } = jobs[i];
+    if (result.status === 'rejected') { failed.add(site.host); return; }
+    for (const { title, url, date } of result.value) {
+      const kind = paperKind(title, subject, year);
+      if (kind && belongs(url, site.host) && /^\d{4}-\d\d-\d\d$/.test(date)) found.set(url, { subject, kind, title: title.slice(0, 200), url, date, host: site.host });
+    }
+  });
+  const oldest = addDays(localDate(), -KEEP_DAYS);
+  const items = Object.keys(LISTINGS).flatMap((subject) => ['trial', 'test'].flatMap((kind) => [...found.values()]
+    .filter((i) => i.subject === subject && i.kind === kind && i.date >= oldest).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, LIMIT)));
+  const allFailed = results.every((r) => r.status === 'rejected');
+  const news = { at: allFailed ? old.at : Date.now(), items, failed: [...failed] };
+  await db.setSetting('news', news);
+  return news;
+}

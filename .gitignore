@@ -1,0 +1,10 @@
+# Real exam papers and personal backups stay off GitHub
+de/
+tai-lieu/
+on-thi-9plus-*.json
+*.pdf
+*.doc
+*.docx
+.DS_Store
+Thumbs.db
+can-giai-*.json

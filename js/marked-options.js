@@ -1,0 +1,84 @@
+// Papers "with answers" often print the right option in color, highlighted or underlined. This finds those marks
+// and then removes them from the page, so the pictures used for practice do not show the answer.
+const COLORS = { red: (r, g, b) => r > g + 60 && r > b + 60, blue: (r, g, b) => b > r + 60 && b > g + 20, green: (r, g, b) => g > r + 50 && g > b + 20, yellow: (r, g, b) => r > 190 && g > 190 && b < 150 };
+
+function optionLetters(line) {
+  return line.items.flatMap((item, i) => {
+    const single = /^[ABCD]$/.test(item.str.trim()) && /^\s*[.)]/.test(line.items[i + 1]?.str || '');
+    if (single) return [{ letter: item.str.trim(), x: item.x, y: line.y, h: item.h }];
+    return [...item.str.matchAll(/(?:^|\s)([ABCD])\s*[.)](?!\d)/g)].map((m) => ({ letter: m[1], x: item.x + ((m.index + m[0].indexOf(m[1])) / item.str.length) * item.w, y: line.y, h: item.h }));
+  });
+}
+
+function look(ctx, { x, y, h }) {
+  const width = Math.max(4, Math.round(h * 0.7));
+  const { data } = ctx.getImageData(Math.round(x), Math.round(y - h * 0.75), width, Math.max(2, Math.round(h * 0.75)));
+  const seen = {};
+  for (let i = 0; i < data.length; i += 4) for (const [name, is] of Object.entries(COLORS)) if (is(data[i], data[i + 1], data[i + 2])) { seen[name] = (seen[name] || 0) + 1; break; }
+  const color = Object.entries(seen).find(([name, n]) => n >= (name === 'yellow' ? data.length / 16 : 6))?.[0] || 'plain';
+  const below = Math.max(2, Math.round(h * 0.3));
+  const under = ctx.getImageData(Math.round(x), Math.round(y) + 1, width, below).data;
+  let line = -1;
+  for (let row = 0; row < below && line < 0; row++) {
+    let dark = 0;
+    for (let col = 0; col < width; col++) if (under[(row * width + col) * 4] + under[(row * width + col) * 4 + 1] + under[(row * width + col) * 4 + 2] < 480) dark++;
+    if (dark >= width * 0.85) line = Math.round(y) + 1 + row;
+  }
+  return { color, line };
+}
+
+const oddOne = (values) => {
+  const i = values.findIndex((v) => values.filter((o) => o === v).length === 1);
+  return i >= 0 && new Set(values).size === 2 ? i : -1;
+};
+
+function eraseLine(canvas, x, row) {
+  const ctx = canvas.getContext('2d');
+  const { data } = ctx.getImageData(0, row, canvas.width, 1);
+  const dark = (c) => c >= 0 && c < canvas.width && data[c * 4] + data[c * 4 + 1] + data[c * 4 + 2] < 480;
+  let from = Math.round(x) + 2;
+  let to = from;
+  while (dark(from - 1)) from--;
+  while (dark(to + 1)) to++;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(from - 1, row - 1, to - from + 3, 4);
+}
+
+function dropColors(canvas) {
+  const ctx = canvas.getContext('2d');
+  const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const { data } = image;
+  for (let i = 0; i < data.length; i += 4) {
+    const low = Math.min(data[i], data[i + 1], data[i + 2]);
+    if (Math.max(data[i], data[i + 1], data[i + 2]) - low < 40) continue;
+    const light = data[i] * 0.3 + data[i + 1] * 0.59 + data[i + 2] * 0.11 > 190;
+    data[i] = data[i + 1] = data[i + 2] = light ? 255 : low;
+  }
+  ctx.putImageData(image, 0, 0);
+}
+
+// marks: sorted. count: how many multiple-choice questions come first. Returns a list of letters, null where nothing stands out.
+export function takeMarkedOptions(pages, marks, count) {
+  const answers = Array(count).fill(null);
+  const lines = [];
+  let colored = false;
+  marks.filter((m) => m.kind === 'question').slice(0, count).forEach((mark, n) => {
+    const next = marks[marks.indexOf(mark) + 1] || { page: pages.length - 1, y: Infinity };
+    const letters = [];
+    for (let p = mark.page; p <= next.page; p++) {
+      for (const line of pages[p].lines) if ((p > mark.page || line.y > mark.y) && (p < next.page || line.y <= next.y)) optionLetters(line).forEach((l) => letters.push({ ...l, page: p }));
+    }
+    const four = letters.slice(-4);
+    if (four.map((l) => l.letter).join('') !== 'ABCD') return;
+    const seen = four.map((l) => look(pages[l.page].canvas.getContext('2d'), l));
+    const byColor = oddOne(seen.map((s) => s.color));
+    const byLine = oddOne(seen.map((s) => s.line >= 0));
+    if (byColor >= 0 && seen[byColor].color !== 'plain') { answers[n] = 'ABCD'[byColor]; colored = true; }
+    if (byLine >= 0 && seen[byLine].line >= 0) { answers[n] ??= 'ABCD'[byLine]; lines.push({ ...four[byLine], line: seen[byLine].line }); }
+  });
+  // A few hits by chance are not an answer key.
+  if (answers.filter(Boolean).length < Math.max(3, count / 3)) return Array(count).fill(null);
+  lines.forEach((l) => eraseLine(pages[l.page].canvas, l.x, l.line));
+  if (colored) pages.forEach((p) => dropColors(p.canvas));
+  return answers;
+}

@@ -1,0 +1,10 @@
+{
+  "format": "on-thi-9plus/1", "id": "cau-kho-hoa", "subject": "hoa", "title": "Câu khó mỗi ngày", "source": "Claude soạn mới",
+  "questions": [
+    { "id": "2026-12-24", "part": "short", "level": 3, "topic": "ester-lipid", "origin": "ai",
+      "hard": "Phải suy ra cấu tạo chất béo và nhớ KOH còn dư trong chất rắn",
+      "stem": "Thủy phân hoàn toàn triglyceride X trong dung dịch NaOH, thu được glycerol, sodium palmitate và sodium oleate, trong đó tỉ lệ mol của sodium palmitate và sodium oleate là 1 : 2. Mặt khác, $m$ gam X phản ứng tối đa với 0,12 mol $\\ce{Br2}$ trong dung dịch. Cho $m$ gam X tác dụng với 200 mL dung dịch KOH 1 M, đun nóng đến khi phản ứng hoàn toàn rồi cô cạn, thu được bao nhiêu gam chất rắn khan? (Cho H = 1, C = 12, O = 16, K = 39; kết quả làm tròn đến hàng phần mười.)",
+      "answer": "57,2",
+      "explain": "X chứa 1 gốc palmitate và 2 gốc oleate, mỗi gốc oleate có 1 liên kết $\\ce{C=C}$ nên 1 mol X phản ứng với 2 mol $\\ce{Br2}$.\n$n_X = 0{,}12 : 2 = 0{,}06$ mol.\nKOH phản ứng: $0{,}06 \\cdot 3 = 0{,}18$ mol, còn dư $0{,}2 - 0{,}18 = 0{,}02$ mol.\nChất rắn gồm 0,06 mol $\\ce{C15H31COOK}$ ($M = 294$), 0,12 mol $\\ce{C17H33COOK}$ ($M = 320$) và 0,02 mol KOH dư.\nKhối lượng: $0{,}06 \\cdot 294 + 0{,}12 \\cdot 320 + 0{,}02 \\cdot 56 = 57{,}16 \\approx 57{,}2$ gam." }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "format": "on-thi-9plus/1", "id": "cau-kho-sinh", "subject": "sinh", "title": "Câu khó mỗi ngày", "source": "Claude soạn mới",
+  "questions": [
+    { "id": "2026-12-24", "part": "truefalse", "level": 3, "topic": "quy-luat-di-truyen", "origin": "ai",
+      "hard": "Phải tìm tần số hoán vị từ tỉ lệ kiểu hình rồi tính tiếp tỉ lệ kiểu gene",
+      "stem": "Ở một loài thực vật, allele A quy định thân cao trội hoàn toàn so với allele a quy định thân thấp; allele B quy định hoa đỏ trội hoàn toàn so với allele b quy định hoa trắng. Cho cây P thân cao, hoa đỏ tự thụ phấn, thu được F1 có 4 loại kiểu hình, trong đó cây thân thấp, hoa trắng chiếm 9%. Biết không xảy ra đột biến và hoán vị gene xảy ra ở cả quá trình phát sinh giao tử đực và giao tử cái với tần số bằng nhau.",
+      "statements": [
+        { "text": "Cây P có kiểu gene $\\dfrac{AB}{ab}$ và tần số hoán vị gene là 40%.", "answer": true, "level": 2 },
+        { "text": "Ở F1, cây thân cao, hoa đỏ chiếm 59%.", "answer": true, "level": 2 },
+        { "text": "Ở F1, cây dị hợp tử về cả 2 cặp gene chiếm 18%.", "answer": false, "level": 3 },
+        { "text": "Lấy ngẫu nhiên một cây thân cao, hoa đỏ ở F1, xác suất cây này thuần chủng là $\\dfrac{9}{59}$.", "answer": true, "level": 4 }
+      ],
+      "explain": "F1 có cây $\\dfrac{ab}{ab} = 9\\%$ nên giao tử $ab = 0{,}3 > 0{,}25$. Vậy $ab$ là giao tử liên kết, P là $\\dfrac{AB}{ab}$ và $f = 1 - 2 \\cdot 0{,}3 = 40\\%$. Giao tử: $AB = ab = 0{,}3$; $Ab = aB = 0{,}2$.\na) Đúng.\nb) Đúng. Cao, đỏ $= 50\\% + 9\\% = 59\\%$.\nc) Sai. Dị hợp 2 cặp gồm $\\dfrac{AB}{ab} = 2 \\cdot 0{,}3 \\cdot 0{,}3 = 18\\%$ và $\\dfrac{Ab}{aB} = 2 \\cdot 0{,}2 \\cdot 0{,}2 = 8\\%$, tổng là 26%.\nd) Đúng. $\\dfrac{AB}{AB} = 0{,}3^2 = 9\\%$, tỉ lệ là $\\dfrac{9}{59}$." }
+  ]
+}
