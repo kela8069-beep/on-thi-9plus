@@ -3,11 +3,13 @@ import { chosenIds } from '../chosen.js';
 import { SUBJECTS } from '../exam-format.js';
 import { exportBackup, importFile } from '../backup.js';
 import { showDate } from '../dates.js';
+import { syncSummary } from './sync.js';
 import { calendarFile, googleLink, reminderTimes } from '../reminder.js';
 import { ask, download, esc, num, toast } from '../html.js';
 
 export async function settings(root, params, refresh) {
   const [examDate, target, lastBackup, limit, reminder] = await Promise.all(['examDate', 'target', 'lastBackup', 'dailyLimit', 'reminder'].map(db.getSetting));
+  const syncLine = await syncSummary();
   root.innerHTML = `<main class="inner narrow"><h1>Cài đặt</h1>
     <form id="goal" class="stack">
       <fieldset class="subjects"><legend>Môn học</legend>${Object.entries(SUBJECTS).map(([id, s]) => `<label class="pick"><input type="checkbox" name="subject" value="${id}"${chosenIds().includes(id) ? ' checked' : ''}><span>${s.name}</span></label>`).join('')}</fieldset>
@@ -21,7 +23,8 @@ export async function settings(root, params, refresh) {
       <label class="field">Giờ nhắc<input type="time" id="time" value="${esc(reminder || '20:00')}" required></label>
       <div class="row"><a class="btn" id="google" target="_blank" rel="noopener noreferrer">Thêm vào Google Lịch</a><button class="btn quiet" id="ics">Tải tệp lịch cho iPhone</button></div>
       <p class="hint">Google Lịch có thể báo sớm hơn giờ đã chọn, hãy chỉnh mục Thông báo của sự kiện. Muốn đổi giờ hoặc bỏ nhắc thì sửa trong ứng dụng Lịch.</p></section>
-    <section><h2>Sao lưu</h2><p>Dữ liệu chỉ nằm trong trình duyệt này. Xóa dữ liệu trình duyệt là mất hết, nên hãy tải tệp sao lưu thường xuyên. Mở tệp đó trên máy khác để chuyển dữ liệu sang.</p>
+    <section><h2>Đồng bộ máy tính và điện thoại</h2><p>${esc(syncLine)}</p><div class="row"><a class="btn quiet" href="#/dong-bo">Mở phần đồng bộ</a></div></section>
+    <section><h2>Sao lưu</h2><p>Khi chưa bật đồng bộ, dữ liệu chỉ nằm trong trình duyệt này. Xóa dữ liệu trình duyệt là mất hết, nên hãy tải tệp sao lưu thường xuyên. Mở tệp đó trên máy khác để chuyển dữ liệu sang.</p>
       <p class="hint">${lastBackup ? `Lần gần nhất: ${showDate(lastBackup)}` : 'Chưa sao lưu lần nào.'}</p>
       <div class="row"><button class="btn" id="export">Tải tệp sao lưu</button><label class="btn quiet" for="restore">Khôi phục từ tệp</label><input class="sr" type="file" id="restore" accept=".json,application/json"></div></section>
     <section><h2>Xóa dữ liệu</h2><div class="row"><button class="btn danger" id="wipe">Xóa toàn bộ</button></div></section></main>`;
@@ -67,7 +70,7 @@ export async function settings(root, params, refresh) {
     toast(r.message, !r.ok);
   });
   root.querySelector('#wipe').addEventListener('click', async () => {
-    if (!(await ask('Xóa toàn bộ đề, điểm và sổ lỗi sai trên máy này? Không thể hoàn tác nếu chưa sao lưu.', 'Xóa toàn bộ', true))) return;
+    if (!(await ask('Xóa toàn bộ đề, điểm và sổ lỗi sai trên máy này? Không thể hoàn tác nếu chưa sao lưu. Nếu đang bật đồng bộ thì máy này cũng bị ngắt, dữ liệu trong kho và máy kia vẫn còn.', 'Xóa toàn bộ', true))) return;
     await db.clearAll();
     toast('Đã xóa toàn bộ dữ liệu.');
     location.hash = '#/';

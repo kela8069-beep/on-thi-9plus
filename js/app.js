@@ -18,12 +18,14 @@ import { newsView } from './views/news.js';
 import { storeView } from './views/store.js';
 import { syncDaily } from './daily.js';
 import { settings } from './views/settings.js';
+import { ERRORS, syncView } from './views/sync.js';
+import { startSync, watchStatus } from './sync.js';
 
 // path: [screen, tab it belongs to]
 const ROUTES = {
   '': [today, ''], luyen: [practice, 'luyen'], lam: [runView, 'luyen'], 'ket-qua': [result, 'luyen'], 'diem-giay': [paper, 'luyen'], 'cham-bai': [gradeView, 'luyen'], 'nhap-de': [importView, 'luyen'], 'de-moi': [newsView, 'luyen'], 'kho-de': [storeView, 'luyen'], 'chon-cau': [pickView, 'luyen'],
   'loi-sai': [mistakes, 'loi-sai'], 'them-loi': [mistakeForm, 'loi-sai'], 'on-lai': [review, 'loi-sai'],
-  'chuyen-de': [topics, 'chuyen-de'], 'tien-bo': [progress, ''], 'cai-dat': [settings, 'cai-dat'],
+  'chuyen-de': [topics, 'chuyen-de'], 'tien-bo': [progress, ''], 'cai-dat': [settings, 'cai-dat'], 'dong-bo': [syncView, 'cai-dat'],
 };
 
 let cleanup;
@@ -70,7 +72,15 @@ show();
 loadMath();
 Promise.all([addBuiltIn(), syncDaily()]).then((added) => {
   if (added.some(Boolean) && /^#?\/?(luyen|loi-sai|\?|$)/.test(location.hash)) show({ keepScroll: true });
-}).catch((e) => console.warn('Built-in exams were not added:', e.message));
+}).catch((e) => console.warn('Built-in exams were not added:', e.message)).then(() => {
+  // Problems only the user can solve are said once, not on every try.
+  const stopSaying = watchStatus(({ error }) => {
+    if (!['token', 'denied', 'missing', 'format', 'full'].includes(error) || /dong-bo/.test(location.hash)) return;
+    stopSaying();
+    toast(`Đồng bộ đang dừng. ${ERRORS[error]}`, true);
+  });
+  return startSync(() => { if (/^#?\/?(luyen|loi-sai|chuyen-de|tien-bo|\?|$)/.test(location.hash)) show({ keepScroll: true }); });
+}).catch((e) => console.warn('Sync did not start:', e.message));
 
 navigator.storage?.persist?.();     // asks the browser not to clear the data when space runs low
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch((e) => console.warn('Offline mode is off:', e.message));

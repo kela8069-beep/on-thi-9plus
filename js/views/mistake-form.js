@@ -90,7 +90,7 @@ export async function mistakeForm(root, params) {
     try {
       const saved = { ...base, ...own, reason: form.reason.value || null, note: form.note.value.trim(), updatedAt: Date.now() };
       // The answer in the paper result now knows its topic and its place in the mistake book.
-      const linked = missed && { ...attempt, answers: attempt.answers.map((a) => (a === missed ? { ...a, cardId: saved.id, topic: saved.topic === 'khac' ? null : saved.topic } : a)) };
+      const linked = missed && { ...attempt, updatedAt: Date.now(), answers: attempt.answers.map((a) => (a === missed ? { ...a, cardId: saved.id, topic: saved.topic === 'khac' ? null : saved.topic } : a)) };
       await db.commit({ put: { cards: [saved], attempts: linked ? [linked] : [] } });
     } catch { toast('Chưa lưu được, có thể máy đã hết chỗ trống.', true); return; }
     toast(card ? 'Đã lưu.' : 'Đã lưu. Câu này sẽ quay lại vào ngày mai.');

@@ -28,6 +28,7 @@ Web app ôn thi tốt nghiệp THPT bốn môn Toán, Lý, Hóa, Sinh. HTML, CSS
 - `tests/`: mở `/tests/` trong trình duyệt để kiểm tra phần lõi
 - `sw.js`: chạy offline. Khi thêm tệp mới, thêm tên vào `OWN` và tăng số trong `CACHE`
 - `js/start-check.js`: chạy trước app. GitHub Pages cho trình duyệt giữ file 10 phút, nên sau khi cập nhật có thể lẫn file cũ và mới làm app trống. Tệp này tải lại mọi file một lần, vẫn không được thì hiện nút Tải lại
+- `js/sync.js`: đồng bộ các máy của một người qua kho GitHub riêng tư của họ (`#/dong-bo`), so ba bên bằng giờ sửa cuối (`js/sync-plan.js`). `js/git-hub.js` ghi mọi thay đổi trong một commit, máy kia ghi trước thì đọc lại rồi gộp. Mã truy cập chỉ nằm trong IndexedDB của máy, không vào tệp sao lưu và không vào kho này
 - `js/backup.js`: khôi phục là gộp, mục nào sửa sau thì giữ (`updatedAt`, `at`). Bài luyện dở đi theo tệp, bài đang bấm giờ thì không
 - `js/paper-parts.js`: chia câu vào ba phần theo số in trên đề, tìm câu bị sót
 

@@ -23,28 +23,31 @@ export async function storeView(root, params) {
   if (!all.length) { box.innerHTML = `<p class="note">Kho chưa có đề ${SUBJECTS[subject].name}.</p>`; return; }
   const here = new Set((await db.all('packs')).map((p) => p.id));
 
-  const kinds = Object.entries(KINDS).map(([id, name]) => [id, name, all.filter((e) => kindOf(e.title) === id).length]).filter((k) => k[2]);
+  // Only what is not in the app yet. An exam deleted there shows up here again.
+  const left = () => all.filter((e) => !here.has(e.id));
+  const kindOptions = (chosen) => options([['', `Tất cả (${left().length})`], ...Object.entries(KINDS).map(([id, name]) => [id, name, left().filter((e) => kindOf(e.title) === id).length])
+    .filter(([id, , n]) => n || id === chosen).map(([id, name, n]) => [id, `${name} (${n})`])], chosen);
   box.innerHTML = `<div class="filters"><label class="field">Tìm theo tên<input type="search" id="find" placeholder="VD: Bắc Ninh" autocomplete="off"></label>
-      <label class="field">Loại đề<select id="kind">${options([['', `Tất cả (${all.length})`], ...kinds.map(([id, name, n]) => [id, `${name} (${n})`])], '')}</select></label></div>
+      <label class="field">Loại đề<select id="kind"></select></label></div>
     <div class="row" id="bulk"><button class="btn quiet" id="all"></button><button class="btn text" id="stop" hidden>Dừng</button></div>
-    <p class="hint" id="count" role="status"></p><ul class="list" id="exams"></ul>`;
+    <p class="hint" id="count" role="status"></p><ul class="list" id="exams"></ul><p class="hint" id="hidden"></p>`;
   const $ = (s) => box.querySelector(s);
   let busy = false;
   let stop = false;
 
-  const wanted = () => {
-    return all.filter((e) => (!$('#kind').value || kindOf(e.title) === $('#kind').value) && titleMatches(e.title, $('#find').value.trim()));
-  };
-  const action = (e) => (here.has(e.id) ? `<a class="btn text" href="#/luyen?mon=${subject}">Đã có trong app</a>` : `<button class="btn quiet" data-take="${esc(e.id)}" aria-label="Thêm: ${esc(e.title)}"${busy ? ' disabled' : ''}>Thêm</button>`);
+  const wanted = () => left().filter((e) => (!$('#kind').value || kindOf(e.title) === $('#kind').value) && titleMatches(e.title, $('#find').value.trim()));
   function draw() {
+    $('#kind').innerHTML = kindOptions($('#kind').value);
     const exams = wanted();
-    const left = exams.filter((e) => !here.has(e.id));
-    $('#exams').innerHTML = exams.map((e) => `<li><div><h3>${esc(e.title)}</h3><p>${e.count} câu, ${megabytes([e])}</p></div>${action(e)}</li>`).join('');
-    $('#all').hidden = !busy && left.length < 2;
+    const added = all.length - left().length;
+    box.querySelector('.filters').hidden = !left().length;
+    $('#hidden').innerHTML = added ? `Đã ẩn ${added} đề có trong app. Xem ở <a href="#/luyen?mon=${subject}">Luyện đề</a>.` : '';
+    $('#exams').innerHTML = exams.map((e) => `<li><div><h3>${esc(e.title)}</h3><p>${e.count} câu, ${megabytes([e])}</p></div><button class="btn quiet" data-take="${esc(e.id)}" aria-label="Thêm: ${esc(e.title)}"${busy ? ' disabled' : ''}>Thêm</button></li>`).join('');
+    $('#all').hidden = !busy && exams.length < 2;
     $('#all').disabled = busy;
-    if (!busy) $('#all').textContent = `Thêm cả ${left.length} đề (${megabytes(left)})`;
+    if (!busy) $('#all').textContent = `Thêm cả ${exams.length} đề (${megabytes(exams)})`;
     $('#stop').hidden = !busy;
-    if (!busy) $('#count').textContent = exams.length ? '' : 'Không có đề nào khớp.';
+    if (!busy) $('#count').textContent = exams.length ? '' : left().length ? 'Không có đề nào khớp.' : 'Bạn đã thêm hết đề trong kho.';
   }
 
   async function take(exams) {
@@ -73,8 +76,8 @@ export async function storeView(root, params) {
   $('#stop').addEventListener('click', () => { stop = true; });
   $('#exams').addEventListener('click', (e) => { const exam = all.find((x) => x.id === e.target.dataset?.take); if (exam && !busy) take([exam]); });
   $('#all').addEventListener('click', async () => {
-    const left = wanted().filter((e) => !here.has(e.id));
-    if (await ask(`Tải ${left.length} đề, khoảng ${megabytes(left)}? Nên dùng Wi-Fi.`, 'Tải về')) take(left);
+    const exams = wanted();
+    if (await ask(`Tải ${exams.length} đề, khoảng ${megabytes(exams)}? Nên dùng Wi-Fi.`, 'Tải về')) take(exams);
   });
   draw();
 }

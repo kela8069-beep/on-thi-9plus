@@ -8,6 +8,8 @@ import { afterReview, dueDay, firstStep, isDue } from '../js/schedule.js';
 import { addDays, daysBetween } from '../js/dates.js';
 import { compare } from './toan-01.check.js';
 import { findRings, ringed } from '../js/pen-marks.js';
+import { planSync } from '../js/sync-plan.js';
+import { blobSha } from '../js/git-hub.js';
 import { moveFrame } from '../js/crop.js';
 import { isKeyName, splitExams, subjectIn, titleOf } from '../js/paper-files.js';
 import { fixStart, tidyKey } from '../js/photo-text.js';
@@ -241,6 +243,18 @@ is('photographed key is tidied', tidyKey(textLines('Câu 1 2 3 $ 5 IuH\nĐáp á
   const rings = findRings(canvas).map((r) => ({ ...r, page: 0 }));
   is('a pen ring marks the option', [rings.length, ringed(four, rings)?.letter, ringed(four.filter((l) => l.letter !== 'B'), rings)?.letter, ringed(four, [])], [1, 'B', 'B', null]);
   is('two rings are not an answer', ringed(four, [...rings, { ...rings[0], x: rings[0].x + 250 }]), null);
+}
+{
+  const m = (o) => new Map(Object.entries(o));
+  const plan = (mine, base, theirs) => Object.entries(planSync(m(mine), m(base), m(theirs))).filter(([, l]) => l.length).map(([k, l]) => `${k}:${l}`).join(' ');
+  is('sync: first time keeps everything of both sides', plan({ a: 1, b: 2 }, {}, { b: 2, c: 3 }), 'take:c send:a');
+  is('sync: first time, the newer one wins', plan({ a: 1, b: 5 }, {}, { a: 2, b: 4 }), 'take:a send:b both:a,b');
+  is('sync: one side changed', plan({ a: 1, b: 9 }, { a: 1, b: 1 }, { a: 3, b: 1 }), 'take:a send:b');
+  is('sync: a wrong clock does not undo the only change', plan({ a: 1 }, { a: 5 }, { a: 5 }), 'send:a');
+  is('sync: deleted on one side', plan({ a: 1 }, { a: 1, b: 1 }, { b: 1 }), 'drop:a erase:b');
+  is('sync: changed on one side and deleted on the other stays', plan({ a: 2 }, { a: 1, b: 1 }, { b: 2 }), 'take:b send:a');
+  is('sync: nothing to do', plan({ a: 1 }, { a: 1, z: 1 }, { a: 1 }), '');
+  is('sync: file names like git', await blobSha('chữ\n'), '30ab85bbacbf4eafda883574ffd4857705379a96');
 }
 is('crop frame stays inside the photo', [moveFrame({ l: 0, t: 0, r: 1, b: 1 }, 'lt', 0.2, -0.3), moveFrame({ l: 0.5, t: 0.5, r: 0.9, b: 0.9 }, 'move', 0.4, -0.9), moveFrame({ l: 0, t: 0, r: 0.5, b: 1 }, 'r', -0.9, 0)].map((f) => [f.l, f.t, f.r, f.b].map((v) => Math.round(v * 100))), [[20, 0, 100, 100], [60, 0, 100, 40], [0, 0, 6, 100]]);
 is('levels follow the place and the wording', [guessLevel('toan', 'choice', 0, 12, 'Câu 1. Họ nguyên hàm của hàm số là'), guessLevel('hoa', 'choice', 17, 18, 'Câu 18. Cho các phát biểu sau'), guessLevel('toan', 'truefalse', 3, 4), guessLevel('toan', 'short', 5, 6)], [1, 3, [1, 2, 2, 4], 4]);

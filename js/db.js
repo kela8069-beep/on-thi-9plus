@@ -22,18 +22,31 @@ async function run(stores, mode, work) {
   });
 }
 
+// fn(store, ids) runs after every write, except quiet ones. The sync uses it to know that there is something to send.
+const listeners = [];
+export const onWrite = (fn) => listeners.push(fn);
+const told = async (write, touched, quiet) => {
+  const result = await write;
+  if (!quiet) touched.filter(([, ids]) => ids.length).forEach(([store, ids]) => listeners.forEach((fn) => fn(store, ids)));
+  return result;
+};
+
 export const all = (store) => run(store, 'readonly', (tx) => tx.objectStore(store).getAll());
 export const get = (store, id) => run(store, 'readonly', (tx) => tx.objectStore(store).get(id));
-export const put = (store, record) => run(store, 'readwrite', (tx) => tx.objectStore(store).put(record));
-export const remove = (store, id) => run(store, 'readwrite', (tx) => tx.objectStore(store).delete(id));
+export const put = (store, record) => told(run(store, 'readwrite', (tx) => tx.objectStore(store).put(record)), [[store, [record.id]]]);
+export const remove = (store, id) => told(run(store, 'readwrite', (tx) => tx.objectStore(store).delete(id)), [[store, [id]]]);
+// Looks at the records one by one, without holding all of them in memory.
+export const each = (store, look) => run(store, 'readonly', (tx) => {
+  tx.objectStore(store).openCursor().onsuccess = (e) => { const cursor = e.target.result; if (cursor) { look(cursor.value); cursor.continue(); } };
+});
 export const clearAll = () => run(STORES, 'readwrite', (tx) => STORES.forEach((s) => tx.objectStore(s).clear()));
 
 // Writes and deletes across stores in one step: all of it is saved, or none.
 // changes: { put: { cards: [...] }, remove: { cards: [ids] } }
-export const commit = (changes) => run(STORES, 'readwrite', (tx) => {
+export const commit = (changes, { quiet = false } = {}) => told(run(STORES, 'readwrite', (tx) => {
   for (const [store, records] of Object.entries(changes.put || {})) records.forEach((r) => tx.objectStore(store).put(r));
   for (const [store, ids] of Object.entries(changes.remove || {})) ids.forEach((id) => tx.objectStore(store).delete(id));
-});
+}), [...Object.entries(changes.put || {}).map(([store, records]) => [store, records.map((r) => r.id)]), ...Object.entries(changes.remove || {})], quiet);
 
 const DEFAULTS = { examDate: '2027-06-11', target: 9, dailyLimit: 15 };
 export async function getSetting(id) {

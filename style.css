@@ -431,3 +431,10 @@ dialog::backdrop { background: #1d1730a6; }
 .crop-handle.rt::after, .crop-handle.r::after, .crop-handle.rb::after { margin-right: 0; }
 .crop-handle.lt, .crop-handle.rb { cursor: nwse-resize; }
 .crop-handle.rt, .crop-handle.lb { cursor: nesw-resize; }
+
+/* Steps to follow outside the app */
+.howto { list-style: none; counter-reset: step; margin: 24px 0; padding: 0; display: grid; gap: 28px; }
+.howto > li { counter-increment: step; display: grid; gap: 10px; justify-items: start; }
+.howto h2 { margin: 0; font-size: 20px; }
+.howto h2::before { content: counter(step) ". "; }
+.howto form { width: 100%; }

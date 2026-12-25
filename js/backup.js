@@ -12,7 +12,7 @@ const BACKUP_FORMAT = 'on-thi-9plus-backup/1';
 
 export async function exportBackup() {
   const [packs, attempts, cards, settings] = await Promise.all(db.STORES.map(db.all));
-  const data = { format: BACKUP_FORMAT, savedAt: Date.now(), packs, attempts, cards, settings: settings.filter((s) => !['news', 'newsSeen', 'lastBackup', 'inkedOn'].includes(s.id)) };
+  const data = { format: BACKUP_FORMAT, savedAt: Date.now(), packs, attempts, cards, settings: settings.filter((s) => !['news', 'newsSeen', 'lastBackup', 'inkedOn', 'sync', 'syncBase'].includes(s.id)) };
   download(new Blob([JSON.stringify(data)], { type: 'application/json' }), `on-thi-9plus-${localDate()}.json`);
   await db.setSetting('lastBackup', localDate());
 }
