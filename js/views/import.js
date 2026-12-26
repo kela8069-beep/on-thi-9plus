@@ -8,15 +8,18 @@ import { subjectEntries, subjectOf } from '../chosen.js';
 import { cropPhotos } from '../crop.js';
 import * as db from '../db.js';
 import { PARTS, PART_ORDER, SUBJECTS } from '../exam-format.js';
-import { ask, esc, figure, options, toast } from '../html.js';
+import { ask, esc, figure, num, options, toast } from '../html.js';
+import { leaveTo } from '../places.js';
 import { LEVELS, getLevels, keyOf, rateExam, setLevel, shiftLevel } from '../level.js';
 import { guessLevel } from '../level-guess.js';
 import { takeMarkedOptions } from '../marked-options.js';
 import { checkPack, PACK_FORMAT } from '../pack.js';
 import { sortFiles } from '../paper-files.js';
-import { cutQuestions, drawStrips, freePages, kindOf, readKeyFile, readPaper, sortMarks } from '../paper-pages.js';
+import { cutQuestions, cutSolutions, drawStrips, freePages, kindOf, readKeyFile, readPaper, sortMarks } from '../paper-pages.js';
 import { planParts } from '../paper-parts.js';
 import { gradeWaiting } from '../runs.js';
+import { keepGoing } from '../keep-going.js';
+import { addUnfinished, clearUnfinished, loadUnfinished, setTries, startUnfinished } from '../unfinished.js';
 import { guessTopic } from '../topic-guess.js';
 
 const DOCS = 'application/pdf,.pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.doc';
@@ -46,7 +49,7 @@ async function sharedFiles() {
   return files;
 }
 
-export async function importView(root, params) {
+export async function importView(root, params, refresh) {
   const saved = params.get('id') ? await db.get('packs', params.get('id')) : null;
   if (params.get('id') && !saved?.questions.every((q) => q.inImage)) { location.replace('#/luyen'); return undefined; }
   const overrides = saved ? await getLevels() : {};
@@ -72,6 +75,8 @@ export async function importView(root, params) {
 
   // Answers are filed under the part and the number printed on the paper ("choice-3"), so a question found later gets its own.
   const answers = new Map();      // name -> { value, by }
+  let solutions = new Map();      // name -> picture of the solution, from the key or from the exam file itself
+  let ownSolutions = solutions;
   let written = new Map();        // name -> picture of what is written by hand in the key
   let numbers = Object.fromEntries(PART_ORDER.map((part) => [part, upTo(saved ? saved.questions.filter((q) => q.part === part).length : 0)]));
   let countsByHand = false;
@@ -84,7 +89,8 @@ export async function importView(root, params) {
       <div class="picks"><label class="btn" for="paper">Chọn file hoặc ảnh</label><input class="sr" id="paper" type="file" accept="${DOCS},image/*,.json,.txt" multiple>
       <label class="btn quiet touch" for="camera">Chụp trang đề</label><input class="sr" id="camera" type="file" accept="image/*" capture="environment"></div>
       <p class="hint">Nhận PDF, Word (.docx), ảnh và tệp đề của app. ${HOW}</p>
-      <p id="reading" class="note" role="status" hidden></p></section>
+      <p id="reading" class="note" role="status" hidden></p>
+      <button type="button" class="btn quiet" id="start-over" hidden>Bỏ file này, chọn file khác</button></section>
     <section id="batch" hidden><h2 id="batch-title" tabindex="-1"></h2><ul class="list" id="batch-list"></ul><div class="savebar"><button type="button" class="btn quiet" id="batch-drop">Hủy</button><button type="button" class="btn wide" id="batch-save"></button></div></section>`}
     <form id="form" class="stack" ${saved ? '' : 'hidden'}>
       <div class="filters">
@@ -106,6 +112,7 @@ export async function importView(root, params) {
         <p class="hint">Dán cả bảng đáp án cũng được. Phần Đúng/Sai gõ d và s, không cần bỏ dấu. ${COPY}</p><button type="button" class="btn" id="typed-go">Điền đáp án</button></div>
         <label class="field" id="codes" hidden>Mã đề của bạn<select name="code"></select></label>
         <p id="found" class="note" role="status" hidden></p>
+        <label class="check" id="solutions" hidden><input type="checkbox" name="solutions" checked> <span></span></label>
         <div id="keyphotos" hidden><div id="keyphotos-list"></div><button type="button" class="btn text" id="keyphotos-hide">Ẩn ảnh đáp án</button></div>
         <p class="hint">${saved ? 'Đổi đáp án không làm thay đổi điểm các bài đã nộp. Câu bạn đã làm mà còn chờ đáp án sẽ được chấm khi lưu.' : 'Bấm đáp án ngay ở từng câu. Bấm vào tên câu để xem câu đó, sửa độ khó và chuyên đề.'}</p>
         <p id="rating" aria-live="polite"></p><div id="questions"></div></section>
@@ -133,9 +140,27 @@ export async function importView(root, params) {
       // The id stays, scores and mistakes point to it. So does what the solved exams of the store explain.
       const old = saved?.questions[i];
       if (old) Object.assign(base, { id: old.id, explain: old.explain, hard: old.hard, origin: old.origin });
+      const solution = form.solutions.checked && solutionOf(slot, i);
+      if (solution) base.explainImage = solution;
       if (slot.part !== 'truefalse') return { ...base, level: piece.hand || guess, answer: slot.answer ?? '' };
       return { ...base, level: null, statements: slot.answer.map((answer, k) => ({ text: old?.statements?.[k]?.text || '', answer, level: shiftLevel(guess[k], Math.max(...guess), piece.hand) })) };
     });
+  }
+
+  const solutionOf = (slot, i) => (slot && solutions.get(slot.name)) || saved?.questions[i]?.explainImage || null;
+
+  // Solutions found in the key: how many there are and what they weigh, so the user can leave them out.
+  function showSolutions() {
+    const found = slots().map(solutionOf).filter(Boolean);
+    $('#solutions').hidden = !found.length;
+    $('#solutions span').textContent = `Lưu kèm ảnh lời giải của ${found.length} câu, thêm khoảng ${num(Math.max(0.1, found.reduce((n, s) => n + s.length, 0) / 1048576), 1)} MB`;
+    root.querySelectorAll('#questions details').forEach((d) => { const box = d.querySelector('[data-image]'); box.innerHTML = ''; if (d.open) showPiece(box); });
+  }
+
+  function showPiece(box) {
+    const i = Number(box.dataset.image);
+    const solution = solutionOf(slots()[i], i);
+    box.innerHTML = `${figure(imageOf(pieces[i]) || '', 'Câu hỏi đã cắt')}${solution ? `<div class="explain"><h3>Lời giải trong file đáp án</h3>${figure(solution, 'Lời giải đã cắt')}</div>` : ''}`;
   }
 
   function imageOf(piece) {
@@ -185,6 +210,13 @@ export async function importView(root, params) {
     answers.set(name, { value: change(answer), by: null });
     doubts.delete(name);
     drawKey();
+    keepEdits();
+  }
+
+  // What the user typed and chose, for the case that the phone closes the app before the exam is saved.
+  function keepEdits() {
+    if (saved || jobs.length !== 1) return;
+    addUnfinished({ edits: { title: form.title.value, subject, answers: [...answers].filter(([, a]) => !a.by) } });
   }
 
   function drawQuestions() {
@@ -197,7 +229,7 @@ export async function importView(root, params) {
         <label class="field">Chuyên đề<select data-topic="${i}">${options(topics, p.topic)}</select></label></div></div></details><div data-answer="${i}"></div></div>`).join('');
     root.querySelectorAll('#questions details').forEach((d) => d.addEventListener('toggle', () => {
       const box = d.querySelector('[data-image]');
-      if (d.open && !box.innerHTML) box.innerHTML = figure(imageOf(pieces[Number(box.dataset.image)]) || '', 'Câu hỏi đã cắt');
+      if (d.open && !box.innerHTML) showPiece(box);
     }));
     drawControls();
   }
@@ -279,6 +311,8 @@ export async function importView(root, params) {
     if (gone) return;
     if (!key.text.length) say('#found', key.blind && !navigator.onLine ? 'Lần đầu đọc chữ trong ảnh cần có mạng. Bạn nhìn ảnh rồi bấm đáp án ở dưới.' : 'App không đọc được chữ trong ảnh này. Bạn nhìn ảnh rồi bấm đáp án ở dưới.');
     else takeAnswers({ ...key, by: key.isPicture ? 'photo' : 'file' });
+    solutions = key.solutions.size ? key.solutions : ownSolutions;
+    showSolutions();
   }
 
   // Choices made by hand stay with the question that starts at the same mark.
@@ -350,6 +384,9 @@ export async function importView(root, params) {
     if (gone) { freePages(read.pages); return; }
     ({ pages, marks, text, parts } = read);
     answers.clear();
+    ownSolutions = new Map();
+    if (!read.isPicture && marks.some((m) => m.isSolution)) try { ownSolutions = cutSolutions(pages, sortMarks(marks), parts, false); } catch (error) { console.warn('Solutions not cut:', error); }
+    solutions = ownSolutions;
     doubts = new Set();
     countsByHand = false;
     code = paperCode(text);
@@ -358,6 +395,7 @@ export async function importView(root, params) {
     const marked = takeMarkedOptions(pages, sortMarks(marks), parts, read.isPicture);
     showPages();
     takeAnswers({ text, marked, by: read.isPicture ? 'photo' : 'file' }, true);
+    showSolutions();
     $('#more').hidden = !isPhoto;
     say('#reading', '');
     job.note = read.unread ? `Có ${read.unread} hình trong file Word app chưa đọc được, chỗ đó có khung ghi chú. Nếu cần hình đó, hãy lưu file thành PDF rồi chọn lại.`
@@ -420,9 +458,12 @@ export async function importView(root, params) {
   const summary = () => { job.raw = makePack(); job.neat = neat; job.id = job.raw.id; };
 
   // Everything picked in one go: exams, keys, photos, exam files of the app.
-  async function takeFiles(files) {
-    if (busy || !files.length) return;
+  // again: the round before the app was closed, see unfinished.js.
+  async function takeFiles(files, again = null) {
+    if (!(files.length || again)) return;
+    if (busy) { toast(`App đang đọc file khác, bạn chờ một chút nhé.${$('#start-over').hidden ? '' : ' Không cần file đó nữa thì bấm Bỏ file này.'}`, true); return; }
     busy = true;
+    const release = keepGoing();
     say('#reading', 'Đang mở file…');
     try {
       const kinds = await Promise.all(files.map(async (f) => (/\.(json|txt)$/i.test(f.name) || f.type === 'application/json' ? 'app' : kindOf(f))));
@@ -431,28 +472,34 @@ export async function importView(root, params) {
         const results = [];
         for (const file of of('app')) results.push(await importFile(file));
         toast(sumUp(results), results.some((r) => !r.ok));
-        if (of('app').length === files.length) { if (results.every((r) => r.ok)) location.hash = '#/luyen'; return; }
+        if (of('app').length === files.length) { if (results.every((r) => r.ok)) leaveTo(root, '#/luyen'); return; }
       }
       refuseOldWord(of('old-word').length && !of('pdf', 'word').length ? kinds : []);
-      let photos = [];
+      let photos = again?.photos || [];
       if (of('photo').length) {
         try { photos = await cropPhotos(of('photo')); } catch (error) { console.error(error); toast(BAD_PHOTO, true); return; }
         if (!photos) return;
       }
+      if (!again) await startUnfinished(of('pdf', 'word'), photos);
       const { jobs: found, spare } = of('pdf', 'word').length ? await sortFiles(of('pdf', 'word'), (i, count, n, total) => say('#reading', `Đang xem file ${i}/${count}, trang ${n}/${total}…`)) : { jobs: [], spare: [] };
       const list = found.map((j) => ({ ...j, files: [j.file], key: j.key && [j.key] }));
       if (photos.length && list.length === 1 && !list[0].key) list[0].key = photos;     // one exam as a file, its key on photos
       else if (photos.length) list.push({ files: photos, key: null, subject: null, title: '', range: {} });
       if (gone) return;
-      if (!list.length) { toast(spare.length ? 'Đây là file đáp án. Hãy chọn kèm file đề, hoặc mở đề đã lưu rồi đưa đáp án vào.' : 'Không thấy đề nào trong các file này.', true); return; }
+      if (!list.length) { clearUnfinished(); toast(spare.length ? 'Đây là file đáp án. Hãy chọn kèm file đề, hoặc mở đề đã lưu rồi đưa đáp án vào.' : 'Không thấy đề nào trong các file này.', true); return; }
       jobs = list;
       if (list.length === 1) {
+        if (again?.edits) list[0].subject = again.edits.subject;
+        if (again?.key.length) list[0].key = again.key;
         await openJob(list[0]);
         if (gone) return;
         showForm(true);
+        if (again?.edits) form.title.value = again.edits.title;
         say('#reading', '');
         // A scanned key takes a while, so the exam is already on screen.
         if (list[0].key) try { await openKey(list[0].key); } catch (error) { console.error(error); say('#found', whyNot(error, 'Không đọc được file đáp án. Bạn thử file khác, dán, hoặc bấm từng câu ở dưới.')); }
+        if (gone) return;
+        if (again?.edits) { again.edits.answers.forEach(([name, answer]) => { answers.set(name, answer); doubts.delete(name); }); drawControls(); }
       } else {
         const titles = new Set((await db.all('packs')).map((p) => p.title));
         for (const [i, one] of list.entries()) {
@@ -468,20 +515,24 @@ export async function importView(root, params) {
         drawBatch();
         showForm(false);
       }
+      setTries(0);
       const left = [...spare.map((f) => f.name), ...of('old-word').map((f) => f.name)];
       if (left.length) toast(`${left.join(', ')}: ${spare.length ? 'không rõ là đáp án của đề nào. Bạn mở đề đó rồi chọn file đáp án ở phần Đáp án.' : OLD_WORD}`, true);
     } catch (error) {
       console.error(error);
+      clearUnfinished();
       toast(whyNot(error, 'Không đọc được file này. Hãy thử file PDF, Word khác hoặc ảnh JPG, PNG.'), true);
-    } finally { busy = false; say('#reading', ''); }
+    } finally { busy = false; release(); say('#reading', ''); $('#start-over').hidden = true; }
   }
 
   // Runs one reading at a time and turns a failure into a message.
   async function quietly(work, other) {
     if (busy) { toast('App đang đọc file khác, bạn chờ một chút nhé.', true); return; }
     busy = true;
+    const release = keepGoing();
     try { await work(); } catch (error) { console.error(error); toast(whyNot(error, other), true); }
     busy = false;
+    release();
   }
   const onFiles = (selector, work) => $(selector).addEventListener('change', (e) => {
     const files = [...e.target.files];
@@ -493,7 +544,7 @@ export async function importView(root, params) {
   else {
     onFiles('#paper', takeFiles);
     onFiles('#camera', takeFiles);
-    ['#camera-more', '#photos'].forEach((s) => onFiles(s, (files) => quietly(async () => { const photos = await cropPhotos(files); if (photos) await addPhotos(photos); }, BAD_PHOTO)));
+    ['#camera-more', '#photos'].forEach((s) => onFiles(s, (files) => quietly(async () => { const photos = await cropPhotos(files); if (photos) { await addPhotos(photos); if (jobs.length === 1) addUnfinished({ photos: job.files }); } }, BAD_PHOTO)));
     root.addEventListener('dragover', (e) => e.preventDefault());
     root.addEventListener('drop', (e) => { e.preventDefault(); if (form.hidden && $('#batch').hidden) takeFiles([...e.dataTransfer.files]); });
     $('#cut-done').addEventListener('click', () => { $('#sheets').open = false; $('#key').scrollIntoView({ block: 'start' }); });
@@ -504,7 +555,10 @@ export async function importView(root, params) {
       // Read again when the parts differ: reading stopped after the last question of the other subject.
       if (SUBJECTS[old].parts.choice.count !== SUBJECTS[subject].parts.choice.count && $('#more').hidden) quietly(async () => { await openJob(job); if (job.key) await openKey(job.key); }, 'Không đọc lại được file này.');
       else recut();
+      keepEdits();
     });
+    form.title.addEventListener('input', keepEdits);
+    $('#start-over').addEventListener('click', async () => { await clearUnfinished(); refresh(); });
     $('#batch-list').addEventListener('click', (e) => {
       const { open, skip } = e.target.dataset;
       if (skip) { jobs[skip].skip = !jobs[skip].skip; drawBatch(); }
@@ -513,10 +567,11 @@ export async function importView(root, params) {
     $('#batch-save').addEventListener('click', () => quietly(async () => {
       let count = 0;
       for (const j of jobs.filter((x) => x.raw && !x.saved && !x.skip)) { if (!(await savePack(j.raw))) { drawBatch(); return; } j.saved = true; count += 1; }
+      await clearUnfinished();
       if (count) toast(`Đã lưu ${count} đề.`);
-      location.hash = `#/luyen?mon=${jobs.find((j) => j.saved)?.raw.subject || subject}`;
+      leaveTo(root, `#/luyen?mon=${jobs.find((j) => j.saved)?.raw.subject || subject}`);
     }, 'Chưa lưu được, bạn thử lại nhé.'));
-    $('#batch-drop').addEventListener('click', async () => { if (await ask('Bỏ các đề chưa lưu?', 'Bỏ', true)) { jobs = []; showForm(false); } });
+    $('#batch-drop').addEventListener('click', async () => { if (await ask('Bỏ các đề chưa lưu?', 'Bỏ', true)) { jobs = []; clearUnfinished(); showForm(false); } });
   }
 
   const keyFiles = (files) => quietly(async () => {
@@ -525,6 +580,7 @@ export async function importView(root, params) {
     const doc = files[kinds.findIndex((k) => k !== 'photo')];
     const chosen = doc ? [doc] : await cropPhotos(files);
     if (!chosen) return;
+    if (!saved && jobs.length === 1) addUnfinished({ key: chosen });
     say('#found', 'Đang mở đáp án…');
     try { await openKey(chosen); } catch (error) { say('#found', whyNot(error, 'Không đọc được file đáp án này. Bạn thử file khác, dán, hoặc bấm từng câu ở dưới.')); throw error; }
     $('#found').scrollIntoView({ block: 'center' });
@@ -540,12 +596,13 @@ export async function importView(root, params) {
   });
   $('#typed-go').addEventListener('click', () => {
     if (!$('#typed').value.trim()) { $('#typed').focus(); return; }
-    if (takeAnswers({ typed: $('#typed').value })) { $('#paste-box').hidden = true; $('#paste').setAttribute('aria-expanded', 'false'); }
+    if (takeAnswers({ typed: $('#typed').value })) {
+      keepEdits(); $('#paste-box').hidden = true; $('#paste').setAttribute('aria-expanded', 'false'); }
     $('#found').scrollIntoView({ block: 'center' });
   });
   form.code.addEventListener('change', () => { code = form.code.value || null; takeAnswers(lastKey); });
   $('#cancel').addEventListener('click', () => {
-    if (jobs.length < 2) { location.hash = `#/luyen?mon=${subject}`; return; }
+    if (jobs.length < 2) { if (!saved) clearUnfinished(); leaveTo(root, `#/luyen?mon=${subject}`); return; }
     closeJob();
     drawBatch();
     showForm(false);
@@ -595,7 +652,8 @@ export async function importView(root, params) {
       closeJob();
       if (jobs.some((j) => j.raw && !j.saved && !j.skip)) { drawBatch(); showForm(false); return; }
     }
-    location.hash = `#/luyen?mon=${subject}`;
+    if (!saved) await clearUnfinished();
+    leaveTo(root, `#/luyen?mon=${subject}`);
   });
 
   if (params.has('nhan')) {
@@ -603,6 +661,15 @@ export async function importView(root, params) {
     const files = await sharedFiles();
     if (files.length) setTimeout(() => takeFiles(files));
     else toast('Không nhận được file. Bạn chọn file ở đây nhé.', true);
+  } else if (!saved) {
+    const left = await loadUnfinished();
+    // A file that closes the app each time must not do so forever.
+    if (left && left.about.tries >= 2) { await clearUnfinished(); toast(`App chưa đọc xong được ${left.about.name}. Bạn thử chọn lại, ít trang hơn thì càng tốt.`, true); }
+    else if (left) {
+      await setTries(left.about.tries + 1);
+      $('#start-over').hidden = false;
+      setTimeout(() => takeFiles(left.docs, left));
+    }
   }
   return () => { gone = true; freePages(pages); showKeyPhotos([]); };
 }

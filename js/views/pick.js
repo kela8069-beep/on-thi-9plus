@@ -2,6 +2,7 @@
 import * as db from '../db.js';
 import { PARTS, SUBJECTS, topicName } from '../exam-format.js';
 import { ask, esc, figure, rich, toast, typeset } from '../html.js';
+import { leaveTo } from '../places.js';
 import { TIME_ERROR, limitField, readLimit } from '../exam-time.js';
 import { LEVELS, getLevels, keyOf, levelOf } from '../level.js';
 import { getRun, startChosen } from '../runs.js';
@@ -65,6 +66,6 @@ export async function pickView(root, params) {
     if (Number.isNaN(minutes)) { toast(TIME_ERROR, true); return; }
     if (run && !(await ask(`Bài "${run.title}" đang làm dở sẽ bị bỏ. Bắt đầu bài mới?`, 'Bắt đầu bài mới', true))) return;
     await startChosen(pack, chosen(), minutes);
-    location.hash = '#/lam';
+    leaveTo(root, '#/lam');
   });
 }

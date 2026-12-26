@@ -36,7 +36,7 @@ import { wholeExams as countedExams } from '../js/stats.js';
 import { symbolChar } from '../js/metafile.js';
 import { countAs } from '../js/word-file.js';
 import { toMathML } from '../js/word-math.js';
-import { gapAbove, kindOf, linesOf, readKeyFile, readPaper } from '../js/paper-pages.js';
+import { cutSolutions, gapAbove, kindOf, linesOf, readKeyFile, readPaper } from '../js/paper-pages.js';
 import { takeMarkedOptions } from '../js/marked-options.js';
 import { averageScore, hardForMe, lossesByLevel, lossesByTopic, planToday } from '../js/stats.js';
 
@@ -257,6 +257,7 @@ is('photographed key is tidied', tidyKey(textLines('Câu 1 2 3 $ 5 IuH\nĐáp á
   is('ring joined to an underline, next to a cross', [circled(four.map((l) => (l.letter === 'B' ? { ...l, y: 100 } : l)), () => canvas), circled(four, () => canvas)], ['C', null]);
   const word = { ...rings[0], x: rings[0].x + 80 };
   is('a ring around a word next to the options', [ringed(four, [...rings, word]), ringed(four, [...rings, word], true)?.letter], [null, 'B']);
+  is('a letter printed in color is not a ring', ringed(four, [{ ...rings[0], x: four[0].x, y: four[0].y - four[0].h * 0.75, w: four[0].h * 0.75, h: four[0].h * 0.8 }]), null);
   is('two rings are not an answer', ringed(four, [...rings, { ...rings[0], x: rings[0].x + 250 }]), null);
 }
 {
@@ -434,6 +435,22 @@ is('"phản ứng" is not pH', [guessTopic('hoa', 'Phản ứng của glucose v�
   const three = (x) => path(x, 'M62 40 Q76 34 76 44 Q74 50 66 50 Q80 52 77 62 Q70 70 60 62');
   is('handwritten 3: alone, in a ring, before a tick', [number(three), number((x) => { three(x); x.beginPath(); x.ellipse(69, 52, 22, 24, 0, 0, 7); x.stroke(); }), number((x) => { three(x); path(x, 'M96 54 L102 66 L126 34'); })], ['3', '3', '3']);
   is('scribbles are no number', number((x) => path(x, 'M50 40 L90 66 L60 70 L100 36 L120 60 L70 44')), null);
+}
+
+{
+  // Solutions are cut out of the answer file: the part under "Lời giải", or the whole question when much is written on it by hand.
+  const page = (drawing) => { const canvas = Object.assign(document.createElement('canvas'), { width: 600, height: 400 }); const x = canvas.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 600, 400); drawing(x); const ink = new Uint8Array(400); const { data } = x.getImageData(0, 0, 600, 400); for (let i = 0; i < data.length; i += 4) if (data[i] + data[i + 1] + data[i + 2] < 540) ink[Math.floor(i / 2400)] = 1; return { canvas, ink, left: 0, right: 600 }; };
+  const row = (y, text) => ({ y, height: 16, text, items: [{ x: 20, y, str: text, w: text.length * 8, h: 16 }] });
+  const print = (rows) => (x) => { x.fillStyle = '#000'; x.font = '16px sans-serif'; rows.forEach((r) => x.fillText(r.text, 20, r.y)); };
+  const rows = [row(40, 'Câu 1. Hỏi gì đó'), row(70, 'A. một B. hai C. ba D. bốn'), row(100, 'Lời giải'), row(130, 'Chọn B vì hai lớn hơn một, đã học ở bài đầu tiên'), row(180, 'Câu 2. Hỏi nữa'), row(210, 'A. một B. hai C. ba D. bốn'), row(240, 'Lời giải'), row(270, 'Chọn C')];
+  const marks = [{ page: 0, y: 25, kind: 'question', n: 1, part: 0 }, { page: 0, y: 85, kind: 'end', isSolution: true }, { page: 0, y: 165, kind: 'question', n: 2, part: 0 }];
+  const parts = SUBJECTS.sinh.parts;
+  is('solution under its heading; "Chọn C" alone is none', [...cutSolutions([{ ...page(print(rows)), lines: rows }], marks, parts, false).keys()], ['choice-1']);
+  const bare = rows.filter((r) => !/^(Lời|Chọn)/.test(r.text));
+  const two = marks.filter((m) => m.kind === 'question');
+  const pen = (x) => { print(bare)(x); x.strokeStyle = '#e01020'; x.lineWidth = 3; x.beginPath(); x.arc(24, 64, 12, 0, 7); x.stroke(); for (let i = 0; i < 6; i++) { x.beginPath(); x.moveTo(200, 230 + i * 12); x.lineTo(420, 236 + i * 12); x.stroke(); } };
+  is('written by hand: a ring alone is no solution', [...cutSolutions([{ ...page(pen), lines: bare }], two, parts, true).keys()], ['choice-2']);
+  is('the picture of a solution stays in the exam file', checkPack({ format: 'on-thi-9plus/1', id: 'x', subject: 'sinh', title: 'x', questions: [{ id: '1', part: 'short', topic: 'khac', stem: 'x', answer: '1', explainImage: 'data:image/webp;base64,AAAA' }] }).pack?.questions[0].explainImage, 'data:image/webp;base64,AAAA');
 }
 
 lines.push('', failed ? `${failed} FAILED` : `All passed`);

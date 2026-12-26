@@ -3,6 +3,7 @@ import { chosenIds, isChosen, isChosenByUser } from '../chosen.js';
 import { SUBJECTS, subjectNames, topicName } from '../exam-format.js';
 import { addDays, daysBetween, localDate, showDate } from '../dates.js';
 import { ask, esc, num } from '../html.js';
+import { aboutUnfinished } from '../unfinished.js';
 import { askExamTime } from '../exam-time.js';
 import { LEVELS, getLevels, rateExam } from '../level.js';
 import { averageScore, planToday } from '../stats.js';
@@ -39,6 +40,8 @@ export async function today(root) {
     : streak ? `<b>${streak} ngày học liên tiếp.</b> Học hôm nay để giữ chuỗi.` : 'Mỗi ô là một ngày. Làm xong một bài hoặc ôn một câu để tô ô hôm nay.';
 
   const tasks = [];
+  const adding = await aboutUnfinished();
+  if (adding) tasks.push(`<li><div><h3>Đề đang nhập dở</h3><p>${esc(adding.name)}${adding.count > 1 ? ` và ${adding.count - 1} file nữa` : ''}</p></div><a class="btn quiet" href="#/nhap-de">Nhập tiếp</a></li>`);
   if (run) tasks.push(`<li><div><h3>${run.kind === 'exam' ? 'Bài thi đang làm dở' : 'Bài luyện đang làm dở'}</h3><p>${esc(SUBJECTS[run.subject].name)}: ${esc(run.title)}</p></div><a class="btn" href="#/lam">Làm tiếp</a></li>`);
   if (due.length) {
     const bySubject = subjects.map((s) => [s, due.filter((c) => c.subject === s).length]).filter(([, n]) => n).map(([s, n]) => `${n} câu ${SUBJECTS[s].name}`);

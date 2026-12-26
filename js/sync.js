@@ -58,7 +58,7 @@ async function eachOf(list, work, atOnce = 6) {
 // Every picture of a card: in the question, of a question the user added, with the reason.
 async function mapPictures(card, work) {
   const out = { ...card };
-  if (card.question?.image) out.question = { ...card.question, image: await work(card.question.image) };
+  for (const field of ['image', 'explainImage']) if (card.question?.[field]) out.question = { ...out.question, [field]: await work(card.question[field]) };
   if (card.image) out.image = await work(card.image);
   if (card.noteImages?.length) {
     out.noteImages = [];

@@ -6,6 +6,7 @@ import { esc, options, toast, typeset } from '../html.js';
 import { cardFront, hasReason, saidLine, wrongAnswers, wrongOf } from '../card.js';
 import { cleanPaste, cleanText } from '../clean-text.js';
 import { LEVELS } from '../level.js';
+import { leaveTo } from '../places.js';
 import { guessLevelAlone } from '../level-guess.js';
 import { firstStep } from '../schedule.js';
 import { showAnswer } from '../paper-work.js';
@@ -45,7 +46,7 @@ export async function mistakeForm(root, params) {
       <label class="field">Ghi rõ lý do, lần sau cần nhớ gì<textarea name="note" rows="3" placeholder="Ví dụ: đổi đơn vị trước khi thay số">${esc(cleanText(card?.note))}</textarea></label>
       <div class="photo"><div id="pictures"></div><div class="row"><label class="btn quiet" for="more-pictures" id="add-picture">Thêm ảnh vào lý do</label><input class="sr" type="file" id="more-pictures" accept="image/*" multiple></div></div>
       <p class="hint">Công thức đặt giữa hai dấu $, ví dụ $x^2+1$.</p>
-      <div class="row"><button class="btn">Lưu câu này</button><a class="btn quiet" href="${esc(back)}">Hủy</a></div>
+      <div class="row"><button class="btn">Lưu câu này</button><a class="btn quiet" data-cancel href="${esc(back)}">Hủy</a></div>
     </form></main>`;
   typeset(root);
 
@@ -120,6 +121,6 @@ export async function mistakeForm(root, params) {
       await db.commit({ put: { cards: [saved], attempts: linked ? [linked] : [] } });
     } catch { toast('Chưa lưu được, có thể máy đã hết chỗ trống.', true); return; }
     toast(card ? (!hasReason(card) && (form.reason.value || form.note.value.trim() || pictures.length) ? 'Đã lưu. Câu này chuyển sang mục Đã ghi, vẫn được nhắc ôn.' : 'Đã lưu.') : 'Đã lưu. Câu này sẽ quay lại vào ngày mai.');
-    location.hash = back;
+    leaveTo(root, back);
   });
 }

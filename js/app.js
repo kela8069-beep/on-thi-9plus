@@ -18,6 +18,7 @@ import { newsView } from './views/news.js';
 import { storeView } from './views/store.js';
 import { syncDaily } from './daily.js';
 import { settings } from './views/settings.js';
+import { addressOf, dataChanged, leavePlace, newPlace, restore, takePlace } from './places.js';
 import { ERRORS, syncView } from './views/sync.js';
 import { startSync, watchStatus } from './sync.js';
 
@@ -28,7 +29,8 @@ const ROUTES = {
   'chuyen-de': [topics, 'chuyen-de'], 'tien-bo': [progress, ''], 'cai-dat': [settings, 'cai-dat'], 'dong-bo': [syncView, 'cai-dat'],
 };
 
-let cleanup;
+let current = null;      // the place on screen, null while the next one loads
+let tabNow = '';
 let turn = 0;
 let shownAt = 0;
 
@@ -36,28 +38,52 @@ async function show({ keepScroll = false } = {}) {
   const mine = ++turn;
   const [path, query = ''] = location.hash.replace(/^#\/?/, '').split('?');
   const [view, tab] = Object.hasOwn(ROUTES, path) ? ROUTES[path] : ROUTES[''];
-  cleanup?.();
-  cleanup = undefined;
+  if (keepScroll) current?.stop?.();
+  else if (current) leavePlace(current, tab);
+  current = null;
+  tabNow = tab;
+
+  const { place: old, isSame } = keepScroll ? {} : takePlace(location.hash);
+  if (isSame) { put(old, true); scrollTo(0, old.top); return; }
 
   const screen = document.createElement('div');
-  let stop;
+  const params = new URLSearchParams(query);
+  const place = { ...newPlace({ hash: location.hash, path, tab, params }), screen };
   try {
     await loadChosen();
-    stop = await view(screen, new URLSearchParams(query), () => show({ keepScroll: true }));
+    place.stop = await view(screen, params, () => { if (current === place) show({ keepScroll: true }); });
   } catch (error) {
     console.error(error);
     screen.innerHTML = '<main class="inner"><div class="blank"><h1>Không mở được trang này</h1><p>Hãy tải lại. Nếu đang ở chế độ ẩn danh, trình duyệt có thể đã chặn việc lưu dữ liệu.</p></div></main>';
   }
-  if (mine !== turn) { stop?.(); return; }     // another screen was opened meanwhile
-  cleanup = stop;
+  if (mine !== turn) { place.stop?.(); return; }     // another screen was opened meanwhile
+  put(place, keepScroll);
+  typeset(screen);
+  if (old) restore(screen, old);
+  else if (!keepScroll) window.scrollTo(0, 0);
+}
+
+function put(place, isQuiet) {
+  const { screen, path, tab } = place;
+  current = place;
   shownAt = Date.now();
-  if (!keepScroll) { screen.className = 'enter'; setTimeout(() => { screen.className = ''; }, 500); }
+  if (!isQuiet) { screen.className = 'enter'; setTimeout(() => { screen.className = ''; }, 500); }
   document.getElementById('app').replaceChildren(screen);
   document.body.classList.toggle('focus', path === 'lam');
   document.querySelectorAll('#nav a').forEach((a) => (a.getAttribute('href') === `#/${tab}` ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
-  typeset(screen);
-  if (!keepScroll) window.scrollTo(0, 0);
 }
+
+// Another tab opens where the user left it; a second tap goes to its first page.
+document.getElementById('nav').addEventListener('click', (e) => {
+  const tab = e.target.closest('a')?.getAttribute('href').slice(2);
+  if (tab === undefined || tab === tabNow || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  const hash = addressOf(tab);
+  if (hash) { e.preventDefault(); location.hash = hash; }
+});
+history.scrollRestoration = 'manual';
+
+// "Hủy" and other links inside a screen: whoever leaves a form that way is done with it.
+document.addEventListener('click', (e) => { const link = e.target.closest('#app a[data-cancel]'); if (link) current.screen.dataset.done = link.getAttribute('href'); });
 
 // Every zoomable picture, on any screen.
 document.addEventListener('click', (e) => e.target.closest('.zoom')?.classList.toggle('big'));
@@ -71,6 +97,7 @@ addEventListener('unhandledrejection', (e) => { console.error(e.reason); toast('
 show();
 loadMath();
 Promise.all([addBuiltIn(), syncDaily()]).then((added) => {
+  if (added.some(Boolean)) dataChanged();
   if (added.some(Boolean) && /^#?\/?(luyen|loi-sai|\?|$)/.test(location.hash)) show({ keepScroll: true });
 }).catch((e) => console.warn('Built-in exams were not added:', e.message)).then(() => {
   // Problems only the user can solve are said once, not on every try.
@@ -79,7 +106,7 @@ Promise.all([addBuiltIn(), syncDaily()]).then((added) => {
     stopSaying();
     toast(`Đồng bộ đang dừng. ${ERRORS[error]}`, true);
   });
-  return startSync(() => { if (/^#?\/?(luyen|loi-sai|chuyen-de|tien-bo|\?|$)/.test(location.hash)) show({ keepScroll: true }); });
+  return startSync(() => { dataChanged(); if (/^#?\/?(luyen|loi-sai|chuyen-de|tien-bo|\?|$)/.test(location.hash)) show({ keepScroll: true }); });
 }).catch((e) => console.warn('Sync did not start:', e.message));
 
 navigator.storage?.persist?.();     // asks the browser not to clear the data when space runs low

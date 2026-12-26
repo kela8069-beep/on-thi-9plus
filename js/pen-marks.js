@@ -131,7 +131,8 @@ export function eraseRings(canvas, rings) {
 // isSure: the places of the letters are certain, so rings around words nearby do not matter.
 export function ringed(four, rings, isSure = false) {
   const middle = (l) => [l.x + l.h * 0.4, l.y - l.h * 0.4];
-  const near = rings.filter((r) => four.some((l) => l.page === r.page && Math.abs(r.y + r.h / 2 - middle(l)[1]) < l.h));
+  // A letter printed in color is a small ring by itself. One drawn around it is larger than the letter.
+  const near = rings.filter((r) => four.some((l) => l.page === r.page && Math.abs(r.y + r.h / 2 - middle(l)[1]) < l.h && Math.max(r.w, r.h) > l.h * 1.1));
   const holds = (r, l) => l.page === r.page && middle(l)[0] > r.x - l.h * 0.3 && middle(l)[0] < r.x + r.w + l.h * 0.3 && Math.abs(r.y + r.h / 2 - middle(l)[1]) < l.h;
   const hits = near.map((r) => four.find((l) => holds(r, l))?.letter || null);
   const held = hits.filter(Boolean);

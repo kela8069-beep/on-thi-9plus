@@ -30,6 +30,7 @@ function checkQuestion(raw, subject, at, errors, warnings) {
     q.topic = 'khac';
   }
   if (raw.image) IMAGE.test(raw.image) ? (q.image = raw.image) : fail('ảnh không hợp lệ');
+  if (raw.explainImage) IMAGE.test(raw.explainImage) ? (q.explainImage = raw.explainImage) : fail('ảnh lời giải không hợp lệ');
   if (raw.table) {
     if (Array.isArray(raw.table) && raw.table.every(Array.isArray)) q.table = raw.table.map((row) => row.map(text));
     else fail('bảng số liệu không hợp lệ');

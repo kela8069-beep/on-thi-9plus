@@ -1,9 +1,9 @@
 // Turns a PDF, a Word file or photos into page canvases, and finds where each question starts when the file has real text.
 import { PART_ORDER } from './exam-format.js';
 import { readHandMarks } from './hand-marks.js';
-import { takeMarkedOptions } from './marked-options.js';
+import { byName, takeMarkedOptions } from './marked-options.js';
 import { findMissed } from './paper-parts.js';
-import { findRings } from './pen-marks.js';
+import { findRings, isPen } from './pen-marks.js';
 import { readLines, stopReading, whiten } from './photo-text.js';
 import { openPhoto } from './photo.js';
 import { openWord } from './word-file.js';
@@ -14,6 +14,7 @@ const PAGE_WIDTH = 1200;
 const SHARP_WIDTH = 1700;   // for reading the text in a scan
 const PHOTO_SIDE = 2400;
 const KEY_WIDTH = 1000;     // enough to see which option is marked in an answer file
+const SOLUTION_WIDTH = 900;
 const MAX_PAGES = 24;       // drawn as pictures
 const MAX_TEXT_PAGES = 90;  // read for the answer key
 
@@ -24,6 +25,9 @@ const PART = /^ph[ầa]n\s+(i{1,3}|[123])(?![\p{L}\d])/iu;
 // How many questions a part has, as printed under its heading.
 const COUNT = /từ\s+câu\s+(\d{1,2})\s+đến\s+(?:câu\s+)?(\d{1,2})(?!\d)/iu;
 const PAPER_END = /^[-–—_.\s]*hết[-–—_.\s]*$/i;
+// Where the solution of one question starts, and what comes after the last one.
+const SOLVE = /^(lời giải|hướng dẫn giải|giải chi tiết|giải thích|giải\s*[:.]|hd(g|c)?\s*[:.]|phương pháp giải|(chọn|đáp án)\s*(đáp án)?\s*[:.]?\s*[A-D](?![\p{L}]))/iu;
+const SOLVED = /^(phần\s+(?:i{1,3}|iv|[1-4])\b|bảng đáp án|[-–—_.\s]*hết[-–—_.\s]*$)/i;
 
 let loading;
 function loadPdfJs() {
@@ -269,7 +273,7 @@ export async function readPaper(file, official, onProgress = () => {}, { from = 
       if ((closed && !(isPicture && asKey)) || i >= MAX_PAGES || n > to) continue;
       const { canvas, ctx } = newCanvas(page.width, page.height);
       let rings = null;
-      if (!isPicture && (!asKey || lines.some((l) => /(^|\s)[A-Da-d]\s*[.)]/.test(l.text)))) await page.draw(ctx);
+      if (!isPicture && (!asKey || found || lines.some((l) => QUESTION.test(l.text) || /(^|\s)[A-Da-d]\s*[.)]/.test(l.text)))) await page.draw(ctx);
       if (isPicture) {
         pictures += 1;
         const read = await readPicture(page, canvas, asKey);
@@ -286,15 +290,16 @@ export async function readPaper(file, official, onProgress = () => {}, { from = 
         const [, first, last] = (heading && COUNT.exec(`${line.text} ${lines[at + 1]?.text || ''}`)) || [];
         if (last && Number(last) >= Number(first)) { parts[PART_ORDER[part]].count = Number(last) - Number(first) + 1; wanted = wantedNow(); }
         const isQuestion = QUESTION.test(line.text);
+        if (!isQuestion && marks.at(-1)?.isSolution && SOLVED.test(line.text)) { marks.push({ page: pages.length - 1, y: gapAbove(line, sheet), kind: 'end' }); continue; }
         if (!isQuestion && !(END.test(line.text) && found && (marks.at(-1)?.kind ?? 'question') === 'question')) continue;
         if (isQuestion && found === wanted) {
           if ((marks.at(-1)?.kind ?? 'question') === 'question') marks.push({ page: pages.length - 1, y: gapAbove(line, sheet), kind: 'end' });
           closed = true;
           break;
         }
-        marks.push({ page: pages.length - 1, y: gapAbove(line, sheet), kind: isQuestion ? 'question' : 'end', ...(isQuestion && { n: Number(QUESTION.exec(line.text)[1]), part }) });
+        marks.push({ page: pages.length - 1, y: gapAbove(line, sheet), kind: isQuestion ? 'question' : 'end', ...(!isQuestion && SOLVE.test(line.text) && { isSolution: true }), ...(isQuestion && { n: Number(QUESTION.exec(line.text)[1]), part }) });
         if (isQuestion) found += 1;
-        else if (found === wanted || (PAPER_END.test(line.text) && found >= wanted * 0.6)) { closed = true; break; }
+        else if ((found === wanted && !marks.at(-1).isSolution) || (PAPER_END.test(line.text) && found >= wanted * 0.6)) { closed = true; break; }
       }
     }
   } finally { doc.close(); if (pictures) stopReading(); }
@@ -311,43 +316,112 @@ export async function readKeyFile(file, official, onProgress, sheet = null) {
   const exam = sheet && { pages: sheet.pages, marks: sortMarks([...sheet.marks]) };
   let hand = null;
   try { if (isPicture) hand = readHandMarks(pages, marks, parts, exam); } catch (error) { console.warn('Handwriting not read:', error); }
+  let solutions = new Map();
+  if (!isPicture) wipeRepeats(pages);
+  try { solutions = cutSolutions(pages, marks, parts, isPicture, exam); } catch (error) { console.warn('Solutions not cut:', error); }
   const marked = takeMarkedOptions(pages, marks, parts, isPicture, exam);
   freePages(pages);
-  return { text, blind, isPicture, marked: marked.choice.some(Boolean) ? marked : null, hand };
+  return { text, blind, isPicture, marked: marked.choice.some(Boolean) ? marked : null, hand, solutions };
 }
 
 export const sortMarks = (marks) => marks.sort((a, b) => a.page - b.page || a.y - b.y);
 
-// One piece per question: from its mark to the next one, across pages if needed.
-export function cutQuestions(pages, marks) {
+// What stands between two marks, across pages if needed: the parts of the pages, and their words.
+function cutBetween(pages, start, end) {
   const left = Math.min(...pages.map((p) => p.left));
   const right = Math.max(...pages.map((p) => p.right));
-  return sortMarks([...marks]).flatMap((mark, i, all) => {
-    if (mark.kind !== 'question') return [];
-    const next = all[i + 1] || { page: pages.length - 1, y: pages.at(-1).canvas.height };
-    const strips = [];
-    let words = '';
-    for (let p = mark.page; p <= next.page; p++) {
-      const { canvas, ink, lines } = pages[p];
-      let from = p === mark.page ? Math.round(mark.y) : 0;
-      let to = p === next.page ? Math.round(next.y) : canvas.height;
-      words += ` ${lines.filter((l) => l.y > from && l.y <= to).map((l) => l.text).join(' ')}`;
-      while (from < to && !ink[from]) from++;
-      while (to > from && !ink[to - 1]) to--;
-      if (to - from > 6) strips.push({ canvas, left, width: Math.min(right, canvas.width) - left, from: Math.max(0, from - 6), to: Math.min(canvas.height, to + 6) });
-    }
-    return [{ strips, words: words.trim() }];
-  });
+  const strips = [];
+  let words = '';
+  for (let p = start.page; p <= end.page; p++) {
+    const { canvas, ink, lines } = pages[p];
+    let from = p === start.page ? Math.round(start.y) : 0;
+    let to = p === end.page ? Math.round(end.y) : canvas.height;
+    words += ` ${lines.filter((l) => l.y > from && l.y <= to).map((l) => l.text).join(' ')}`;
+    while (from < to && !ink[from]) from++;
+    while (to > from && !ink[to - 1]) to--;
+    if (to - from > 6) strips.push({ canvas, left, width: Math.min(right, canvas.width) - left, from: Math.max(0, from - 6), to: Math.min(canvas.height, to + 6) });
+  }
+  return { strips, words: words.trim() };
 }
 
-export function drawStrips(strips) {
+const endOf = (pages) => ({ page: pages.length - 1, y: pages.at(-1).canvas.height });
+
+// One piece per question: from its mark to the next one.
+export function cutQuestions(pages, marks) {
+  return sortMarks([...marks]).flatMap((mark, i, all) => (mark.kind === 'question' ? [cutBetween(pages, mark, all[i + 1] || endOf(pages))] : []));
+}
+
+// small: for solutions, which are only looked at. WebP is about half the size, but not every browser can write it.
+export function drawStrips(strips, small = false) {
   if (!strips.length) return null;
   const width = Math.max(...strips.map((s) => s.width));
-  const { canvas, ctx } = newCanvas(width, strips.reduce((sum, s) => sum + s.to - s.from, 0));
+  const scale = small ? Math.min(1, SOLUTION_WIDTH / width) : 1;
+  const { canvas, ctx } = newCanvas(width * scale, strips.reduce((sum, s) => sum + s.to - s.from, 0) * scale);
   let y = 0;
   for (const s of strips) {
-    ctx.drawImage(s.canvas, s.left, s.from, s.width, s.to - s.from, 0, y, s.width, s.to - s.from);
-    y += s.to - s.from;
+    const height = (s.to - s.from) * scale;
+    ctx.drawImage(s.canvas, s.left, s.from, s.width, s.to - s.from, 0, y, s.width * scale, height);
+    y += height;
   }
-  return canvas.toDataURL('image/jpeg', 0.82);
+  const webp = small ? canvas.toDataURL('image/webp', 0.6) : '';
+  const picture = webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/jpeg', small ? 0.6 : 0.82);
+  canvas.width = 0;
+  return picture;
+}
+
+// How much is written with a pen, counted in squares of the height of the print, so it does not depend on the size of the page.
+function penInk(strips, height) {
+  let n = 0;
+  for (const s of strips) {
+    const { data } = s.canvas.getContext('2d').getImageData(s.left, s.from, s.width, s.to - s.from);
+    for (let i = 0; i < data.length; i += 4) if (isPen(data[i], data[i + 1], data[i + 2])) n += 1;
+  }
+  return n / (height * height);
+}
+
+const printHeight = (pages) => { const all = pages.flatMap((p) => p.lines.map((l) => l.height)).filter((h) => h > 8).sort((a, b) => a - b); return all[Math.floor(all.length / 2)] || 20; };
+const NOTES = { choice: 2.5, truefalse: 6, short: 4 };     // more ink than the ring, the four Đ/S or the number alone
+
+// A key often repeats the question and only marks the answer: the options are there, or nearly all words are those of the exam.
+function isQuestionAgain(words, there, exam) {
+  const verdicts = words.match(/(^|[^\p{L}])(đúng|sai)(?!\p{L})/giu)?.length || 0;
+  if (verdicts < 3 && /(^|\s)a\s*[.)].*\sb\s*[.)].*\sc\s*[.)]/i.test(words)) return true;
+  if (!there) return false;
+  const known = new Set(cutQuestions(exam.pages, exam.marks)[exam.marks.filter((m) => m.kind === 'question').indexOf(there)].words.toLowerCase().split(/\s+/));
+  const all = words.toLowerCase().split(/\s+/);
+  return all.filter((w) => known.has(w)).length > all.length * 0.7;
+}
+
+// The solution of each question as a picture: what stands under "Lời giải", or the whole question when somebody solved it by hand on the paper.
+// name of the question -> picture. Questions with nothing but the answer are left out.
+export function cutSolutions(pages, marks, parts, isPicture, exam = null) {
+  const out = new Map();
+  if (!pages.length) return out;
+  const sorted = sortMarks([...marks]);
+  const printed = exam && byName(exam.marks, parts);
+  const [size, examSize] = [printHeight(pages), exam && printHeight(exam.pages)];
+  for (const [name, mark] of byName(sorted, parts)) {
+    const at = sorted.indexOf(mark);
+    const end = sorted.slice(at + 1).find((m, i, rest) => m.kind === 'question' || (m.kind === 'end' && !m.isSolution && (rest[i - 1]?.isSolution || i > 0))) || endOf(pages);
+    let start = null;
+    for (let p = mark.page; p <= end.page && !start; p++) {
+      const line = pages[p].lines.find((l) => (p > mark.page || l.y > mark.y) && (p < end.page || l.y <= end.y) && SOLVE.test(l.text));
+      if (line) start = { page: p, y: gapAbove(line, pages[p]) };
+    }
+    if (start) {
+      const { strips, words } = cutBetween(pages, start, end);
+      if (words.replace(SOLVE, '').replace(SOLVE, '').replace(/[^\p{L}\d]/gu, '').length > 12) out.set(name, drawStrips(strips, true));
+      continue;
+    }
+    const { strips, words } = cutBetween(pages, mark, end);
+    if (isPicture) {
+      const there = printed?.get(name);
+      const before = there ? penInk(cutQuestions(exam.pages, exam.marks)[exam.marks.filter((m) => m.kind === 'question').indexOf(there)].strips, examSize) : 0;
+      const ink = penInk(strips, size);
+      const enough = NOTES[name.split('-')[0]];
+      // A figure in color hides how much was written, so such a question is kept.
+      if (ink > enough && (ink - before > enough || before > enough * 2)) out.set(name, drawStrips(strips, true));
+    } else if (words.length > 40 && !isQuestionAgain(words, printed?.get(name), exam)) out.set(name, drawStrips(strips, true));     // a file with solutions only
+  }
+  return out;
 }

@@ -19,13 +19,14 @@ export async function review(root, params, refresh) {
   const extra = params.has('them');     // more than today's share, on request
   const queue = extra ? [...now, ...later].slice(0, limit) : now;
   const waiting = now.length + later.length - queue.length;
-  const total = queue.length;
+  let total = queue.length;
   const found = wrongAnswers(attempts);
   const before = (card) => saidLine(card, wrongOf(card, found)).replace('Bạn đã trả lời', 'Lần trước bạn trả lời sai');
   const marks = [];     // true or false for each card done
   const steps = () => `<ol class="steps" aria-hidden="true">${Array.from({ length: total }, (_, i) => `<li class="${marks[i] === undefined ? (i === marks.length ? 'now' : '') : marks[i] ? 'right' : 'wrong'}"></li>`).join('')}</ol>`;
 
   async function finish() {
+    root.dataset.done = '#/loi-sai';
     if (!total) {
       root.innerHTML = `<main class="inner narrow"><div class="blank"><h1>${later.length ? 'Đủ phần hôm nay' : 'Chưa có câu nào đến hạn'}</h1><p>${later.length ? `Bạn đã ôn đủ phần hôm nay. Còn ${later.length} câu để các ngày sau.` : 'Câu sai sẽ quay lại sau 1, 3, 7 và 21 ngày.'}</p><div class="row"><a class="btn" href="#/">Về hôm nay</a></div></div></main>`;
       return;
@@ -41,8 +42,10 @@ export async function review(root, params, refresh) {
     setTimeout(celebrate, 500);
   }
 
-  function next() {
-    const card = queue.shift();
+  async function next() {
+    let card = queue.shift();
+    // The card may have been changed or deleted while this page waited in another tab.
+    while (card && !(card = await db.get('cards', card.id))) { total -= 1; card = queue.shift(); }
     if (!card) { finish(); return; }
     root.innerHTML = `<main class="inner narrow">${steps()}<p class="hint">Câu ${total - queue.length}/${total}. ${SUBJECTS[card.subject].name}, ${esc(topicName(card.subject, card.topic))}</p>
       <article class="paper${marks.length ? ' next' : ''}">${cardFront(card)}<form id="answer">${card.question ? answerInputs(card.question, null) : '<p class="hint">Làm ra giấy trước, rồi mở đáp án.</p>'}</form>
@@ -53,7 +56,7 @@ export async function review(root, params, refresh) {
     form.addEventListener('submit', (e) => e.preventDefault());
 
     const record = async (correct) => {
-      const updated = { ...afterReview(card, correct, day, examDate), ...(!correct && card.question ? { wrong: { answer: readAnswer(form, card.question), on: day } } : {}), updatedAt: Date.now() };
+      const updated = { ...afterReview((await db.get('cards', card.id)) || card, correct, day, examDate), ...(!correct && card.question ? { wrong: { answer: readAnswer(form, card.question), on: day } } : {}), updatedAt: Date.now() };
       await db.put('cards', updated);
       marks.push(!!correct);
       root.querySelector('.steps').outerHTML = steps();
@@ -73,10 +76,10 @@ export async function review(root, params, refresh) {
         const updated = await record(correct);
         form.remove();
         after.innerHTML = `<p class="verdict ${correct ? 'right' : 'wrong'}">${correct ? tick(true) : cross(true)}<span>${correct ? 'Đúng' : 'Chưa đúng'}. ${updated.mastered ? 'Làm đúng đủ các lần ôn.' : `Gặp lại ngày ${showDate(updated.dueOn)}.`}</span>${updated.mastered ? '<b class="stamp">Đã thuộc</b>' : ''}</p>${before(card)}${cardBack(card, answer)}<button class="btn" id="go">${queue.length ? 'Câu tiếp' : 'Xong'}</button>`;
-        after.querySelector('#go').addEventListener('click', next);
+        after.querySelector('#go').addEventListener('click', next, { once: true });
       }
       typeset(after);
     });
   }
-  next();
+  await next();
 }

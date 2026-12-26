@@ -4,6 +4,7 @@ import * as db from '../db.js';
 import { PARTS, PART_ORDER, SUBJECTS, isFullExam } from '../exam-format.js';
 import { localDate } from '../dates.js';
 import { esc, figure, num, options, toast } from '../html.js';
+import { leaveTo } from '../places.js';
 import { isDaily } from '../daily.js';
 import { isSolved } from '../pack.js';
 import { matchAnswers, promptFor, readReply, rightAnswer, showAnswer } from '../paper-work.js';
@@ -42,7 +43,7 @@ export async function gradeView(root, params) {
       <section id="rows"><h2>3. Đáp án</h2><p class="hint">Câu bỏ trống ghi dấu ?.</p><div class="stack">${PART_ORDER.map((part) => `<fieldset class="pair"><legend>${PARTS[part]}</legend><div class="filters">
         ${[['mine', 'Bài làm'], ['key', 'Đáp án']].map(([side, name]) => `<label class="field" data-side="${side}">${name}<input name="${side}-${part}" autocomplete="off"${part === 'choice' ? ' autocapitalize="characters"' : ''} value="${esc(draft[`${side}-${part}`])}" placeholder="${HINTS[part]}"></label>`).join('')}</div></fieldset>`).join('')}</div></section>
       <section id="check"><h2>4. Kiểm tra rồi lưu</h2><p id="total" class="note" role="status"></p><div id="answers"></div></section>
-      <div class="row"><button class="btn">Chấm và lưu điểm</button><a class="btn quiet" href="#/luyen?mon=${subject}">Hủy</a><a class="btn text" href="#/diem-giay?mon=${subject}">Chỉ ghi điểm</a></div>
+      <div class="row"><button class="btn">Chấm và lưu điểm</button><a class="btn quiet" data-cancel href="#/luyen?mon=${subject}">Hủy</a><a class="btn text" href="#/diem-giay?mon=${subject}">Chỉ ghi điểm</a></div>
     </form></main>`;
 
   const form = root.querySelector('#form');
@@ -153,7 +154,7 @@ export async function gradeView(root, params) {
     try {
       const attempt = await savePaper({ subject, title: pack?.title || form.title.value.trim() || 'Đề giấy', on: form.on.value, pack, items });
       sessionStorage.removeItem(DRAFT);
-      location.hash = `#/ket-qua?id=${encodeURIComponent(attempt.id)}`;
+      leaveTo(root, `#/ket-qua?id=${encodeURIComponent(attempt.id)}`);
     } catch (error) { console.error(error); button.disabled = false; toast('Chưa lưu được, có thể máy đã hết chỗ trống.', true); }
   });
 }

@@ -62,7 +62,7 @@ export function answerReview(q, answer) {
   }
   const ai = q.origin === 'ai' ? '<p class="hint">Câu này do AI soạn, hãy đối chiếu nếu thấy đáp án lạ.</p>' : '';
   const hard = q.hard ? `<div class="explain"><h3>Khó ở đâu</h3><p>${rich(q.hard)}</p></div>` : '';
-  return `${body}${hard}${q.explain ? `<div class="explain"><h3>Lời giải</h3><p>${rich(q.explain)}</p></div>` : ''}${ai}`;
+  return `${body}${hard}${q.explain ? `<div class="explain"><h3>Lời giải</h3><p>${rich(q.explain)}</p></div>` : ''}${q.explainImage ? `<div class="explain"><h3>Lời giải trong file đáp án</h3>${figure(q.explainImage, `Lời giải câu ${q.id}`)}</div>` : ''}${ai}`;
 }
 
 // What the user answered, in a few words.
