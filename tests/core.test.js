@@ -7,7 +7,8 @@ import { reviewQueue } from '../js/review-queue.js';
 import { afterReview, dueDay, firstStep, isDue } from '../js/schedule.js';
 import { addDays, daysBetween } from '../js/dates.js';
 import { compare } from './toan-01.check.js';
-import { findRings, ringed } from '../js/pen-marks.js';
+import { circled, findRings, ringed } from '../js/pen-marks.js';
+import * as hand from '../js/hand-marks.js';
 import { cleanText } from '../js/clean-text.js';
 import { hasReason, wrongAnswers, wrongOf } from '../js/card.js';
 import { planSync } from '../js/sync-plan.js';
@@ -210,6 +211,8 @@ is('a table copied cell by cell', [typed('Câu\n1\n2\n3\n4\nĐáp án\nB\nA\nC\n
 is('typed answers of several codes', readTyped('Câu 101 102\n1 A B\n2 C D', TOAN).codes, ['101', '102']);
 
 // Files picked together
+is('numbers a site adds to a name', titleOf('p3_de301_1794748923124156138423.pdf'), 'p3 de301');
+is('a key called bvt', isKeyName('SINH_THPT_ĐỀ_01-bvt.pdf'), true);
 is('key files by name', ['ĐA-HKI-KHÁNH-HÒA (1).pdf', 'dap an de 5.docx', 'Đề số 3 - lời giải chi tiết.pdf', 'ĐỀ-HKI-KHÁNH-HÒA.pdf', 'Đề THPT Đa Phúc.pdf', 'Sở Đà Nẵng 2027.pdf', 'Đề và đáp án Hóa.pdf'].map(isKeyName), [true, true, true, false, false, false, false]);
 is('titles from file names', ['ĐỀ-HKI-KHÁNH-HÒA (1).pdf', 'BỘ 15 ĐỀ 8-9 ĐIỂM-ĐỀ.pdf', 'Sở Hà Nội lần 1_2027.docx'].map(titleOf), ['HKI Khánh Hòa', 'Bộ 15 Đề 8–9 Điểm', 'Sở Hà Nội lần 1 2027']);
 is('subject of a paper', [subjectIn('a.pdf', textLines('MÔN: Toán - Khối 12')), subjectIn('a.pdf', textLines('Môn thi: VẬT LÍ')), subjectIn('de hoa hoc.pdf', []), subjectIn('a.pdf', textLines('Họ tên thí sinh'))], ['toan', 'ly', 'hoa', null]);
@@ -236,6 +239,7 @@ is('photographed key is tidied', tidyKey(textLines('Câu 1 2 3 $ 5 IuH\nĐáp á
   ctx.fillStyle = '#000';
   const four = [...'ABCD'].map((letter, i) => { ctx.fillText(`${letter}. 1`, 100 + i * 250, 200); return { letter, x: 100 + i * 250, y: 200, h: 20, page: 0 }; });
   ctx.fillStyle = '#1a3fd0';
+  ctx.fillText('C. 1', 600, 200);
   ctx.fillText('10 điểm 4,5', 100, 80);
   ctx.strokeStyle = '#d02020';
   ctx.lineWidth = 3;
@@ -244,6 +248,15 @@ is('photographed key is tidied', tidyKey(textLines('Câu 1 2 3 $ 5 IuH\nĐáp á
   ctx.stroke();
   const rings = findRings(canvas).map((r) => ({ ...r, page: 0 }));
   is('a pen ring marks the option', [rings.length, ringed(four, rings)?.letter, ringed(four.filter((l) => l.letter !== 'B'), rings)?.letter, ringed(four, [])], [1, 'B', 'B', null]);
+  ctx.beginPath();
+  ctx.ellipse(610, 192, 20, 24, 0, 0, 6.3);
+  ctx.moveTo(100, 180); ctx.lineTo(125, 208);
+  ctx.moveTo(600, 215); ctx.lineTo(700, 212);
+  ctx.stroke();
+  is('red ring on a blue letter', findRings(canvas).length, 1);
+  is('ring joined to an underline, next to a cross', [circled(four.map((l) => (l.letter === 'B' ? { ...l, y: 100 } : l)), () => canvas), circled(four, () => canvas)], ['C', null]);
+  const word = { ...rings[0], x: rings[0].x + 80 };
+  is('a ring around a word next to the options', [ringed(four, [...rings, word]), ringed(four, [...rings, word], true)?.letter], [null, 'B']);
   is('two rings are not an answer', ringed(four, [...rings, { ...rings[0], x: rings[0].x + 250 }]), null);
 }
 {
@@ -406,6 +419,22 @@ is('a number split in two pieces', linesOf([{ x: 10, y: 50, str: 'Câu 1', w: 40
   is('tight lines: the cut stays between them', cut > 80 && cut < 104, true);
 }
 is('"phản ứng" is not pH', [guessTopic('hoa', 'Phản ứng của glucose với thuốc thử Tollens') === guessTopic('hoa', 'pH của dung dịch là'), guessTopic('hoa', 'pH của dung dịch là')], [false, 'can-bang-hoa-hoc']);
+
+{
+  // Marks written with a pen in front of "a)", and numbers after "Đáp số:". Drawn here, so nobody's handwriting is kept.
+  const sheet = (draw) => { const canvas = Object.assign(document.createElement('canvas'), { width: 260, height: 100 }); const x = canvas.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 260, 100); x.lineWidth = 3; x.lineCap = 'round'; x.strokeStyle = '#e01020'; draw(x); return canvas; };
+  const path = (x, d) => x.stroke(new Path2D(d));
+  const place = { x: 60, y: 60, h: 20 };
+  const mark = (draw) => hand.readTrueFalse(hand.lookAtMark(sheet(draw), place));
+  const S = (x) => path(x, 'M52 42 Q40 36 38 46 Q38 52 46 54 Q54 58 48 64 Q42 68 34 60');
+  const D = (x) => { path(x, 'M38 40 L37 64'); path(x, 'M36 40 Q56 40 56 52 Q54 66 36 64'); path(x, 'M32 54 L48 50'); };
+  is('handwritten S, Đ, nothing, a dash', [mark(S), mark(D), mark(() => {}), mark((x) => path(x, 'M34 54 L54 52'))], [false, true, null, null]);
+  is('a blue "a)" that the exam prints is no mark', hand.lookAtMark(sheet((x) => { x.strokeStyle = '#1060d0'; S(x); }), place, hand.printedHues(sheet((x) => { x.strokeStyle = '#1060d0'; S(x); }), hand.markBox(place), hand.markCore(place))), null);
+  const number = (draw) => { const ink = hand.strokesIn(sheet(draw), { x: 40, y: 20, w: 160, h: 66 }, { x: 44, y: 30, w: 120, h: 44 }); return ink && hand.readShort(ink, 20); };
+  const three = (x) => path(x, 'M62 40 Q76 34 76 44 Q74 50 66 50 Q80 52 77 62 Q70 70 60 62');
+  is('handwritten 3: alone, in a ring, before a tick', [number(three), number((x) => { three(x); x.beginPath(); x.ellipse(69, 52, 22, 24, 0, 0, 7); x.stroke(); }), number((x) => { three(x); path(x, 'M96 54 L102 66 L126 34'); })], ['3', '3', '3']);
+  is('scribbles are no number', number((x) => path(x, 'M50 40 L90 66 L60 70 L100 36 L120 60 L70 44')), null);
+}
 
 lines.push('', failed ? `${failed} FAILED` : `All passed`);
 document.getElementById('out').textContent = lines.join('\n');

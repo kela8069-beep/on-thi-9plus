@@ -3,7 +3,7 @@ import { paperCode } from './answer-reader.js';
 import { plainText } from './exam-kind.js';
 import { readTextPages } from './paper-pages.js';
 
-const KEY_NAME = /\b(dap an|loi giai|huong dan (giai|cham)|hdg|hdc|giai chi tiet|viet tay|key)\b/;
+const KEY_NAME = /\b(dap an|loi giai|huong dan (giai|cham)|hdg|hdc|giai chi tiet|viet tay|bvt|key)\b/;      // bvt: bản viết tay
 const BOTH = /\bde\b.*\b(va|kem|co|\+)\s+(dap an|loi giai|da)\b/;
 const KEY_START = /^(bảng\s+)?(đáp án|hướng dẫn giải|hướng dẫn chấm|lời giải)/i;
 const PAPER_HEAD = /^đề\s+(số|thi|ôn|kiểm|\d)|thời gian làm bài|^sở\s+(gd|giáo dục)/i;
@@ -18,12 +18,13 @@ export function isKeyName(name) {
   return !BOTH.test(plain) && (KEY_NAME.test(plain) || /^(ĐA|DA|đa)\s|\s(ĐA|DA)$/.test(clean));
 }
 
-const WORDS_OUT = new Set(['de', 'da', 'dap', 'an', 'loi', 'giai', 'chi', 'tiet', 'hdg', 'hdc', 'key', 'huong', 'dan', 'cham', 'thi', 'viet', 'tay', 'pdf']);
-const wordsOf = (name) => new Set(plainText(cleanName(name)).split(/[^a-z0-9]+/).filter((w) => w && !WORDS_OUT.has(w)));
+const WORDS_OUT = new Set(['de', 'da', 'dap', 'an', 'loi', 'giai', 'chi', 'tiet', 'hdg', 'hdc', 'key', 'huong', 'dan', 'cham', 'thi', 'viet', 'tay', 'bvt', 'pdf']);
+// Long numbers are added by the site a file came from.
+const wordsOf = (name) => new Set(plainText(cleanName(name)).replace(/\d{8,}/g, ' ').split(/[^a-z0-9]+/).filter((w) => w && !WORDS_OUT.has(w)));
 const share = (a, b) => { const same = [...a].filter((x) => b.has(x)).length; return same / Math.max(1, a.size + b.size - same); };
 
 export function titleOf(name) {
-  const clean = cleanName(name).replace(/^(đề|đáp án|đa)\s+(?=\S)|\s+(đề|đáp án|đa)$/gi, '').trim() || cleanName(name);
+  const clean = cleanName(name).replace(/\s\d{10,}(?=\s|$)/g, '').replace(/^(đề|đáp án|đa)\s+(?=\S)|\s+(đề|đáp án|đa)$/gi, '').trim() || cleanName(name);
   const isLoud = clean === clean.toUpperCase();
   const title = isLoud ? clean.split(' ').map((w) => (/^(HK|GK|CK|SGD|GD|THPT|TN|TP|KHTN|I+$|\d)/.test(w) || !/\p{L}{2}/u.test(w) ? w : w[0] + w.slice(1).toLowerCase())).join(' ') : clean;
   return title.slice(0, 80);
@@ -102,7 +103,7 @@ export async function sortFiles(files, onProgress = () => {}) {
   for (const { key, exam, score } of pairs) if (score >= 0.6 && keys.includes(key) && !keyOf.has(exam)) { keyOf.set(exam, key); keys = keys.filter((k) => k !== key); }
   if (keys.length === 1 && exams.length === 1 && !keyOf.size && !(keys[0].subject && exams[0].subject && keys[0].subject !== exams[0].subject)) { keyOf.set(exams[0], keys[0]); keys = []; }
   // Solutions repeat the questions, so without the exam itself they can stand in for it. So does an exam that was filled in by hand.
-  const alone = keys.filter((k) => k.starts.size >= 10 || (!exams.length && !k.lines.length && /viet tay/.test(plainText(cleanName(k.file.name)))));
+  const alone = keys.filter((k) => k.starts.size >= 10 || (!exams.length && !k.lines.length && /viet tay|\bbvt\b/.test(plainText(cleanName(k.file.name)))));
   const jobs = seen.filter((f) => exams.includes(f) || alone.includes(f)).flatMap((f) => {
     const parts = f.exams.length > 1 ? f.exams : [{ from: 1, to: Infinity }];
     return parts.map((range, i) => ({ file: f.file, key: keyOf.get(f)?.file || null, subject: f.subject, title: `${titleOf(f.file.name)}${parts.length > 1 ? `, đề ${i + 1}` : ''}`.slice(0, 80), range: { ...range, tail: f.tail } }));

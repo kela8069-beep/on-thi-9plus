@@ -72,6 +72,7 @@ export async function importView(root, params) {
 
   // Answers are filed under the part and the number printed on the paper ("choice-3"), so a question found later gets its own.
   const answers = new Map();      // name -> { value, by }
+  let written = new Map();        // name -> picture of what is written by hand in the key
   let numbers = Object.fromEntries(PART_ORDER.map((part) => [part, upTo(saved ? saved.questions.filter((q) => q.part === part).length : 0)]));
   let countsByHand = false;
   if (saved) PART_ORDER.forEach((part) => saved.questions.filter((q) => q.part === part).forEach((q, i) => answers.set(`${part}-${i + 1}`, { value: part === 'truefalse' ? q.statements.map((s) => s.answer ?? null) : q.answer || null, by: q.answerBy || null })));
@@ -153,7 +154,7 @@ export async function importView(root, params) {
     root.querySelectorAll('[data-label]').forEach((el) => {
       const i = Number(el.dataset.label);
       const slot = list[i];
-      const note = !slot ? 'chưa rõ phần thi' : doubts.has(slot.name) ? 'Cần xem lại, file ghi hai đáp án khác nhau' : slot.done ? { file: 'Đọc từ file', photo: 'Đọc từ ảnh, nên dò lại' }[slot.by] || '' : 'Chưa có đáp án';
+      const note = !slot ? 'chưa rõ phần thi' : doubts.has(slot.name) ? 'Cần xem lại, file ghi hai đáp án khác nhau' : slot.done ? { file: 'Đọc từ file', photo: 'Đọc từ ảnh, nên dò lại', hand: 'App đoán chữ viết tay, nên dò lại' }[slot.by] || '' : written.has(slot.name) ? 'Chưa đọc chắc, bạn nhìn ảnh rồi điền' : 'Chưa có đáp án';
       el.innerHTML = `<small${slot && (doubts.has(slot.name) || !slot.done) ? ' class="open"' : ''}>${esc([slot && LEVELS[wholeLevel(pieces[i], slot)], note].filter(Boolean).join('. '))}</small>`;
     });
     const open = list.filter((s) => !s.done).length;
@@ -169,7 +170,9 @@ export async function importView(root, params) {
     root.querySelectorAll('[data-answer]').forEach((box) => {
       const i = Number(box.dataset.answer);
       const slot = list[i];
-      box.innerHTML = slot ? answerPad(slot, i) : '';
+      const picture = slot && written.get(slot.name);
+      box.innerHTML = slot ? `${picture ? `<img class="written" src="${picture}" alt="Chỗ viết tay trong file đáp án">` : ''}${answerPad(slot, i)}` : '';
+      box.classList.toggle('has-written', !!picture);
       if (!slot) return;
       const guess = Math.max(...[guessOf(pieces[i], slot)].flat());
       root.querySelector(`[data-level="${i}"]`).innerHTML = `<option value="">App đoán: ${LEVELS[guess]}</option>${options(Object.entries(LEVELS), pieces[i].hand ? String(pieces[i].hand) : '')}`;
@@ -236,6 +239,14 @@ export async function importView(root, params) {
         if (has.has(name)) total += 1;
       });
     });
+    let guessed = 0;
+    key.hand?.forEach(({ value }, name) => {
+      const [part, n] = name.split('-');
+      if (value === null || (result[part][n - 1] ?? null) !== null) return;
+      if (has.has(name) && isAnswered(part, value)) { guessed += 1; if (!isAnswered(part, answers.get(name)?.value)) total += 1; }
+      answers.set(name, { value, by: 'hand' });
+    });
+    written = new Map([...(key.hand || [])].map(([name, { picture }]) => [name, picture]));
     doubts = result.doubts;
     const pickCode = result.codes.length > 1 && !result.codes.includes(code);
     $('#codes').hidden = result.codes.length < 2;
@@ -244,7 +255,7 @@ export async function importView(root, params) {
     const from = key.typed !== undefined ? 'phần bạn dán' : key.by === 'photo' ? 'ảnh' : 'file';
     say('#found', pickCode ? 'Có đáp án của nhiều mã đề. Hãy chọn mã đề của bạn.'
       : !total ? (own ? 'Đề này không in sẵn đáp án. Bạn chọn file đáp án, dán, hoặc bấm từng câu ở dưới. Lưu đề trước rồi điền sau cũng được.' : `Không thấy đáp án trong ${from}. Bạn thử cách khác hoặc bấm từng câu ở dưới.`)
-        : `Đã điền ${total} đáp án từ ${from}.${key.by === 'photo' ? ' Chữ đọc từ ảnh có thể nhầm, bạn dò lại giúp nhé.' : ''}${missing.length ? ` Chưa có đáp án: câu ${missing.join(', ')}.` : ''}${doubts.size ? ` Có ${doubts.size} câu cần xem lại vì ghi hai đáp án khác nhau.` : ''}`);
+        : `Đã điền ${total} đáp án từ ${from}.${key.by === 'photo' ? ' Chữ đọc từ ảnh có thể nhầm, bạn dò lại giúp nhé.' : ''}${guessed ? ` Trong đó ${guessed} câu Đúng/Sai và đáp số là app đoán từ chữ viết tay, ảnh chỗ viết nằm ngay cạnh để bạn dò.` : ''}${missing.length ? ` Chưa có đáp án: câu ${missing.join(', ')}.` : ''}${doubts.size ? ` Có ${doubts.size} câu cần xem lại vì ghi hai đáp án khác nhau.` : ''}`);
     drawControls();
     return total || pickCode;
   }
@@ -264,7 +275,7 @@ export async function importView(root, params) {
   async function openKey(files, status = '#found') {
     const isPhoto = await kindOf(files[0]) === 'photo';
     if (isPhoto) showKeyPhotos(files);
-    const key = await readKeyFile(isPhoto ? files : files[0], parts, (n, total) => say(status, `Đang đọc đáp án, trang ${n}/${total}…`));
+    const key = await readKeyFile(isPhoto ? files : files[0], parts, (n, total) => say(status, `Đang đọc đáp án, trang ${n}/${total}…`), pages.length && marks.length ? { pages, marks } : null);
     if (gone) return;
     if (!key.text.length) say('#found', key.blind && !navigator.onLine ? 'Lần đầu đọc chữ trong ảnh cần có mạng. Bạn nhìn ảnh rồi bấm đáp án ở dưới.' : 'App không đọc được chữ trong ảnh này. Bạn nhìn ảnh rồi bấm đáp án ở dưới.');
     else takeAnswers({ ...key, by: key.isPicture ? 'photo' : 'file' });

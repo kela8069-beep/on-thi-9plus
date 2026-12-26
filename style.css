@@ -388,8 +388,8 @@ dialog::backdrop { background: #1d1730a6; }
 .answer-row .qa > summary > b { text-decoration: underline; text-underline-offset: 3px; color: var(--violet); }
 .answer-row small.open { color: var(--red); }
 .answer-row [data-answer] { margin: 0; }
-.answer-row:has(details[open]), .answer-row.truefalse { grid-template-columns: minmax(0, 1fr); }
-.answer-row.truefalse [data-answer], .answer-row:has(details[open]) [data-answer] { padding-bottom: 12px; }
+.answer-row:has(.written), .answer-row:has(details[open]), .answer-row.truefalse { grid-template-columns: minmax(0, 1fr); }
+.answer-row [data-answer].has-written, .answer-row.truefalse [data-answer], .answer-row:has(details[open]) [data-answer] { padding-bottom: 12px; }
 .pad { display: flex; gap: 6px; padding: 8px 0; }
 .pad.four { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px 12px; padding: 0; }
 .pad.four > div { display: flex; gap: 6px; align-items: center; }
@@ -445,3 +445,4 @@ dialog::backdrop { background: #1d1730a6; }
 #pictures figure { margin: 0; }
 #pictures .figure { max-height: 40vh; margin: 0; }
 .explain .scroll { margin-top: 10px; }
+.written { display: block; max-width: 100%; height: auto; margin-bottom: 8px; background: #fff; border-radius: 6px; }

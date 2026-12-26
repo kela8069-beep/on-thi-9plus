@@ -1,5 +1,6 @@
 // Turns a PDF, a Word file or photos into page canvases, and finds where each question starts when the file has real text.
 import { PART_ORDER } from './exam-format.js';
+import { readHandMarks } from './hand-marks.js';
 import { takeMarkedOptions } from './marked-options.js';
 import { findMissed } from './paper-parts.js';
 import { findRings } from './pen-marks.js';
@@ -303,11 +304,16 @@ export async function readPaper(file, official, onProgress = () => {}, { from = 
 }
 
 // A separate answer file: its text, and the options marked in color or underlined.
-export async function readKeyFile(file, official, onProgress) {
+// sheet: { pages, marks } of the exam it belongs to.
+export async function readKeyFile(file, official, onProgress, sheet = null) {
   const { pages, marks, text, parts, blind, isPicture } = await readPaper(file, official, onProgress, { asKey: true });
-  const marked = takeMarkedOptions(pages, sortMarks(marks), parts, isPicture);
+  sortMarks(marks);
+  const exam = sheet && { pages: sheet.pages, marks: sortMarks([...sheet.marks]) };
+  let hand = null;
+  try { if (isPicture) hand = readHandMarks(pages, marks, parts, exam); } catch (error) { console.warn('Handwriting not read:', error); }
+  const marked = takeMarkedOptions(pages, marks, parts, isPicture, exam);
   freePages(pages);
-  return { text, blind, isPicture, marked: marked.choice.some(Boolean) ? marked : null };
+  return { text, blind, isPicture, marked: marked.choice.some(Boolean) ? marked : null, hand };
 }
 
 export const sortMarks = (marks) => marks.sort((a, b) => a.page - b.page || a.y - b.y);

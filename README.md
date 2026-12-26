@@ -19,7 +19,7 @@ Web app ôn thi tốt nghiệp THPT bốn môn Toán, Lý, Hóa, Sinh. HTML, CSS
 - `js/progress.js`: tổng điểm theo ngày của các môn đang chọn, mỗi môn là trung bình 5 đề đầy đủ gần nhất; trang `#/tien-bo`
 - `js/chosen.js`: các môn người dùng chọn ở Cài đặt, mặc định Toán, Hóa, Sinh. Môn không chọn bị ẩn, dữ liệu vẫn giữ
 - `js/exam-time.js`: đặt giờ cho thi thử và luyện đề. Thi thử quá giờ chuẩn vẫn chấm nhưng không tính vào tổng điểm
-- `js/views/grade.js`, `js/paper-work.js`: chấm bài làm trên giấy ở `#/cham-bai`. App không đọc chữ viết tay, chỉ nhận vòng khoanh màu quanh A, B, C, D khi nhập đề: ở đây người dùng gõ đáp án, hoặc gửi ảnh cho Claude rồi dán câu trả lời. Đề có trong app thì câu sai vào sổ lỗi sai như thi thử; đề ngoài app thì mỗi câu giữ `place`, `right`, thêm vào sổ bằng ảnh qua `#/them-loi?bai=&cau=`
+- `js/views/grade.js`, `js/paper-work.js`: chấm bài làm trên giấy ở `#/cham-bai`. App chỉ đọc chữ viết tay trong file đáp án khi nhập đề (xem `js/hand-marks.js`): ở đây người dùng gõ đáp án, hoặc gửi ảnh cho Claude rồi dán câu trả lời. Đề có trong app thì câu sai vào sổ lỗi sai như thi thử; đề ngoài app thì mỗi câu giữ `place`, `right`, thêm vào sổ bằng ảnh qua `#/them-loi?bai=&cau=`
 - `js/share.js`: gửi một đề cho người khác bằng tệp, không kèm điểm. Điện thoại dùng đuôi .txt vì bảng chia sẻ không nhận .json. Nhập tệp không ghi đè đề đã có
 - `js/effects.js`: khoanh đỏ, dấu tick, pháo giấy; `js/day-grid.js`: mỗi ô một ngày đến kỳ thi, tô mực ngày có học. Máy bật giảm chuyển động thì tắt hết hiệu ứng
 - Đề mới: `foundAt` là lúc app tìm thấy, `newsSeen` là lần xem gần nhất của từng môn
@@ -34,6 +34,8 @@ Web app ôn thi tốt nghiệp THPT bốn môn Toán, Lý, Hóa, Sinh. HTML, CSS
 - `js/paper-parts.js`: chia câu vào ba phần theo số in trên đề, tìm câu bị sót
 
 ## Định dạng đề
+
+File đáp án khoanh tay: `js/pen-marks.js` tìm vòng khoanh quanh A, B, C, D; `js/hand-marks.js` tìm chữ Đ, S cạnh a) b) c) d) và số sau "Đáp số", `js/hand-letters.js` nhận chữ bằng mạng nhỏ (trọng số ở `js/hand-weights.js`, học từ nét vẽ bằng máy). Hai mạng phải đọc ra cùng một số thì mới điền; không chắc thì để trống và hiện ảnh chỗ viết.
 
 Người dùng tự nhập đề từ PDF, Word (.docx) hoặc ảnh ở `#/nhap-de`: `js/paper-pages.js` đọc trang và cắt câu, `js/word-file.js` vẽ file Word thành trang (`js/word-math.js` cho công thức, `js/metafile.js` cho hình WMF và EMF cũ), `js/answer-reader.js` tìm đáp án trong file (bảng, danh sách, lời giải, nhiều mã đề), `js/marked-options.js` nhận phương án in màu, gạch chân hoặc được khoanh bút màu (`js/pen-marks.js`) rồi xóa dấu, `js/paper-files.js` xếp các file chọn cùng lúc (đề nào đi với đáp án nào, một file nhiều đề), `js/photo-text.js` đọc chữ in trong ảnh ngay trên máy (Tesseract, khoảng 5 MB, tải lần đầu), `js/crop.js` là khung cắt ảnh, `js/answer-pad.js` là phiếu bấm đáp án, `js/answer-key.js` đọc dãy đáp án gõ tay, `js/topic-guess.js` và `js/level-guess.js` đoán chuyên đề và mức khó. Người dùng sửa được tất cả. PDF.js chỉ tải khi cần. Android gửi file thẳng vào app qua `share_target` trong `manifest.webmanifest`, `sw.js` nhận file rồi mở `#/nhap-de?nhan=1`.
 
