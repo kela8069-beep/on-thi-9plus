@@ -36,11 +36,13 @@ export function readAnswer(root, q) {
 
 const word = (v) => (v ? 'Đúng' : 'Sai');
 
+// Without an answer (undefined) only the right one is shown.
 export function answerReview(q, answer) {
+  const known = answer !== undefined;
   let body;
   if (q.part === 'choice' && q.inImage) {
     const ok = answer === q.answer;
-    body = `<ul class="review"><li class="${ok ? 'right' : 'wrong'}"><span>Đáp án: <strong>${q.answer}</strong></span><em>${isBlank(q, answer) ? 'bạn bỏ trống' : ok ? 'bạn chọn đúng' : `bạn chọn ${esc(answer)}`}</em></li></ul>`;
+    body = `<ul class="review"><li class="${ok || !known ? 'right' : 'wrong'}"><span>Đáp án: <strong>${q.answer}</strong></span><em>${!known ? '' : isBlank(q, answer) ? 'bạn bỏ trống' : ok ? 'bạn chọn đúng' : `bạn chọn ${esc(answer)}`}</em></li></ul>`;
   } else if (q.part === 'choice') {
     body = `<ul class="review">${q.options.map((o, i) => {
       const letter = LETTERS[i];
@@ -51,16 +53,22 @@ export function answerReview(q, answer) {
     }).join('')}</ul>`;
   } else if (q.part === 'truefalse') {
     body = `<ul class="review">${q.statements.map((s, i) => {
-      const ok = answer?.[i] === s.answer;
+      const ok = !known || answer?.[i] === s.answer;
       return `<li class="${ok ? 'right' : 'wrong'}"><b>${'abcd'[i]})</b><span>${rich(s.text)}${s.level ? `<small>${LEVELS[s.level]}</small>` : ''}</span><em>${word(s.answer)}${ok ? '' : typeof answer?.[i] === 'boolean' ? `, bạn chọn ${word(answer[i]).toLowerCase()}` : ', bạn bỏ trống'}</em></li>`;
     }).join('')}</ul>`;
   } else {
     const ok = !isBlank(q, answer) && normalizeShort(answer) === normalizeShort(q.answer);
-    body = `<ul class="review"><li class="${ok ? 'right' : 'wrong'}"><span>Đáp án: <strong>${esc(q.answer)}</strong></span><em>${isBlank(q, answer) ? 'bạn bỏ trống' : `bạn điền ${esc(answer)}`}</em></li></ul>`;
+    body = `<ul class="review"><li class="${ok || !known ? 'right' : 'wrong'}"><span>Đáp án: <strong>${esc(q.answer)}</strong></span><em>${!known ? '' : isBlank(q, answer) ? 'bạn bỏ trống' : `bạn điền ${esc(answer)}`}</em></li></ul>`;
   }
   const ai = q.origin === 'ai' ? '<p class="hint">Câu này do AI soạn, hãy đối chiếu nếu thấy đáp án lạ.</p>' : '';
   const hard = q.hard ? `<div class="explain"><h3>Khó ở đâu</h3><p>${rich(q.hard)}</p></div>` : '';
   return `${body}${hard}${q.explain ? `<div class="explain"><h3>Lời giải</h3><p>${rich(q.explain)}</p></div>` : ''}${ai}`;
+}
+
+// What the user answered, in a few words.
+export function saidText(q, answer) {
+  if (isBlank(q, answer)) return 'bỏ trống';
+  return q.part === 'truefalse' ? q.statements.map((_, i) => `${'abcd'[i]}) ${typeof answer[i] === 'boolean' ? word(answer[i]) : 'bỏ trống'}`).join(', ') : String(answer);
 }
 
 // The user's own answer to a question that has no right answer yet.

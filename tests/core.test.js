@@ -8,6 +8,8 @@ import { afterReview, dueDay, firstStep, isDue } from '../js/schedule.js';
 import { addDays, daysBetween } from '../js/dates.js';
 import { compare } from './toan-01.check.js';
 import { findRings, ringed } from '../js/pen-marks.js';
+import { cleanText } from '../js/clean-text.js';
+import { hasReason, wrongAnswers, wrongOf } from '../js/card.js';
 import { planSync } from '../js/sync-plan.js';
 import { blobSha } from '../js/git-hub.js';
 import { moveFrame } from '../js/crop.js';
@@ -256,6 +258,13 @@ is('photographed key is tidied', tidyKey(textLines('Câu 1 2 3 $ 5 IuH\nĐáp á
   is('sync: nothing to do', plan({ a: 1 }, { a: 1, z: 1 }, { a: 1 }), '');
   is('sync: file names like git', await blobSha('chữ\n'), '30ab85bbacbf4eafda883574ffd4857705379a96');
 }
+is('pasted text: loose marks', cleanText('Tính nhầm đạo hàm'.normalize('NFD')), 'Tính nhầm đạo hàm');
+is('pasted text: TCVN3', cleanText('\u00a7æi ®¬n vÞ tr­íc khi thay sè'), 'Đổi đơn vị trước khi thay số');
+is('pasted text: VNI', cleanText('Ñoåi ñôn vò tröôùc khi thay soá'), 'Đổi đơn vị trước khi thay số');
+is('pasted text: signs', cleanText('𝑥² \uf0ae 𝟐, H₂O\u200b\u00a0ﬁ \\(x^2\\)'), 'x² → 2, H₂O fi $x^2$');
+['CuSO₄·5H₂O, 10 µm, 25°C, m² ± 0,5', 'toán hoài khoá hòa', 'Áp dụng sai công thức', 'x ≥ 2 → y « a »', 'NaCl·KCl, tia α và β'].forEach((t) => is(`pasted text left alone: ${t}`, cleanText(t), t));
+is('a note or a picture is a reason too', [{}, { reason: 'doc-au' }, { note: 'x' }, { noteImages: ['a'] }].map(hasReason), [false, true, true, true]);
+is('last wrong answer of a question', wrongOf({ id: 'p/1' }, wrongAnswers([{ finishedAt: 2, answers: [{ packId: 'p', questionId: '1', points: 0, max: 1, answer: 'B' }] }, { finishedAt: 1, answers: [{ packId: 'p', questionId: '1', points: 0, max: 1, answer: 'C' }] }])), 'B');
 is('crop frame stays inside the photo', [moveFrame({ l: 0, t: 0, r: 1, b: 1 }, 'lt', 0.2, -0.3), moveFrame({ l: 0.5, t: 0.5, r: 0.9, b: 0.9 }, 'move', 0.4, -0.9), moveFrame({ l: 0, t: 0, r: 0.5, b: 1 }, 'r', -0.9, 0)].map((f) => [f.l, f.t, f.r, f.b].map((v) => Math.round(v * 100))), [[20, 0, 100, 100], [60, 0, 100, 40], [0, 0, 6, 100]]);
 is('levels follow the place and the wording', [guessLevel('toan', 'choice', 0, 12, 'Câu 1. Họ nguyên hàm của hàm số là'), guessLevel('hoa', 'choice', 17, 18, 'Câu 18. Cho các phát biểu sau'), guessLevel('toan', 'truefalse', 3, 4), guessLevel('toan', 'short', 5, 6)], [1, 3, [1, 2, 2, 4], 4]);
 is('paper without answers can be practised', (() => { const p = checkPack({ ...scan, questions: [{ ...scan.questions[0], answer: '', unsolved: true, guessed: true, level: 2 }, scan.questions[1]] }); return [p.errors, isSolved(p.pack), pickQuestions([p.pack], { subject: scan.subject }).map((f) => f.question.id)]; })(), [[], false, ['1', '2']]);

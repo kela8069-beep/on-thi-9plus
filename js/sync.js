@@ -11,7 +11,8 @@ import { gradeWaiting } from './runs.js';
 import { storeList } from './store.js';
 import { planSync } from './sync-plan.js';
 
-const FORMAT = 'on-thi-9plus-sync/1';
+const FORMAT = 'on-thi-9plus-sync/2';
+const READABLE = ['on-thi-9plus-sync/1', FORMAT];      // 2: also the pictures of questions the user added, and of the reasons
 const SETTINGS = ['examDate', 'target', 'dailyLimit', 'subjects', 'levels', 'reminder', 'closePlaces'];
 const SMALL = ['attempts', 'cards', 'settings'];
 const PACK_LIST = 'de.json';
@@ -24,7 +25,7 @@ const isShared = { packs: (p) => p.updatedAt > 0 && !isDaily(p), attempts: () =>
 const pathOf = { packs: () => PACK_LIST, attempts: (a) => `bai-lam/${/^\d{4}-\d\d/.exec(a.on || '')?.[0] || 'khac'}.json`, cards: () => 'cau-sai.json', settings: () => 'cai-dat.json' };
 const storeOf = (key) => key.slice(0, key.indexOf('/'));
 const idOf = (key) => key.slice(key.indexOf('/') + 1);
-const fits = { attempts: (a) => Object.hasOwn(SUBJECTS, a?.subject) && Array.isArray(a.answers), cards: (c) => Object.hasOwn(SUBJECTS, c?.subject) && !!c.question, settings: (s) => SETTINGS.includes(s?.id), packs: (p) => p?.at > 0 };
+const fits = { attempts: (a) => Object.hasOwn(SUBJECTS, a?.subject) && Array.isArray(a.answers), cards: (c) => Object.hasOwn(SUBJECTS, c?.subject), settings: (s) => SETTINGS.includes(s?.id), packs: (p) => p?.at > 0 };
 const packFile = async (id) => `de/${/^[\w-]{1,80}$/.test(id) ? id : `x-${await blobSha(id)}`}.json`;
 const isPicture = (v) => typeof v === 'string' && v.startsWith('data:image/');
 
@@ -45,7 +46,7 @@ const textOf = (items) => JSON.stringify({ format: FORMAT, items });
 function itemsIn(text, path) {
   let data;
   try { data = JSON.parse(text); } catch { data = null; }
-  if (data?.format !== FORMAT || !Array.isArray(data.items)) throw new SyncError('format', path);
+  if (!READABLE.includes(data?.format) || !Array.isArray(data.items)) throw new SyncError('format', path);
   return data.items;
 }
 
@@ -54,14 +55,26 @@ async function eachOf(list, work, atOnce = 6) {
   await Promise.all(Array.from({ length: atOnce }, async () => { while (queue.length) await work(queue.shift()); }));
 }
 
+// Every picture of a card: in the question, of a question the user added, with the reason.
+async function mapPictures(card, work) {
+  const out = { ...card };
+  if (card.question?.image) out.question = { ...card.question, image: await work(card.question.image) };
+  if (card.image) out.image = await work(card.image);
+  if (card.noteImages?.length) {
+    out.noteImages = [];
+    for (const image of card.noteImages) { const done = await work(image); if (done) out.noteImages.push(done); }
+  }
+  return out;
+}
+
 const pictures = new Map();       // read once, also when a first sync has to start over
 async function withPicture(card, git, head, files) {
-  const at = card.question.image;
-  if (!at || isPicture(at)) return card;
-  if (!files[at]) return { ...card, question: { ...card.question, image: null } };
-  if (!pictures.has(at)) pictures.set(at, await git.read(at, head));
-  const image = pictures.get(at);
-  return { ...card, question: { ...card.question, image: isPicture(image) ? image : null } };
+  return mapPictures(card, async (at) => {
+    if (isPicture(at)) return at;
+    if (!files[at]) return null;
+    if (!pictures.has(at)) pictures.set(at, await git.read(at, head));
+    return isPicture(pictures.get(at)) ? pictures.get(at) : null;
+  });
 }
 
 // One round: read what changed there, bring both sides together here, write back what is new. Gives whether anything changed on this device.
@@ -164,11 +177,12 @@ async function exchange(git, isDirty) {
       const used = new Set();
       const cards = [];
       for (const [, card] of records) {
-        const { image } = card.question;
-        if (!isPicture(image)) { cards.push(card); continue; }
-        const at = `anh/${await blobSha(image)}.txt`;
-        if (!used.has(at)) { used.add(at); await add(at, image); }
-        cards.push({ ...card, question: { ...card.question, image: at } });
+        cards.push(await mapPictures(card, async (image) => {
+          if (!isPicture(image)) return image;
+          const at = `anh/${await blobSha(image)}.txt`;
+          if (!used.has(at)) { used.add(at); await add(at, image); }
+          return at;
+        }));
       }
       await add(path, textOf(cards));
       for (const old of Object.keys(nextFiles)) if (old.startsWith('anh/') && !used.has(old)) await add(old, null);

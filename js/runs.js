@@ -82,7 +82,7 @@ async function markItems(run, items, today) {
       const old = existing.get(cardId);
       cards.push({
         id: cardId, packId, sample: !!run.sample, subject: run.subject, topic: question.topic, part: question.part, question,
-        note: old?.note || '', history: [...(old?.history || []), ...(old && !correct ? [{ on: today, correct: false, inRun: true }] : [])], createdOn: old?.createdOn || today,
+        note: old?.note || '', noteImages: old?.noteImages || [], wrong: correct ? old?.wrong || null : { answer: answer ?? null, on: today }, history: [...(old?.history || []), ...(old && !correct ? [{ on: today, correct: false, inRun: true }] : [])], createdOn: old?.createdOn || today,
         reason: correct ? 'chua-chac' : isBlank(question, answer) && run.kind !== 'practice' ? 'het-gio' : old?.reason || null,
         ...firstStep(today), updatedAt: now,
       });

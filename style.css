@@ -231,7 +231,7 @@ dialog::backdrop { background: #1d1730a6; }
 .choices.letters { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .choices.letters .pick { justify-content: center; }
 @media (min-width: 760px) { #count { top: 56px; } }
-.zoom { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.zoom { font: inherit; display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
 .zoom .figure { margin: 0; }
 .zoom.big { width: max(100%, 860px); cursor: zoom-out; }
 .zoom.big .figure { width: 100%; max-height: none; }
@@ -438,3 +438,10 @@ dialog::backdrop { background: #1d1730a6; }
 .howto h2 { margin: 0; font-size: 20px; }
 .howto h2::before { content: counter(step) ". "; }
 .howto form { width: 100%; }
+
+/* Why a question went wrong */
+.said { margin: 12px 0; }
+#pictures { display: grid; gap: 12px; }
+#pictures figure { margin: 0; }
+#pictures .figure { max-height: 40vh; margin: 0; }
+.explain .scroll { margin-top: 10px; }

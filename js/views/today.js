@@ -6,6 +6,7 @@ import { ask, esc, num } from '../html.js';
 import { askExamTime } from '../exam-time.js';
 import { LEVELS, getLevels, rateExam } from '../level.js';
 import { averageScore, planToday } from '../stats.js';
+import { hasReason } from '../card.js';
 import { reviewQueue } from '../review-queue.js';
 import { dayGrid } from '../day-grid.js';
 import { scoreDays, streakOf, studyDays, totalNow } from '../progress.js';
@@ -49,7 +50,7 @@ export async function today(root) {
   if (exam && !run) tasks.push(`<li><div><h3>Thi thử ${SUBJECTS[exam.subject].name}</h3><p>${esc(exam.title)}${rated ? `, mức ${rated.name}` : ''}</p></div><button class="btn quiet" id="exam">Vào thi</button></li>`);
 
   const empty = !allPacks.some((p) => !isDaily(p)) && !allAttempts.length && !allCards.length;
-  const reasonsMissing = cards.filter((c) => !c.reason && !c.mastered).length;
+  const reasonsMissing = cards.filter((c) => !hasReason(c) && !c.mastered).length;
   const since = lastBackup || [...allAttempts.map((a) => a.on), ...allCards.map((c) => c.createdOn)].sort()[0];
   const backupOld = since && daysBetween(since, day) >= 14;
 
@@ -77,7 +78,7 @@ export async function today(root) {
           <div class="row"><a class="btn" href="#/them-loi">Thêm câu sai</a><a class="btn quiet" href="#/cham-bai">Chấm bài làm giấy</a><a class="btn quiet" href="#/nhap-de">Nhập đề</a></div></div>`
         : '<div class="blank"><h3>Xong việc hôm nay</h3><p>Không còn câu nào đến hạn. Bạn có thể luyện thêm một chuyên đề.</p><div class="row"><a class="btn quiet" href="#/luyen">Luyện đề</a></div></div>'}
       ${isChosenByUser() ? '' : `<p class="note">App đang hiện môn ${subjectNames(subjects)}, có thêm môn Lý. <a href="#/cai-dat">Chọn môn bạn học</a></p>`}
-      ${reasonsMissing ? `<p class="note">${reasonsMissing} câu sai chưa ghi lý do. <a href="#/loi-sai?ly-do=chua">Ghi lý do</a></p>` : ''}
+      ${reasonsMissing ? `<p class="note">${reasonsMissing} câu sai chưa ghi lý do. <a href="#/loi-sai?xem=chua">Ghi lý do</a></p>` : ''}
       ${cards.length && !reminder && left > 1 ? '<p class="note">Bạn chưa đặt nhắc ôn mỗi ngày. <a href="#/cai-dat">Đặt giờ nhắc</a></p>' : ''}
       ${backupOld ? '<p class="note">Dữ liệu chỉ nằm trên máy này, đã hơn hai tuần chưa sao lưu. <a href="#/cai-dat">Sao lưu</a></p>' : ''}
       ${daily.length ? `<section><h2>Câu khó mỗi ngày</h2><ul class="list">${daily.map((d) => `<li><div><h3>${SUBJECTS[d.subject].name}: ${esc(topicName(d.subject, d.question.topic))}</h3><p>${d.question.id === day ? 'Câu hôm nay' : `Câu ngày ${showDate(d.question.id)}`}, mức ${LEVELS[d.question.level]}${d.done ? '. Đã làm' : ''}</p></div><button class="btn quiet" data-daily="${d.subject}">${d.done ? 'Làm lại' : 'Làm'}</button></li>`).join('')}</ul></section>` : ''}
