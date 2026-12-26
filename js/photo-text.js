@@ -5,19 +5,31 @@ const CDN = 'https://cdn.jsdelivr.net/npm/';
 const EDGE = 4;
 const BLOCK = 40;     // pixels; larger than any letter, so each block shows some bare paper
 
-let loading;
-function worker() {
-  loading ||= import(`${CDN}tesseract.js@5.1.1/dist/tesseract.esm.min.js`).then((lib) => lib.default.createWorker('vie', 1, {
-    workerPath: `${CDN}tesseract.js@5.1.1/dist/worker.min.js`, corePath: `${CDN}tesseract.js-core@5.1.1`, langPath: `${CDN}@tesseract.js-data/vie@1.0.0/4.0.0_best_int`,
-  })).catch((e) => { loading = null; throw e; });
-  return loading;
+// How many pages are read side by side. Each reader takes a few hundred MB, so only devices known to have enough of it get more than one.
+export const READERS = navigator.deviceMemory >= 8 && navigator.hardwareConcurrency >= 4 ? (navigator.hardwareConcurrency >= 8 ? 3 : 2) : 1;
+let readers = [];        // { worker, jobs, last }: last is done when the reader is free
+
+const startWorker = async () => (await import(`${CDN}tesseract.js@5.1.1/dist/tesseract.esm.min.js`)).default.createWorker('vie', 1, {
+  workerPath: `${CDN}tesseract.js@5.1.1/dist/worker.min.js`, corePath: `${CDN}tesseract.js-core@5.1.1`, langPath: `${CDN}@tesseract.js-data/vie@1.0.0/4.0.0_best_int`,
+});
+
+// Runs work(worker) on a reader that does nothing else meanwhile.
+async function withReader(work) {
+  let own = readers.find((r) => !r.jobs);
+  if (!own && readers.length < READERS) readers.push(own = { worker: startWorker(), jobs: 0, last: Promise.resolve() });
+  own ||= readers.reduce((a, b) => (b.jobs < a.jobs ? b : a));
+  own.jobs += 1;
+  own.worker.catch(() => { readers = readers.filter((r) => r !== own); });        // it could not start; the next photo tries again
+  const run = own.last.then(async () => work(await own.worker));
+  own.last = run.catch(() => {});
+  try { return await run; } finally { own.jobs -= 1; }
 }
 
-// Gives the memory back. The next photo starts the reader again.
+// Gives the memory back. The next photo starts new readers, and what is still being read elsewhere in the app comes to its end.
 export async function stopReading() {
-  const running = loading;
-  loading = null;
-  try { await (await running)?.terminate(); } catch { /* it never started */ }
+  const running = readers;
+  readers = [];
+  await Promise.all(running.map(async (r) => { try { await r.last; await (await r.worker).terminate(); } catch { /* it never started */ } }));
 }
 
 // Makes the paper white: shadows and yellow light go, print and colors stay.
@@ -104,11 +116,16 @@ const PART = new RegExp(`^[^\\p{L}]*PH${A}N\\s*([Il1|]{1,3}|[23])(?=[\\s.,:]|$)[
 export const fixStart = (text) => text.replace(QUESTION, (_, n) => `Câu ${n.replace(/[lI]/g, '1')}. `).replace(PART, (_, n) => `PHẦN ${/[23]/.test(n) ? n : 'I'.repeat(n.length)}.`);
 
 // The words of one saved question, in no particular layout.
-export async function readImageWords(url) {
-  const reader = await worker();
+export const readImageWords = (url) => withReader(async (reader) => {
   await reader.setParameters({ tessedit_pageseg_mode: '3' });
   return (await reader.recognize(url)).data.text.normalize('NFC').replace(/\s+/g, ' ');
-}
+});
+
+// The signs in a small, clean picture of one line. Only those in allowed can come out.
+export const readSigns = (canvas, allowed) => withReader(async (reader) => {
+  await reader.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: allowed });
+  try { return (await reader.recognize(canvas)).data.text; } finally { await reader.setParameters({ tessedit_char_whitelist: '' }); }
+});
 
 // Lines in the form paper-pages.js uses, and how far the page is tilted (radians). Sizes are pixels of the canvas.
 // In a key every sign is a number or an answer: "l B" is "1 B", "I0 D" is "10 D", "(@" is a round C.
@@ -141,11 +158,12 @@ export function tidyKey(lines) {
 
 // asKey: an answer key, read as rows from edge to edge. rings: drawn around letters, left out so the letters can be read.
 export async function readLines(canvas, asKey = false, rings = []) {
-  const reader = await worker();
-  await reader.setParameters({ tessedit_pageseg_mode: asKey ? '6' : '3' });
   const copy = withoutRules(canvas);
   eraseRings(copy, rings);
-  const { data } = await reader.recognize(copy);
+  const { data } = await withReader(async (reader) => {
+    await reader.setParameters({ tessedit_pageseg_mode: asKey ? '6' : '3' });
+    return reader.recognize(copy);
+  });
   copy.width = 0;
   const slopes = data.lines.filter((l) => l.bbox.x1 - l.bbox.x0 > canvas.width * 0.4 && l.confidence > 50).map(({ baseline: b }) => (b.y1 - b.y0) / (b.x1 - b.x0)).sort((a, b) => a - b);
   const tilt = Math.atan(slopes[slopes.length >> 1] || 0);

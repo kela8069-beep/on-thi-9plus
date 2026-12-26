@@ -35,7 +35,7 @@ const RULES = {
     ['polymer', /polymer|trùng hợp|trùng ngưng|cao su|nylon|chất dẻo|tơ /],
     ['hop-chat-nitrogen', /amine|amino|peptide|protein|aniline|enzyme|glycine|alanine/],
     ['carbohydrate', /glucose|fructose|saccharose|maltose|tinh bột|cellulose|carbohydrate|saccharide/],
-    ['ester-lipid', /ester|chất béo|xà phòng|lipid|triglyceride|acid béo|chất giặt rửa/],
+    ['ester-lipid', /ester|chất béo|xà phòng|lipid|triglyceride|acid béo|chất giặt rửa|(?:methyl|ethyl|propyl|amyl|benzyl|vinyl|phenyl) (?:formate|acetate|propionate|benzoate|butyrate)|stear|palmit|olein|oleic|linole/],
     ['kim-loai-ia-iia', /nước cứng|kiềm thổ|nhóm i{1,2}a|sodium|calcium|magnesium|na2co3|nahco3|caco3/],
     ['dai-cuong-kim-loai', /kim loại|ăn mòn|hợp kim|tách kim loại/],
     ['can-bang-hoa-hoc', /cân bằng|(?:^|[^\p{L}])ph(?!\p{L})|chuẩn độ|hằng số cân bằng/u],

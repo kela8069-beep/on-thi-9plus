@@ -86,7 +86,9 @@ export async function sortFiles(files, onProgress = () => {}) {
       return code?.startsWith('#') ? Number(code.slice(1)) : parts.length > 1 ? i + 1 : numberInName(f.file.name);
     };
     const shared = f.tail < Infinity ? f.pages.slice(f.tail - 1).flat() : [];
-    return parts.map((range, i) => ({ range, i, number: numberOf(range, i) })).map(({ range, i, number }) => ({ file: f.file, number, key: keyOf.get(f)?.file || null, subject: f.subject, title: `${titleOf(f.file.name)}${parts.length > 1 ? `, đề ${i + 1}` : ''}`.slice(0, 80), range: { ...range, tail: f.tail, style: f.style, ...(hasExams(shared, number) && { number }) } }));
+    const numbers = parts.map(numberOf);
+    const nameOf = (i) => (new Set(numbers).size === parts.length ? numbers[i] : i + 1);
+    return parts.map((range, i) => ({ range, i, number: numbers[i] })).map(({ range, i, number }) => ({ file: f.file, number, key: keyOf.get(f)?.file || null, subject: f.subject, title: `${titleOf(f.file.name)}${parts.length > 1 ? `, đề ${nameOf(i)}` : ''}`.slice(0, 80), range: { ...range, tail: f.tail, style: f.style, ...(hasExams(shared, number) && { number }) } }));
   });
   return { jobs, spare: keys.filter((k) => !alone.includes(k)).map((k) => k.file) };
 }

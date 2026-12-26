@@ -1,6 +1,6 @@
 // Starting, finishing and recording a set of questions.
 import * as db from './db.js';
-import { SUBJECTS, isFullExam, minutesFor } from './exam-format.js';
+import { PARTS, SUBJECTS, isFullExam, minutesFor } from './exam-format.js';
 import { localDate } from './dates.js';
 import { LEVELS, expectedMs, getLevels, keyOf, ownLevel, splitByLevel } from './level.js';
 import { rightAnswer } from './paper-work.js';
@@ -28,8 +28,8 @@ export async function startExam(pack, minutes) {
 }
 
 // Questions without an answer are included: the work on them is kept and scored later (gradeWaiting).
-// level: a number, "hard" for 3 and 4, or "mine" for the ones that are hard for this user.
-export function pickQuestions(packs, { subject, part, topic, level }, { levels = {}, personal = new Set() } = {}) {
+// parts: the kinds of question, all when it is empty. level: a number, "hard" for 3 and 4, or "mine" for the ones that are hard for this user.
+export function pickQuestions(packs, { subject, parts = [], topic, level }, { levels = {}, personal = new Set() } = {}) {
   const fits = (packId, question) => {
     if (!level) return true;
     const key = keyOf(packId, question.id);
@@ -39,7 +39,7 @@ export function pickQuestions(packs, { subject, part, topic, level }, { levels =
   };
   const found = packs.filter((p) => p.subject === subject)
     .flatMap((p) => p.questions.map((question) => ({ packId: p.id, sample: p.sample, question })))
-    .filter(({ packId, question }) => (!part || question.part === part) && (!topic || question.topic === topic) && fits(packId, question));
+    .filter(({ packId, question }) => (!parts.length || parts.includes(question.part)) && (!topic || question.topic === topic) && fits(packId, question));
   // Sample questions only when nothing else fits: a single one would keep the whole set out of the statistics.
   const own = found.filter((f) => !f.sample);
   return own.length ? own : found;
@@ -54,13 +54,24 @@ function shuffle(list) {
   return out;
 }
 
+// The questions of one round, by chance. Two kinds give half each, one after the other as in an exam; what one lacks comes from the other.
+export function drawQuestions(found, parts, count) {
+  const mixed = shuffle(found);
+  if (parts.length !== 2) return mixed.slice(0, count);
+  const [first, second] = parts.map((part) => mixed.filter((f) => f.question.part === part));
+  const share = Math.max(Math.ceil(count / 2), count - second.length);
+  const taken = first.slice(0, share);
+  return [...taken, ...second.slice(0, count - taken.length)];
+}
+
 export async function startPractice(packs, filter, count, context, minutes) {
-  const found = shuffle(pickQuestions(packs, filter, context)).slice(0, count);
+  const { subject, parts = [], topic, level } = filter;
+  const found = drawQuestions(pickQuestions(packs, filter, context), parts, count);
   if (!found.length) return false;
-  const byLevel = { mine: 'Câu khó với bạn', hard: 'Câu 8+ và 9+' }[filter.level] || (filter.level ? `Câu ${LEVELS[filter.level].toLowerCase()}` : 'Luyện tổng hợp');
-  const what = filter.topic ? SUBJECTS[filter.subject].topics[filter.topic] : byLevel;
+  const what = topic ? SUBJECTS[subject].topics[topic] : { mine: 'Câu khó với bạn', hard: 'Câu 8+ và 9+' }[level] || (level ? `Câu ${LEVELS[level].toLowerCase()}` : '');
+  const kinds = parts.map((p) => PARTS[p]).join(' và ');
   await saveRun(newRun({
-    kind: 'practice', subject: filter.subject, title: what, packId: null, full: false,
+    kind: 'practice', subject, title: [what, kinds].filter(Boolean).join(', ') || 'Luyện tổng hợp', packId: null, full: false,
     sample: found.some((f) => f.sample),
   }, found.map(({ packId, question }) => ({ packId, question })), minutes));
   return true;

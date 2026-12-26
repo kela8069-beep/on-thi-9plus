@@ -14,7 +14,8 @@ export function subjectScores(lines) {
   return Object.entries(WORDS).map(([id, words]) => [id, low.filter((l) => words.test(l)).length]).sort((a, b) => b[1] - a[1]);
 }
 
-export function guessSubject(lines) {
+// enough: for a few single questions one line has to do. That is right for about 7 in 10 of them and hardly ever wrong.
+export function guessSubject(lines, enough = ENOUGH) {
   const [[first, most], [, next]] = subjectScores(lines);
-  return most >= ENOUGH && most >= next * CLEARLY ? first : null;
+  return most >= enough && most >= next * CLEARLY ? first : null;
 }

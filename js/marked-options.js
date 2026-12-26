@@ -173,14 +173,17 @@ function takeMarkedStatements(pages, marks, questions) {
 }
 
 // marks: sorted. parts: the parts of the paper; multiple choice comes first, then true/false.
-// sheet: { pages, marks } of the exam, when this is its key in pictures.
+// sheet: { pages, marks } of the exam, when this is its key in pictures. isKey: the marks may stay on the pages.
 // Returns { choice, truefalse }: a letter or four true/false values under the printed number (Câu 1 first), null where nothing stands out.
-export function takeMarkedOptions(pages, marks, parts, isPicture = false, sheet = null) {
+export function takeMarkedOptions(pages, marks, parts, isPicture = false, sheet = null, isKey = false) {
   const count = parts.choice.count;
   const questions = marks.filter((m) => m.kind === 'question');
   // A question that was not found leaves its place empty, so the answers after it stay with their own numbers.
   const { numbers, places } = planParts(questions, parts);
   const inPart = (part) => questions.filter((_, i) => places[i].part === part);
+  // Questions from several papers keep their printed numbers, so the last number says nothing about how many there are.
+  const isCollected = questions.some((m) => m.place);
+  const total = isCollected ? inPart(0).length : count;
   const second = takeMarkedStatements(pages, marks, inPart(1));
   const truefalse = Array(parts.truefalse.count).fill(null);
   numbers.truefalse.forEach((n, i) => { truefalse[n - 1] = second.answers[i]; });
@@ -190,7 +193,7 @@ export function takeMarkedOptions(pages, marks, parts, isPicture = false, sheet 
   const used = [];
   const placed = isPicture && sheet ? overlay(pages, marks, sheet, parts) : () => [];
   const columns = isPicture ? columnsOf(pages) : null;
-  const byHand = rings.length >= Math.max(3, count / 3);
+  const byHand = rings.length >= Math.max(3, total / 3);
   let colored = false;
   inPart(0).forEach((mark, i) => {
     const n = numbers.choice[i] - 1;
@@ -217,7 +220,8 @@ export function takeMarkedOptions(pages, marks, parts, isPicture = false, sheet 
     if (byLine >= 0 && seen[byLine].line >= 0) { answers[n] ??= four[byLine].letter; lines.push({ ...four[byLine], line: seen[byLine].line }); }
   });
   // A few hits by chance are not an answer key.
-  if (count && answers.filter(Boolean).length < Math.max(3, count / 3)) return { choice: Array(count).fill(null), truefalse: [] };
+  if (count && answers.filter(Boolean).length < (isCollected ? total / 4 : Math.max(3, count / 3))) return { choice: Array(count).fill(null), truefalse: [] };
+  if (isKey) return { choice: answers, truefalse };
   second.marked.forEach((s) => { if (s.line >= 0) lines.push(s); else colored = true; });
   lines.forEach((l) => eraseLine(pages[l.page].canvas, l.x, l.line));
   pages.forEach((p, page) => eraseRings(p.canvas, rings.filter((r) => r.page === page && used.some((u) => u.color === r.color))));

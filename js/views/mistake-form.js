@@ -13,21 +13,26 @@ import { showAnswer } from '../paper-work.js';
 import { cropPhotos } from '../crop.js';
 import { shrink } from '../photo.js';
 import { guessTopic } from '../topic-guess.js';
+import { DOCS, importView } from './import.js';
 
 const MAX_PICTURES = 4;
+const BAD_PHOTO = 'Không đọc được ảnh này. Hãy thử ảnh JPG hoặc PNG.';
 
-export async function mistakeForm(root, params) {
+// given: what a new card already holds, after a look into a file.
+export async function mistakeForm(root, params, refresh, given = null) {
   const card = params.get('id') ? await db.get('cards', params.get('id')) : null;
-  if (params.get('id') && !card) { location.replace('#/loi-sai'); return; }
+  if (params.get('id') && !card) { location.replace('#/loi-sai'); return undefined; }
+  const start = card || given;
   // From the result of a paper exam: ?bai= is the attempt, &cau= the place of the answer in it.
   const attempt = !card && params.get('bai') ? await db.get('attempts', params.get('bai')) : null;
   const missed = attempt?.answers[Number(params.get('cau'))];
   const fromPack = !!card?.question;
-  const auto = new Set(card?.guessed || []);     // values the app filled in, still free to change by itself
-  let image = card?.image || null;
-  let pictures = [...(card?.noteImages || [])];      // for the reason
+  const auto = new Set(start?.guessed || []);     // values the app filled in, still free to change by itself
+  const own = { image: start?.image || null, answerImage: start?.answerImage || null };
+  let pictures = [...(start?.noteImages || [])];      // for the reason
   const wrong = fromPack ? wrongOf(card, card.wrong ? null : wrongAnswers(await db.all('attempts'))) : undefined;
-  let subject = card?.subject || attempt?.subject || subjectOf(params);
+  let subject = start?.subject || attempt?.subject || subjectOf(params);
+  let inner = null;       // stops what took the place of this form: the questions of a file, or a new form after that
 
   const back = missed ? `#/ket-qua?id=${encodeURIComponent(attempt.id)}` : `#/loi-sai${params.get('ve') ? `?${new URLSearchParams(params.get('ve'))}` : ''}`;
 
@@ -35,15 +40,16 @@ export async function mistakeForm(root, params) {
     <form id="form" class="stack">
       ${fromPack ? `<div class="paper">${cardFront(card)}${saidLine(card, wrong)}</div>` : `
         <label class="field">Môn<select name="subject">${options(subjectEntries(subject), subject)}</select></label>
-        <div class="photo"><div id="preview"></div><div class="row"><label class="btn quiet" for="photo">Chụp hoặc chọn ảnh</label><input class="sr" type="file" id="photo" accept="image/*"><button type="button" class="btn text" id="nophoto">Bỏ ảnh</button></div></div>
-        <label class="field">Nội dung câu hỏi<textarea name="text" rows="3" placeholder="Có ảnh thì không cần gõ. Gõ vài từ khóa giúp app đoán chuyên đề đúng hơn">${esc(card?.text)}</textarea></label>
-        <label class="field">Đáp án sai của bạn<input name="mine" autocomplete="off" placeholder="Ví dụ: B" value="${esc(card?.mine ?? (missed && ![missed.answer].flat().every((v) => v === null) ? showAnswer(missed.part, missed.answer) : ''))}"></label>
-        <label class="field">Đáp án và cách giải<textarea name="answer" rows="3" placeholder="Để trống nếu chưa có, điền sau cũng được">${esc(card?.answer ?? (missed ? `Đáp án: ${showAnswer(missed.part, missed.right)}` : ''))}</textarea></label>`}
+        <div class="photo"><div id="image"></div><div class="row"><label class="btn quiet" for="image-file">Chụp hoặc chọn ảnh</label><input class="sr" type="file" id="image-file" accept="image/*">${card || missed ? '' : `<label class="btn quiet" for="docs">Chọn file Word, PDF</label><input class="sr" type="file" id="docs" accept="${DOCS}" multiple>`}<button type="button" class="btn text" id="image-drop">Bỏ ảnh</button></div>${card || missed ? '' : '<p class="hint">File có nhiều câu thì app tự tách từng câu để bạn chọn.</p>'}</div>
+        <label class="field">Nội dung câu hỏi<textarea name="text" rows="3" placeholder="Có ảnh thì không cần gõ. Gõ vài từ khóa giúp app đoán chuyên đề đúng hơn">${esc(start?.text)}</textarea></label>
+        <label class="field">Đáp án sai của bạn<input name="mine" autocomplete="off" placeholder="Ví dụ: B" value="${esc(start?.mine ?? (missed && ![missed.answer].flat().every((v) => v === null) ? showAnswer(missed.part, missed.answer) : ''))}"></label>
+        <label class="field">Đáp án và cách giải<textarea name="answer" rows="3" placeholder="Để trống nếu chưa có, điền sau cũng được">${esc(start?.answer ?? (missed ? `Đáp án: ${showAnswer(missed.part, missed.right)}` : ''))}</textarea></label>
+        <div class="photo"><div id="answerImage"></div><div class="row"><label class="btn quiet" for="answerImage-file">Thêm ảnh đáp án</label><input class="sr" type="file" id="answerImage-file" accept="image/*"><button type="button" class="btn text" id="answerImage-drop">Bỏ ảnh đáp án</button></div></div>`}
       <label class="field">Chuyên đề<select name="topic"></select></label>
-      ${fromPack ? '' : `<label class="field">Dạng câu<select name="part">${options(Object.entries(PARTS), card?.part || missed?.part)}</select></label>
-        <label class="field">Độ khó<select name="level"><option value=""></option>${options(Object.entries(LEVELS), card?.level && !auto.has('level') ? String(card.level) : '')}</select></label>`}
-      <label class="field">Lý do sai<select name="reason"><option value="">Chọn lý do</option>${options(Object.entries(REASONS), card?.reason)}</select></label>
-      <label class="field">Ghi rõ lý do, lần sau cần nhớ gì<textarea name="note" rows="3" placeholder="Ví dụ: đổi đơn vị trước khi thay số">${esc(cleanText(card?.note))}</textarea></label>
+      ${fromPack ? '' : `<label class="field">Dạng câu<select name="part">${options(Object.entries(PARTS), start?.part || missed?.part)}</select></label>
+        <label class="field">Độ khó<select name="level"><option value=""></option>${options(Object.entries(LEVELS), start?.level && !auto.has('level') ? String(start.level) : '')}</select></label>`}
+      <label class="field">Lý do sai<select name="reason"><option value="">Chọn lý do</option>${options(Object.entries(REASONS), start?.reason)}</select></label>
+      <label class="field">Ghi rõ lý do, lần sau cần nhớ gì<textarea name="note" rows="3" placeholder="Ví dụ: đổi đơn vị trước khi thay số">${esc(cleanText(start?.note))}</textarea></label>
       <div class="photo"><div id="pictures"></div><div class="row"><label class="btn quiet" for="more-pictures" id="add-picture">Thêm ảnh vào lý do</label><input class="sr" type="file" id="more-pictures" accept="image/*" multiple></div></div>
       <p class="hint">Công thức đặt giữa hai dấu $, ví dụ $x^2+1$.</p>
       <div class="row"><button class="btn">Lưu câu này</button><a class="btn quiet" data-cancel href="${esc(back)}">Hủy</a></div>
@@ -52,7 +58,7 @@ export async function mistakeForm(root, params) {
 
   const form = root.querySelector('#form');
   const drawTopics = () => {
-    form.topic.innerHTML = (fromPack ? '' : '<option value=""></option>') + options(Object.entries(SUBJECTS[subject].topics), auto.has('topic') ? '' : card?.topic);
+    form.topic.innerHTML = (fromPack ? '' : '<option value=""></option>') + options(Object.entries(SUBJECTS[subject].topics), auto.has('topic') ? '' : start?.topic);
     drawGuess();
   };
   const guess = () => ({ topic: guessTopic(subject, form.text.value), level: guessLevelAlone(subject, form.part.value, form.text.value) });
@@ -62,24 +68,50 @@ export async function mistakeForm(root, params) {
     form.topic.options[0].text = topic === 'khac' ? 'Chưa đoán được' : `App đoán: ${SUBJECTS[subject].topics[topic]}`;
     form.level.options[0].text = `App đoán: ${LEVELS[level]}`;
   };
-  const drawImage = () => {
-    const box = root.querySelector('#preview');
-    if (!box) return;
-    box.innerHTML = image ? `<img class="figure" src="${esc(image)}" alt="Ảnh câu hỏi đã chọn">` : '';
-    root.querySelector('#nophoto').hidden = !image;
-  };
+  // The picture of the question and the one of its answer: a button to choose one, another to drop it.
+  for (const [name, alt] of fromPack ? [] : [['image', 'Ảnh câu hỏi đã chọn'], ['answerImage', 'Ảnh đáp án đã chọn']]) {
+    const drop = root.querySelector(`#${name}-drop`);
+    const draw = () => { root.querySelector(`#${name}`).innerHTML = own[name] ? `<img class="figure" src="${esc(own[name])}" alt="${alt}">` : ''; drop.hidden = !own[name]; };
+    draw();
+    drop.addEventListener('click', () => { own[name] = null; draw(); });
+    root.querySelector(`#${name}-file`).addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      e.target.value = '';
+      if (!file) return;
+      try { const cropped = await cropPhotos([file]); if (cropped) { own[name] = await shrink(cropped[0]); draw(); } } catch { toast(BAD_PHOTO, true); }
+    });
+  }
   drawTopics();
-  drawImage();
 
   form.text?.addEventListener('input', drawGuess);
   form.elements.part?.addEventListener('change', drawGuess);     // form.part alone is something else when there is no such field
   form.subject?.addEventListener('change', () => { subject = form.subject.value; drawTopics(); });
-  root.querySelector('#nophoto')?.addEventListener('click', () => { image = null; drawImage(); });
-  root.querySelector('#photo')?.addEventListener('change', async (e) => {
-    const file = e.target.files[0];
+
+  // What stands in the fields. A topic or level left to the app is guessed.
+  const fields = () => {
+    const guessed = ['topic', 'level'].filter((name) => !form[name].value);
+    return { subject, part: form.part.value, text: cleanText(form.text.value).trim(), ...own, answer: cleanText(form.answer.value).trim(), mine: cleanText(form.mine.value).trim(),
+      topic: form.topic.value || guess().topic, level: Number(form.level.value) || guess().level, guessed };
+  };
+  const reasons = () => ({ reason: form.reason.value || null, note: cleanText(form.note.value).trim(), noteImages: pictures });
+
+  // A file with one question fills the form, more of them are shown to choose from. What was typed so far stays.
+  root.querySelector('#docs')?.addEventListener('change', async (e) => {
+    const files = [...e.target.files];
     e.target.value = '';
-    if (!file) return;
-    try { const cropped = await cropPhotos([file]); if (cropped) { image = await shrink(cropped[0]); drawImage(); } } catch { toast('Không đọc được ảnh này. Hãy thử ảnh JPG hoặc PNG.', true); }
+    if (!files.length) return;
+    const typed = { ...fields(), ...reasons() };
+    const again = async (more) => { inner?.(); scrollTo(0, 0); inner = await mistakeForm(root, params, refresh, { ...typed, ...more }); };
+    const host = document.createElement('div');       // reading may go on in it for a moment after the user went back
+    root.replaceChildren(host);
+    scrollTo(0, 0);
+    inner = await importView(host, params, refresh, {
+      files, subject, back: () => again(), done: () => leaveTo(root, '#/loi-sai'),
+      one: async (found) => {
+        await again({ ...found, ...Object.fromEntries(['text', 'answer', 'mine', 'note', 'reason', 'noteImages'].filter((name) => typed[name]?.length).map((name) => [name, typed[name]])) });
+        toast('Đã lấy câu hỏi từ file. Bạn ghi thêm lý do sai rồi lưu nhé.');
+      },
+    });
   });
 
   const drawPictures = () => {
@@ -93,7 +125,7 @@ export async function mistakeForm(root, params) {
     try {
       for (const file of await cropPhotos(files.slice(0, room)) || []) pictures.push(await shrink(file));
       drawPictures();
-    } catch { toast('Không đọc được ảnh này. Hãy thử ảnh JPG hoặc PNG.', true); }
+    } catch { toast(BAD_PHOTO, true); }
   };
   drawPictures();
   root.querySelector('#more-pictures').addEventListener('change', (e) => { const files = [...e.target.files]; e.target.value = ''; if (files.length) addPictures(files); });
@@ -103,19 +135,12 @@ export async function mistakeForm(root, params) {
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const text = cleanText(form.text?.value).trim();
-    if (!fromPack && !text && !image) { toast('Hãy thêm ảnh hoặc gõ nội dung câu hỏi.', true); return; }
+    const now = fromPack ? { topic: form.topic.value } : fields();
+    if (!fromPack && !now.text && !now.image) { toast('Hãy thêm ảnh hoặc gõ nội dung câu hỏi.', true); return; }
     const day = localDate();
     const base = card || { id: db.newId(), packId: null, sample: false, history: [], createdOn: day, ...firstStep(day) };
-    let own = { topic: form.topic.value };
-    if (!fromPack) {
-      const guessed = ['topic', 'level'].filter((name) => !form[name].value);
-      const answer = cleanText(form.answer.value).trim();
-      own = { subject, part: form.part.value, text, image, answer, mine: cleanText(form.mine.value).trim(),
-        topic: form.topic.value || guess().topic, level: Number(form.level.value) || guess().level, guessed };
-    }
     try {
-      const saved = { ...base, ...own, reason: form.reason.value || null, note: cleanText(form.note.value).trim(), noteImages: pictures, ...(fromPack && wrong !== undefined && !card.wrong ? { wrong: { answer: wrong, on: day } } : {}), updatedAt: Date.now() };
+      const saved = { ...base, ...now, ...reasons(), ...(fromPack && wrong !== undefined && !card.wrong ? { wrong: { answer: wrong, on: day } } : {}), updatedAt: Date.now() };
       // The answer in the paper result now knows its topic and its place in the mistake book.
       const linked = missed && { ...attempt, updatedAt: Date.now(), answers: attempt.answers.map((a) => (a === missed ? { ...a, cardId: saved.id, topic: saved.topic === 'khac' ? null : saved.topic } : a)) };
       await db.commit({ put: { cards: [saved], attempts: linked ? [linked] : [] } });
@@ -123,4 +148,5 @@ export async function mistakeForm(root, params) {
     toast(card ? (!hasReason(card) && (form.reason.value || form.note.value.trim() || pictures.length) ? 'Đã lưu. Câu này chuyển sang mục Đã ghi, vẫn được nhắc ôn.' : 'Đã lưu.') : 'Đã lưu. Câu này sẽ quay lại vào ngày mai.');
     leaveTo(root, back);
   });
+  return () => inner?.();
 }

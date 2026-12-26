@@ -1,31 +1,35 @@
 // Adds exams from PDF, Word or photos: picks out exams and answer keys, cuts the questions, fills in the answers, saves. Every guess can be changed.
 // With ?id= it edits the answers, topics and levels of an exam added this way. With ?nhan=1 it takes files shared from another app.
+// With toBook the questions the user ticks go to the mistake book instead, see mistake-form.js.
 import { answerPad } from '../answer-pad.js';
 import { isAnswered } from '../answer-key.js';
-import { findAnswers, paperCode, readTyped } from '../answer-reader.js';
+import { findAnswers, findInEach, paperCode, readTyped } from '../answer-reader.js';
 import { importFile, sumUp } from '../backup.js';
+import { cardFrom, isWaiting } from '../card.js';
 import { subjectEntries, subjectOf } from '../chosen.js';
 import { cropPhotos } from '../crop.js';
+import { localDate } from '../dates.js';
 import * as db from '../db.js';
 import { PARTS, PART_ORDER, SUBJECTS } from '../exam-format.js';
 import { ask, esc, figure, num, options, toast } from '../html.js';
 import { leaveTo } from '../places.js';
 import { LEVELS, getLevels, keyOf, rateExam, setLevel, shiftLevel } from '../level.js';
 import { looksMisfiled, moveWork } from '../move-exam.js';
-import { guessLevel } from '../level-guess.js';
+import { guessAlone, guessLevel } from '../level-guess.js';
 import { takeMarkedOptions } from '../marked-options.js';
 import { checkPack, PACK_FORMAT } from '../pack.js';
-import { sortFiles } from '../paper-files.js';
-import { cutQuestions, cutSolutions, drawStrips, freePages, kindOf, partsOf, readKeyFile, readPaper, sortMarks } from '../paper-pages.js';
-import { partByWords, planParts, wholeParts } from '../paper-parts.js';
+import { sortFiles, titleOf } from '../paper-files.js';
+import { cleanNumber } from '../key-solutions.js';
+import { cutQuestions, cutSolutions, drawAll, drawStrips, freePages, kindOf, linesUnder, partsOf, proofInside, readBox, readKeyFile, readPaper, sortMarks } from '../paper-pages.js';
+import { areCollected, areMixed, collectedParts, partByWords, planParts, wholeParts } from '../paper-parts.js';
 import { gradeWaiting, getRun } from '../runs.js';
 import { readImageWords, stopReading } from '../photo-text.js';
 import { guessSubject } from '../subject-guess.js';
 import { keepGoing } from '../keep-going.js';
-import { addUnfinished, clearUnfinished, loadUnfinished, setTries, startUnfinished } from '../unfinished.js';
+import * as unfinished from '../unfinished.js';
 import { guessTopic } from '../topic-guess.js';
 
-const DOCS = 'application/pdf,.pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.doc';
+export const DOCS = 'application/pdf,.pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.doc';
 const OLD_WORD = 'File .doc đời cũ hoặc file Word có mật khẩu thì app chưa đọc được. Hãy mở file đó, lưu lại thành .docx hoặc PDF rồi chọn lại.';
 const BAD_PHOTO = 'Không đọc được ảnh này. Hãy thử ảnh JPG hoặc PNG.';
 const SHARED = '/__nhan/';     // where the service worker leaves files shared from another app
@@ -34,6 +38,10 @@ const HOW = IS_IPHONE
   ? 'File trong Zalo hoặc Drive: mở file, bấm Chia sẻ, chọn "Lưu vào Tệp", rồi quay lại đây chọn file.'
   : 'File trong Zalo hoặc Drive: tải về máy rồi chọn ở đây. Nếu đã thêm app vào màn hình chính thì mở file, bấm Chia sẻ rồi chọn Ôn thi 9+.';
 const COPY = IS_IPHONE ? 'Trên iPhone, mở ảnh trong app Ảnh, nhấn giữ vào chữ để chép.' : 'Trên Android, mở ảnh bằng Google Ống kính để chép chữ.';
+
+const MOST = 99;               // questions read from one file for the mistake book
+// Only the exam being added is kept for the case that the app is closed, not a file for the mistake book.
+const NOT_KEPT = Object.fromEntries(Object.keys(unfinished).map((name) => [name, async () => null]));
 
 const blankOf = (part) => (part === 'truefalse' ? [null, null, null, null] : null);
 const upTo = (count) => Array.from({ length: count }, (_, i) => i + 1);
@@ -52,16 +60,20 @@ async function sharedFiles() {
   return files;
 }
 
-export async function importView(root, params, refresh) {
+// toBook: { files, subject, one(card), back(), done() }. one: a file with a single question fills the form. back: the user wants no file. done: the questions are saved.
+export async function importView(root, params, refresh, toBook = null) {
+  const { addUnfinished, clearUnfinished, loadUnfinished, setTries, startUnfinished } = toBook ? NOT_KEPT : unfinished;
   const saved = params.get('id') ? await db.get('packs', params.get('id')) : null;
   if (params.get('id') && !saved?.questions.every((q) => q.inImage)) { location.replace('#/luyen'); return undefined; }
   const overrides = saved ? await getLevels() : {};
-  let subject = saved?.subject || subjectOf(params);
+  let subject = saved?.subject || toBook?.subject || subjectOf(params);
   // How many questions of each part this paper has. A new paper starts with the official counts.
   let parts = Object.fromEntries(PART_ORDER.map((p) => [p, { ...SUBJECTS[subject].parts[p], ...(saved && { count: saved.questions.filter((q) => q.part === p).length }) }]));
   let pages = [];
   let marks = [];
   let text = [];                  // text of the paper itself
+  let rest = null;                // where the key begins in the exam file: see readPaper, with lines: its text, files: what it is read from
+  let ownMarks = null;            // the options marked in the exam itself
   // hand: the level the user picked. guess: the app's own, one level or four for a true/false question.
   let pieces = saved ? saved.questions.map((q) => ({
     image: q.image, topic: q.topic, byHand: !!q.topicByHand, hand: overrides[keyOf(saved.id, q.id)] || (q.guessed ? null : q.level),
@@ -84,9 +96,11 @@ export async function importView(root, params, refresh) {
   let solutions = new Map();      // name -> picture of the solution, from the key or from the exam file itself
   let ownSolutions = solutions;
   let written = new Map();        // name -> picture of what is written by hand in the key
-  let keyPieces = new Map();      // name -> picture of the question in the key, when its answer could not be read
+  let proofs = new Map();         // name -> picture of the whole answer in the key, for every answer that was not read or is not sure
+  let crops = new Map();          // name -> picture of only its cells in the table, for answers read from a picture
   let printed = {};               // the counts the paper gives itself, see readPaper
   let isPicture = false;
+  let isCollected = false;        // no paper with parts: questions from several papers, or of every kind in any order. Each is read alone.
   let ownMarked = false;          // answers were marked in the exam file; they are wiped off once read
   let unshaped = null;            // the questions as they were before the user began to change the counts
   let shape = null;               // questions per part as the user set them, or null: the app finds out
@@ -94,42 +108,43 @@ export async function importView(root, params, refresh) {
   if (saved) PART_ORDER.forEach((part) => saved.questions.filter((q) => q.part === part).forEach((q, i) => answers.set(`${part}-${i + 1}`, { value: part === 'truefalse' ? q.statements.map((s) => s.answer ?? null) : q.answer || null, by: q.answerBy || null })));
 
   root.innerHTML = `<main class="inner">
-    <h1>${saved ? 'Sửa đề' : 'Nhập đề'}</h1>
+    <h1>${saved ? 'Sửa đề' : toBook ? 'Thêm câu sai từ file' : 'Nhập đề'}</h1>
     ${saved ? '' : `<section id="choose">
-      <p>Chọn một lượt cả đề lẫn đáp án, nhiều đề cùng lúc cũng được. App tự ghép đáp án với đề và tách từng câu.</p>
+      <p>${toBook ? 'File có nhiều câu thì app tự tách từng câu để bạn chọn, file có một câu thì điền sẵn vào ô nhập.' : 'Chọn một lượt cả đề lẫn đáp án, nhiều đề cùng lúc cũng được. App tự ghép đáp án với đề và tách từng câu.'}</p>
       <div class="picks"><label class="btn" for="paper">Chọn file hoặc ảnh</label><input class="sr" id="paper" type="file" accept="${DOCS},image/*,.json,.txt" multiple>
       <label class="btn quiet touch" for="camera">Chụp trang đề</label><input class="sr" id="camera" type="file" accept="image/*" capture="environment"></div>
       <p class="hint">Nhận PDF, Word (.docx), ảnh và tệp đề của app. ${HOW}</p>
       <p id="reading" class="note" role="status" hidden></p>
-      <button type="button" class="btn quiet" id="start-over" hidden>Bỏ file này, chọn file khác</button></section>
+      <button type="button" class="btn quiet" id="start-over" hidden>Bỏ file này, chọn file khác</button>${toBook ? '<button type="button" class="btn quiet" id="give-up">Quay lại</button>' : ''}</section>
     <section id="batch" hidden><h2 id="batch-title" tabindex="-1"></h2><ul class="list" id="batch-list"></ul><div class="savebar"><button type="button" class="btn quiet" id="batch-drop">Hủy</button><button type="button" class="btn wide" id="batch-save"></button></div></section>`}
     <form id="form" class="stack" ${saved ? '' : 'hidden'}>
       <div class="filters">
-        <label class="field">Tên đề<input name="title" maxlength="80" required value="${esc(saved?.title)}" placeholder="Ví dụ: Sở Hà Nội lần 1, 2027"></label>
+        <label class="field">${toBook ? 'Lấy từ' : 'Tên đề'}<input name="title" maxlength="80" ${toBook ? '' : 'required '}value="${esc(saved?.title)}" placeholder="Ví dụ: Sở Hà Nội lần 1, 2027"></label>
         <label class="field">Môn<select name="subject">${options(subjectEntries(subject), subject)}</select></label>
       </div>
       <p id="subject-note" class="note" role="status"${saved && looksMisfiled(saved) ? '' : ' hidden'}>${saved ? `Phần lớn câu của đề này không khớp chuyên đề ${SUBJECTS[subject].name} nào. Nếu đề bị xếp nhầm môn, bạn chọn lại ở ô Môn.` : ''}</p>
-      ${saved ? '' : `<section id="cut"><h2>1. Tách câu</h2>
+      ${saved ? '' : `<section id="cut"><h2>${toBook ? 'Các câu trong file' : '1. Tách câu'}</h2>
         <p id="count" class="note" aria-live="polite"></p>
-        <fieldset id="shape"><legend>Dạng câu của đề</legend><div class="row">${[['', 'App tự nhận'], ...PART_ORDER.map((part) => [part, `Cả đề ${PARTS[part] === 'Đúng/Sai' ? PARTS[part] : PARTS[part].toLowerCase()}`])].map(([part, name]) => `<button type="button" class="btn quiet small" data-shape="${part}" aria-pressed="false">${name}</button>`).join('')}</div></fieldset>
+        <fieldset id="shape"${toBook ? ' hidden' : ''}><legend>Dạng câu của đề</legend><div class="row">${[['', 'App tự nhận'], ...PART_ORDER.map((part) => [part, `Cả đề ${PARTS[part] === 'Đúng/Sai' ? PARTS[part] : PARTS[part].toLowerCase()}`])].map(([part, name]) => `<button type="button" class="btn quiet small" data-shape="${part}" aria-pressed="false">${name}</button>`).join('')}</div></fieldset>
         <div class="row" id="more" hidden><label class="btn quiet touch" for="camera-more">Chụp thêm trang</label><input class="sr" id="camera-more" type="file" accept="image/*" capture="environment"><label class="btn quiet" for="photos">Thêm ảnh</label><input class="sr" id="photos" type="file" accept="image/*" multiple></div>
         <details class="answer" id="sheets"><summary>Xem và sửa chỗ tách</summary>
         <p class="hint">Mỗi vạch là chỗ bắt đầu một câu. Bấm vào trang để thêm vạch ngay phía trên câu hỏi, bấm vào nhãn để xóa vạch.</p>
         <div id="pages"></div><button type="button" class="btn" id="cut-done">Xong, sang phần đáp án</button></details>
-        <details class="answer" id="split"><summary>Sửa số câu mỗi phần</summary><div class="filters counts">${PART_ORDER.map((part) => `<label class="field">Số câu ${PARTS[part]}<input type="number" name="count-${part}" min="0" max="99" inputmode="numeric"></label>`).join('')}</div></details><p id="sum" class="note" role="status" hidden></p></section>`}
-      <section id="key"><h2>${saved ? 'Đáp án' : '2. Đáp án'}</h2>
+        <details class="answer" id="split"${toBook ? ' hidden' : ''}><summary>Sửa số câu mỗi phần</summary><div class="filters counts">${PART_ORDER.map((part) => `<label class="field">Số câu ${PARTS[part]}<input type="number" name="count-${part}" min="0" max="99" inputmode="numeric"></label>`).join('')}</div></details><p id="sum" class="note" role="status" hidden></p></section>`}
+      <section id="key"><h2>${toBook ? 'Chọn câu để lưu' : saved ? 'Đáp án' : '2. Đáp án'}</h2>
         <div class="picks"><label class="btn quiet" for="keyfile">Chọn file hoặc ảnh đáp án</label><input class="sr" id="keyfile" type="file" accept="${DOCS},image/*" multiple>
         <label class="btn quiet touch" for="keycamera">Chụp đáp án</label><input class="sr" id="keycamera" type="file" accept="image/*" capture="environment">
-        <button type="button" class="btn quiet" id="paste" aria-expanded="false">Dán đáp án</button></div>
+        <button type="button" class="btn quiet" id="paste" aria-expanded="false"${toBook ? ' hidden' : ''}>Dán đáp án</button></div>
         <div id="paste-box" hidden><label class="field">Dán hoặc gõ cả dãy đáp án<textarea id="typed" rows="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="1.B 2.A 3.C hoặc BAC…&#10;ĐSĐĐ ĐSĐS…&#10;4,8; 0,88; 540…"></textarea></label>
         <p class="hint">Dán cả bảng đáp án cũng được. Phần Đúng/Sai gõ d và s, không cần bỏ dấu. ${COPY}</p><button type="button" class="btn" id="typed-go">Điền đáp án</button></div>
         <label class="field" id="codes" hidden>Mã đề của bạn<select name="code"></select></label>
         <p id="found" class="note" role="status" hidden></p>
         <label class="check" id="solutions" hidden><input type="checkbox" name="solutions" checked> <span></span></label>
         <div id="keyphotos" hidden><div id="keyphotos-list"></div><button type="button" class="btn text" id="keyphotos-hide">Ẩn ảnh đáp án</button></div>
-        <p class="hint">${saved ? 'Đổi đáp án không làm thay đổi điểm các bài đã nộp. Câu bạn đã làm mà còn chờ đáp án sẽ được chấm khi lưu.' : 'Bấm đáp án ngay ở từng câu. Bấm vào tên câu để xem câu đó, sửa độ khó và chuyên đề.'}</p>
+        <p class="hint">${toBook ? 'Câu nào không cần thì bỏ tick. Bấm vào tên câu để xem câu đó, sửa dạng câu, độ khó và chuyên đề.' : saved ? 'Đổi đáp án không làm thay đổi điểm các bài đã nộp. Câu bạn đã làm mà còn chờ đáp án sẽ được chấm khi lưu.' : 'Bấm đáp án ngay ở từng câu. Bấm vào tên câu để xem câu đó, sửa độ khó và chuyên đề.'}</p>
+        ${toBook ? '<div class="row" id="ticks"><button type="button" class="btn quiet small" data-tick="1">Chọn tất cả</button><button type="button" class="btn quiet small" data-tick="">Bỏ chọn hết</button></div>' : ''}
         <p id="rating" aria-live="polite"></p><div id="questions"></div></section>
-      <div class="savebar"><button type="button" class="btn text" id="missing"></button><button type="button" class="btn quiet" id="cancel">Hủy</button><button class="btn">Lưu đề</button></div>
+      <div class="savebar"><button type="button" class="btn text" id="missing"></button><button type="button" class="btn quiet" id="cancel">Hủy</button><button class="btn" id="save">Lưu đề</button></div>
     </form></main>`;
 
   const form = root.querySelector('#form');
@@ -142,7 +157,7 @@ export async function importView(root, params, refresh) {
     const { value, by } = answers.get(name) || { value: null, by: null };
     return { name, part, place, answer: value ?? blankOf(part), count: numbers[part].length, done: isAnswered(part, value ?? blankOf(part)), by };
   }));
-  const guessOf = (piece, slot) => piece.guess ?? guessLevel(subject, slot.part, slot.place, slot.count, piece.words);
+  const guessOf = (piece, slot) => piece.guess ?? (isCollected ? guessAlone(subject, slot.part, piece.words) : guessLevel(subject, slot.part, slot.place, slot.count, piece.words));
   const wholeLevel = (piece, slot) => piece.hand || Math.max(...[guessOf(piece, slot)].flat());
 
   function buildQuestions(list) {
@@ -153,7 +168,7 @@ export async function importView(root, params, refresh) {
       // The id stays, scores and mistakes point to it. So does what the solved exams of the store explain.
       const old = saved?.questions[i];
       if (old) Object.assign(base, { id: old.id, explain: old.explain, hard: old.hard, origin: old.origin });
-      const solution = (form.solutions.checked && solutionOf(slot, i)) || (!slot.done && keyPictureOf(slot, i));
+      const solution = (!slot.done && keyPictureOf(slot, i)) || (form.solutions.checked && solutionOf(slot, i)) || (isUnsure(slot) && keyPictureOf(slot, i));
       if (solution) base.explainImage = solution;
       if (slot.part !== 'truefalse') return { ...base, level: piece.hand || guess, answer: slot.answer ?? '' };
       return { ...base, level: null, statements: slot.answer.map((answer, k) => ({ text: old?.statements?.[k]?.text || '', answer, level: shiftLevel(guess[k], Math.max(...guess), piece.hand) })) };
@@ -162,8 +177,12 @@ export async function importView(root, params, refresh) {
 
   const solutionOf = (slot, i) => (slot && solutions.get(slot.name)) || saved?.questions[i]?.explainImage || null;
 
-  // What the key shows for a question whose answer the app could not read.
-  const keyPictureOf = (slot, i) => solutionOf(slot, i) || keyPieces.get(slot.name) || written.get(slot.name) || null;
+  // Answers the user should look at again.
+  const isUnsure = (slot) => doubts.has(slot.name) || slot.by === 'photo' || slot.by === 'hand';
+  // What the key shows for a question whose answer the app could not read, or is not sure of.
+  const keyPictureOf = (slot, i) => proofs.get(slot.name) || solutionOf(slot, i) || written.get(slot.name) || null;
+  // The pictures beside the answer box.
+  const picturesOf = (slot, i) => [...new Set(slot.done && !doubts.has(slot.name) ? [written.get(slot.name) || crops.get(slot.name)] : [written.get(slot.name), keyPictureOf(slot, i)])].filter(Boolean);
 
   // Solutions found in the key: how many there are and what they weigh, so the user can leave them out.
   function showSolutions() {
@@ -175,7 +194,8 @@ export async function importView(root, params, refresh) {
 
   function showPiece(box) {
     const i = Number(box.dataset.image);
-    const solution = solutionOf(slots()[i], i);
+    const slot = slots()[i];
+    const solution = solutionOf(slot, i) || (slot?.done && isUnsure(slot) && proofs.get(slot.name));
     box.innerHTML = `${figure(imageOf(pieces[i]) || '', 'Câu hỏi đã cắt')}${solution ? `<div class="explain"><h3>Lời giải trong file đáp án</h3>${figure(solution, 'Lời giải đã cắt')}</div>` : ''}`;
   }
 
@@ -198,10 +218,15 @@ export async function importView(root, params, refresh) {
       const note = !slot ? 'chưa rõ phần thi' : doubts.has(slot.name) ? 'Cần xem lại, file ghi hai đáp án khác nhau' : slot.done ? { file: 'Đọc từ file', photo: 'Đọc từ ảnh, nên dò lại', hand: 'App đoán chữ viết tay, nên dò lại' }[slot.by] || '' : keyPictureOf(slot, i) ? 'Chưa đọc chắc, bạn nhìn ảnh rồi điền' : 'Chưa có đáp án';
       el.innerHTML = `<small${slot && (doubts.has(slot.name) || !slot.done) ? ' class="open"' : ''}>${esc([slot && LEVELS[wholeLevel(pieces[i], slot)], note].filter(Boolean).join('. '))}</small>`;
     });
-    const open = list.filter((s) => !s.done).length;
+    const open = list.filter((s, i) => !s.done && !pieces[i]?.isOff).length;
+    if (toBook) {
+      const count = pieces.filter((p) => !p.isOff).length;
+      $('#save').textContent = `Lưu ${count} câu`;
+      $('#save').disabled = !count;
+    }
     $('#missing').textContent = open ? `Còn ${open} câu thiếu đáp án` : 'Đã đủ đáp án';
     $('#missing').disabled = !open;
-    const rated = pieces.length && list.length === pieces.length && rateExam({ id: '', subject, questions: buildQuestions(list) });
+    const rated = !toBook && pieces.length && list.length === pieces.length && rateExam({ id: '', subject, questions: buildQuestions(list) });
     $('#rating').innerHTML = rated ? `Độ khó cả đề: <b class="rating">${rated.name}</b>` : '';
   }
 
@@ -211,9 +236,9 @@ export async function importView(root, params, refresh) {
     root.querySelectorAll('[data-answer]').forEach((box) => {
       const i = Number(box.dataset.answer);
       const slot = list[i];
-      const picture = slot && (written.get(slot.name) || (!slot.done && keyPictureOf(slot, i)));
-      box.innerHTML = slot ? `${picture ? `<img class="written" src="${picture}" alt="Đáp án trong file">` : ''}${answerPad(slot, i)}` : '';
-      box.classList.toggle('has-written', !!picture);
+      const pictures = slot ? picturesOf(slot, i) : [];
+      box.innerHTML = slot ? `${pictures.map((src) => `<img class="written" src="${src}" alt="Đáp án trong file">`).join('')}${answerPad(slot, i)}` : '';
+      box.classList.toggle('has-written', !!pictures.length);
       if (!slot) return;
       const guess = Math.max(...[guessOf(pieces[i], slot)].flat());
       root.querySelector(`[data-level="${i}"]`).innerHTML = `<option value="">App đoán: ${LEVELS[guess]}</option>${options(Object.entries(LEVELS), pieces[i].hand ? String(pieces[i].hand) : '')}`;
@@ -235,11 +260,14 @@ export async function importView(root, params, refresh) {
     addUnfinished({ edits: { title: form.title.value, subject, shape, kinds: questionMarks().some((m) => m.isSet) ? questionMarks().map((m) => [m.part, !!m.isMoved]) : null, answers: [...answers].filter(([, a]) => !a.by) } });
   }
 
+  // What the paper itself calls a question: "3" for the third short one. An exam in the app counts through.
+  const numberOf = (i) => (toBook && pieces[i].mark?.n) || i + 1;
+
   function drawQuestions() {
     const topics = Object.entries(SUBJECTS[subject].topics);
     const list = slots();
     $('#questions').innerHTML = pieces.map((p, i) => `${list[i] && list[i].part !== list[i - 1]?.part ? `<h3 class="part">${PARTS[list[i].part]} <small data-for="${list[i].part}"></small></h3>` : ''}
-      <div class="answer-row ${list[i]?.part || ''}"><details class="qa"><summary><b>Câu ${i + 1}</b><span data-label="${i}"></span></summary>
+      <div class="answer-row ${list[i]?.part || ''}${toBook ? ` ticked${p.isOff ? ' off' : ''}` : ''}">${toBook ? `<label class="tick"><input type="checkbox" data-in="${i}"${p.isOff ? '' : ' checked'}><span class="sr">Lưu câu ${numberOf(i)}</span></label>` : ''}<details class="qa"><summary><b>Câu ${numberOf(i)}</b><span data-label="${i}"></span></summary>
       <div class="body"><div data-image="${i}"></div><div class="filters">
         ${saved ? '' : `<label class="field">Dạng câu<select data-kind="${i}">${options(Object.entries(PARTS), list[i]?.part)}</select></label>`}
         <label class="field">Độ khó<select data-level="${i}"></select></label>
@@ -265,8 +293,11 @@ export async function importView(root, params, refresh) {
 
   // The parts this paper has: as the user set them, or as its questions look.
   function setParts() {
-    const official = Object.fromEntries(PART_ORDER.map((p, i) => [p, { ...SUBJECTS[subject].parts[p], count: printed[i] ?? SUBJECTS[subject].parts[p].count }]));
-    if (!shape) parts = partsOf(pages, marks, official, printed, isPicture);
+    const official = SUBJECTS[subject].parts;
+    const kinds = shape ? [] : cutQuestions(pages, marks).map((q) => partByWords(q.words));
+    isCollected = !shape && kinds.length > 0 && (toBook ? areCollected(questionMarks(), kinds) : !isPicture && areMixed(questionMarks(), kinds));
+    if (isCollected) parts = collectedParts(questionMarks(), kinds, official);
+    else if (!shape) parts = partsOf(pages, marks, official, printed, isPicture);
     else if (wholeOf(shape)) parts = wholeParts(questionMarks(), official, wholeOf(shape));
     else parts = Object.fromEntries(PART_ORDER.map((p) => [p, { ...official[p], count: shape[p] }]));
     root.querySelectorAll('[data-shape]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.shape === (shape ? wholeOf(shape) : ''))));
@@ -276,16 +307,13 @@ export async function importView(root, params, refresh) {
   async function reshape(next, before = slots()) {
     const kept = before.map((s) => (!s.by && [s.answer].flat().some((v) => v !== null && v !== '') ? s : null));
     shape = next;
-    marks.forEach((m) => { if ('heading' in m) m.part = m.heading; ['isFixed', 'isSet', 'isMoved'].forEach((k) => delete m[k]); });
+    marks.forEach((m) => { if ('heading' in m) m.part = m.heading; ['isFixed', 'isSet', 'isMoved', 'place'].forEach((k) => delete m[k]); });
     if (ownMarked) await openJob(job, '', next);
     else {
       setParts();
-      answers.clear();
-      written = new Map();
-      keyPieces = new Map();
-      solutions = ownSolutions = ownSolutionsOf();
+      clearAnswers();
       recut();
-      takeAnswers({ text, by: isPicture ? 'photo' : 'file' }, true);
+      await openOwn();
       if (typedKey) takeAnswers(typedKey);
     }
     if (gone) return;
@@ -306,14 +334,13 @@ export async function importView(root, params, refresh) {
     Object.assign(mark, { part: PART_ORDER.indexOf(part), isMoved: true });
     shape = null;
     setParts();
-    answers.clear();
-    doubts.clear();
-    written = new Map();
-    keyPieces = new Map();
-    solutions = ownSolutions = ownSolutionsOf();
+    clearAnswers();
     recut();
-    const put = () => slots().forEach((s, k) => { const old = kept.get(pieces[k].mark); if (old?.part === s.part && old.done && !(job.key && old.by)) { answers.set(s.name, { value: old.answer, by: old.by }); doubts.delete(s.name); } });
+    const isReread = !!(job.key || rest);
+    const put = () => slots().forEach((s, k) => { const old = kept.get(pieces[k].mark); if (old?.part === s.part && old.done && !(isReread && old.by)) { answers.set(s.name, { value: old.answer, by: old.by }); doubts.delete(s.name); } });
     put();
+    if (rest) await openOwn();
+    if (gone) return;
     if (job.key) await openKey(job.key);
     if (gone) return;
     put();
@@ -325,8 +352,15 @@ export async function importView(root, params, refresh) {
   }
 
   function ownSolutionsOf() {
-    if (!isPicture && marks.some((m) => m.isSolution)) try { return cutSolutions(pages, sortMarks(marks), parts, false); } catch (error) { console.warn('Solutions not cut:', error); }
+    if (!isPicture && marks.some((m) => m.isSolution)) try { return drawAll(cutSolutions(pages, sortMarks(marks), parts, false)); } catch (error) { console.warn('Solutions not cut:', error); }
     return new Map();
+  }
+
+  function clearAnswers() {
+    answers.clear();
+    doubts = new Set();
+    [written, proofs, crops] = [new Map(), new Map(), new Map()];
+    solutions = ownSolutions = ownSolutionsOf();
   }
 
   function showSum() {
@@ -337,43 +371,113 @@ export async function importView(root, params, refresh) {
     return sum === pieces.length;
   }
 
+  // Every question of a collection with what stands under it. A key at the end of the file counts for those whose number stands there.
+  function findAlone(lines) {
+    const starts = questionMarks();
+    const { places } = planParts(starts, parts);
+    const alone = findInEach(linesUnder(pages, marks, text).map((own, i) => ({ part: PART_ORDER[places[i].part], n: places[i].n, lines: own })));
+    const isNamed = starts.every((m) => m.n && m.n === m.place);
+    const end = lines.filter((l) => !text.includes(l));
+    if (!isNamed || !end.length) return alone;
+    const shared = findAnswers(end, parts, null, true);
+    PART_ORDER.forEach((part) => shared[part].forEach((value, i) => { if (value !== null && (alone[part][i] ?? null) === null) { alone[part][i] = value; const name = `${part}-${i + 1}`; if (shared.places.has(name)) alone.places.set(name, shared.places.get(name)); } }));
+    return alone;
+  }
+
   // Puts what was read into the answer sheet. Answers that are not in it stay as they are.
   // key: { text, marked, by } from a file or a photo, or { typed } from the paste box. own: read from the exam itself, only the message differs.
+  // Returns what was read; isUseful: it held answers, or the code of the paper is still to be chosen.
   function takeAnswers(key, own = false) {
     lastKey = key;
     if (key.typed !== undefined) typedKey = key;
-    const result = key.typed === undefined ? findAnswers(key.text, parts, code) : readTyped(key.typed, parts, code);
-    const has = new Set(slots().map((s) => s.name));
-    let total = 0;
+    const result = key.typed !== undefined ? readTyped(key.typed, parts, code) : own && isCollected ? findAlone(key.text) : findAnswers(key.text, parts, code, !own);
+    const taken = new Set();
     PART_ORDER.forEach((part) => {
       const list = [...result[part]];
       key.marked?.[part]?.forEach((value, i) => { if (value) list[i] ??= value; });
       list.forEach((value, i) => {
-        const name = `${part}-${i + 1}`;
         if (value === null || value === undefined) return;
-        answers.set(name, { value, by: key.by || null });
-        if (has.has(name)) total += 1;
+        answers.set(`${part}-${i + 1}`, { value, by: key.by || null });
+        taken.add(`${part}-${i + 1}`);
       });
     });
-    let guessed = 0;
     key.hand?.forEach(({ value }, name) => {
       const [part, n] = name.split('-');
       if (value === null || (result[part][n - 1] ?? null) !== null) return;
-      if (has.has(name) && isAnswered(part, value)) { guessed += 1; if (!isAnswered(part, answers.get(name)?.value)) total += 1; }
       answers.set(name, { value, by: 'hand' });
+      if (isAnswered(part, value)) taken.add(name);
     });
     written = new Map([...(key.hand || [])].map(([name, { picture }]) => [name, picture]));
     doubts = result.doubts;
     const pickCode = result.codes.length > 1 && !result.codes.includes(code);
     $('#codes').hidden = result.codes.length < 2;
     form.code.innerHTML = `<option value="">Chọn mã đề</option>${options(result.codes.map((c) => [c, c]), code || '')}`;
-    const missing = slots().map((s, i) => (s.done ? 0 : i + 1)).filter(Boolean);
+    tellAnswers(key, own, pickCode, taken);
+    drawControls();
+    return { ...result, pickCode, taken, isUseful: pickCode || slots().some((s) => taken.has(s.name)) };
+  }
+
+  // Says how many answers were found and which ones need a look. taken: their names.
+  function tellAnswers(key, own, pickCode, taken) {
+    const list = slots();
+    const total = list.filter((s) => taken.has(s.name)).length;
+    const guessed = list.filter((s) => taken.has(s.name) && s.by === 'hand').length;
+    const missing = list.flatMap((s, i) => (s.done ? [] : [numberOf(i)]));
+    const pictured = list.filter((s) => !s.done && proofs.has(s.name)).length;
     const from = key.typed !== undefined ? 'phần bạn dán' : key.by === 'photo' ? 'ảnh' : 'file';
     say('#found', pickCode ? 'Có đáp án của nhiều mã đề. Hãy chọn mã đề của bạn.'
-      : !total ? (own ? 'Đề này không in sẵn đáp án. Bạn chọn file đáp án, dán, hoặc bấm từng câu ở dưới. Lưu đề trước rồi điền sau cũng được.' : `Không thấy đáp án trong ${from}. Bạn thử cách khác hoặc bấm từng câu ở dưới.`)
-        : `Đã điền ${total} đáp án từ ${from}.${key.by === 'photo' ? ' Chữ đọc từ ảnh có thể nhầm, bạn dò lại giúp nhé.' : ''}${guessed ? ` Trong đó ${guessed} câu Đúng/Sai và đáp số là app đoán từ chữ viết tay, ảnh chỗ viết nằm ngay cạnh để bạn dò.` : ''}${missing.length ? ` Chưa có đáp án: câu ${missing.join(', ')}.` : ''}${doubts.size ? ` Có ${doubts.size} câu cần xem lại vì ghi hai đáp án khác nhau.` : ''}`);
+      : !total ? (own && toBook ? 'File này không có sẵn đáp án. Bạn chọn thêm file đáp án, bấm từng câu ở dưới, hoặc cứ lưu câu rồi điền sau.' : own ? 'Đề này không in sẵn đáp án. Bạn chọn file đáp án, dán, hoặc bấm từng câu ở dưới. Lưu đề trước rồi điền sau cũng được.' : `Không thấy đáp án trong ${from}. Bạn thử cách khác hoặc bấm từng câu ở dưới.`)
+        : `Đã điền ${total} đáp án từ ${from}.${key.by === 'photo' ? ' Chữ đọc từ ảnh có thể nhầm, bạn dò lại giúp nhé.' : ''}${guessed ? ` Trong đó ${guessed} câu Đúng/Sai và đáp số là app đoán từ chữ viết tay, ảnh chỗ viết nằm ngay cạnh để bạn dò.` : ''}${missing.length ? ` Chưa có đáp án: câu ${missing.join(', ')}.${pictured ? ` ${pictured === missing.length ? 'Ảnh' : `${pictured} câu có ảnh`} đáp án trong file nằm ngay cạnh để bạn nhìn rồi điền.` : ''}` : ''}${doubts.size ? ` Có ${doubts.size} câu cần xem lại vì ghi hai đáp án khác nhau.` : ''}`);
+  }
+
+  // Answers printed as pictures are read one by one, and every answer that is missing or not sure gets its picture.
+  // read: as takeAnswers returns it. by: where its answers come from. proofOf: see readPaper and proofInside. tell: writes the message again.
+  async function settle(read, by, proofOf, tell) {
+    if (read.pickCode) return;
+    let isReading = false;
+    try {
+      for (const [name, boxes] of read.gaps) {
+        const slot = slots().find((s) => s.name === name);
+        if (!slot || slot.done || slot.part === 'truefalse') continue;
+        isReading = true;
+        const seen = [];
+        for (const box of boxes) { const found = await readBox(box, slot.part); if (found) seen.push({ ...found, value: slot.part === 'short' ? cleanNumber(found.value) : found.value }); }
+        if (gone) return;
+        if (!seen.length || seen.some((s) => s.value !== seen[0].value)) continue;
+        answers.set(name, { value: seen[0].value, by: seen.some((s) => s.isTyped) ? by : 'photo' });
+        read.taken.add(name);
+      }
+    } catch (error) { console.warn('Answers in pictures not read:', error); }
+    if (isReading) stopReading();
+    for (const slot of slots()) {
+      if (slot.done && !isUnsure(slot)) continue;
+      const boxes = read.places.get(slot.name);
+      try {
+        const [proof, crop] = [await proofOf(slot.name, boxes), slot.done && boxes ? await proofOf(slot.name, boxes, true) : null];
+        if (proof) proofs.set(slot.name, proof);
+        if (crop) crops.set(slot.name, crop);
+      } catch (error) { console.warn('No picture of the answer:', error); }
+      if (gone) return;
+    }
+    tell();
+  }
+
+  // The answers that stand in the exam file itself: marked, under each question, or in a key at the end.
+  async function openOwn(status = '#found', label = '') {
+    const by = isPicture ? 'photo' : 'file';
+    let key = null;
+    if (rest) {
+      try { key = await readKeyFile(rest.files, parts, (n, total) => say(status, `${label}Đang đọc đáp án trong ${by === 'photo' ? 'ảnh' : 'file'}, trang ${n}/${total}…`), marks.length ? { pages, marks } : null, null, rest); } catch (error) { console.error(error); }
+      if (gone) { key?.close(); return; }
+    }
+    const all = { text: [...text, ...(key ? key.text : rest?.lines || [])], marked: ownMarks || key?.marked, hand: key?.hand, by };
+    const read = takeAnswers(all, true);
+    if (key?.solutions.size) solutions = key.solutions;
+    await settle(read, by, key ? key.proofOf : proofInside(pages, marks, parts), () => tellAnswers(all, true, read.pickCode, read.taken));
+    key?.close();
+    if (gone) return;
+    showSolutions();
     drawControls();
-    return total || pickCode;
   }
 
   function say(where, message) { $(where).hidden = !message; $(where).textContent = message; }
@@ -393,11 +497,13 @@ export async function importView(root, params, refresh) {
     if (isPhoto) showKeyPhotos(files);
     const key = await readKeyFile(isPhoto ? files : files[0], parts, (n, total) => say(status, `Đang đọc đáp án, trang ${n}/${total}…`), pages.length && marks.length ? { pages, marks } : null, job ? (code?.startsWith('#') ? Number(code.slice(1)) : job.number || null) : null);
     if (gone) { key.close(); return; }
-    if (!key.text.length) say('#found', key.blind && !navigator.onLine ? 'Lần đầu đọc chữ trong ảnh cần có mạng. Bạn nhìn ảnh rồi bấm đáp án ở dưới.' : 'App không đọc được chữ trong ảnh này. Bạn nhìn ảnh rồi bấm đáp án ở dưới.');
-    else takeAnswers({ ...key, by: key.isPicture ? 'photo' : 'file' });
+    const all = { ...key, by: key.isPicture ? 'photo' : 'file' };
+    const read = takeAnswers(all);
     solutions = key.solutions.size ? key.solutions : ownSolutions;
-    keyPieces = new Map(slots().filter((s, i) => !s.done && !solutionOf(s, i)).map((s) => [s.name, key.pictureOf(s.name) || key.areaOf(s.name)]).filter(([, picture]) => picture));
+    await settle(read, all.by, key.proofOf, () => tellAnswers(all, false, read.pickCode, read.taken));
     key.close();
+    if (gone) return;
+    if (!key.text.length) say('#found', key.blind && !navigator.onLine ? 'Lần đầu đọc chữ trong ảnh cần có mạng. Bạn nhìn ảnh rồi bấm đáp án ở dưới.' : 'App không đọc được chữ trong ảnh này. Bạn nhìn ảnh rồi bấm đáp án ở dưới.');
     showSolutions();
     drawControls();
   }
@@ -412,7 +518,7 @@ export async function importView(root, params, refresh) {
     const { places } = planParts(starts, parts);
     pieces = cutQuestions(pages, marks).map((p, i) => {
       const old = chosen.get(starts[i]);
-      return { ...p, mark: starts[i], topic: old?.byHand ? old.topic : guessTopic(subject, p.words), byHand: old?.byHand, hand: old?.hand || null, guess: null };
+      return { ...p, mark: starts[i], topic: old?.byHand ? old.topic : guessTopic(subject, p.words), byHand: old?.byHand, hand: old?.hand || null, guess: null, isOff: old?.isOff };
     });
     // An exam in the app always goes choice, true/false, short, whatever the order on paper.
     const partOf = new Map(starts.map((m, i) => [m, places[i].part]));
@@ -423,13 +529,14 @@ export async function importView(root, params, refresh) {
     const odd = isPicture ? [] : slots().flatMap((s, i) => { const kind = partByWords(pieces[i]?.words || ''); return kind && kind !== s.part && !pieces[i].mark.isSet && (kind === 'choice' || s.part === 'choice') ? [i + 1] : []; });
     neat = pieces.length === want && !gaps.length && !odd.length;
     const list = PART_ORDER.filter((part) => numbers[part].length).map((part) => `${numbers[part].length} ${PARTS[part]}`).join(', ');
-    $('#count').textContent = `Đang có ${pieces.length} câu${list ? `: ${list}` : ''}.${pieces.length === want ? '' : ` Đề này đủ thì có ${want} câu.`}${gaps.length ? ` Có thể sót: ${gaps.map((g) => `câu ${g.n} phần ${PARTS[g.part]}`).join(', ')}. Mở phần sửa chỗ tách, bấm vào chỗ đó trên trang để thêm vạch.` : ''}${odd.length ? ` Câu ${odd.join(', ')} nhìn không giống dạng của phần đó, nếu sai bạn bấm vào tên câu rồi chọn lại ô Dạng câu.` : ''}`;
+    if (toBook) { neat = pieces.length > 0; $('#count').textContent = `Đang có ${pieces.length} câu${list ? `: ${list}` : ''}. Tách chưa đúng thì mở phần dưới để sửa.`; }
+    else $('#count').textContent = `Đang có ${pieces.length} câu${list ? `: ${list}` : ''}.${pieces.length === want ? '' : ` Đề này đủ thì có ${want} câu.`}${gaps.length ? ` Có thể sót: ${gaps.map((g) => `câu ${g.n} phần ${PARTS[g.part]}`).join(', ')}. Mở phần sửa chỗ tách, bấm vào chỗ đó trên trang để thêm vạch.` : ''}${odd.length ? ` Câu ${odd.join(', ')} nhìn không giống dạng của phần đó, nếu sai bạn bấm vào tên câu rồi chọn lại ô Dạng câu.` : ''}`;
     drawQuestions();
   }
 
   function drawMarks() {
     let n = 0;
-    const labels = new Map(sortMarks(marks).map((m) => [m, m.kind === 'question' ? `Câu ${++n}` : 'Hết câu']));
+    const labels = new Map(sortMarks(marks).map((m) => { n += Number(m.kind === 'question'); return [m, m.kind === 'question' ? `Câu ${(toBook && m.n) || n}` : 'Hết câu']; }));
     root.querySelectorAll('.sheet-page').forEach((box, p) => {
       box.querySelectorAll('.cut').forEach((el) => el.remove());
       marks.filter((m) => m.page === p).forEach((m) => {
@@ -479,7 +586,7 @@ export async function importView(root, params, refresh) {
     const readAs = (id) => readPaper(isPhoto ? job.files : job.files[0], SUBJECTS[id].parts, (n, total) => say('#reading', `${label}${isPhoto ? 'Đang đọc chữ trong ảnh' : 'Đang đọc trang'} ${n}/${total}…`), job.range);
     let read = await readAs(subject);
     // Photos and scans show their words only now.
-    const told = job.subject ? null : guessSubject(read.text.map((l) => l.text));
+    const told = job.subject ? null : guessSubject(read.text.map((l) => l.text), toBook && read.marks.length < 16 ? 1 : undefined);
     if (told) {
       const isOther = SUBJECTS[told].parts.choice.count !== SUBJECTS[subject].parts.choice.count;
       job.subject = subject = told;
@@ -488,28 +595,33 @@ export async function importView(root, params, refresh) {
     if (gone) { freePages(read.pages); return; }
     form.subject.innerHTML = options(subjectEntries(subject), subject);
     say('#subject-note', job.subject ? '' : `App chưa rõ đề này môn gì nên tạm xếp vào ${SUBJECTS[subject].name}. Bạn xem lại ô Môn nhé.`);
-    ({ pages, marks, text, printed, isPicture } = read);
+    ({ pages, marks, printed, isPicture } = read);
+    // Without a number to see, every page is taken as one question, and in a Word file every screenshot.
+    const isUnmarked = !!toBook && !marks.some((m) => m.kind === 'question');
+    if (isUnmarked) marks = pages.flatMap(({ tops }, page) => (tops?.length > 1 ? tops : [0]).map((y) => ({ page, y, kind: 'question' })));
+    // A few questions with the solution under each: what stands under the last one is no key of its own.
+    if (toBook && read.rest && !read.rest.hasNumbers && read.text.some(read.rest.isRest)) read.rest = null;
+    text = read.text.filter((l) => !read.rest?.isRest(l));
+    rest = read.rest && { ...read.rest, lines: read.text.filter(read.rest.isRest), files: isPhoto ? job.files : job.files[0] };
     shape = counts;
     if (job.kinds?.length === questionMarks().length) questionMarks().forEach((m, i) => { const [part, isMoved] = job.kinds[i]; Object.assign(m, { heading: m.part, part, isMoved, isFixed: true, isSet: true }); });
     setParts();
-    answers.clear();
-    written = new Map();
-    keyPieces = new Map();
     typedKey = null;
-    solutions = ownSolutions = ownSolutionsOf();
-    doubts = new Set();
+    clearAnswers();
     code = paperCode(text);
     showKeyPhotos([]);
     form.title.value = job.title || '';
     const marked = takeMarkedOptions(pages, sortMarks(marks), parts, read.isPicture);
     ownMarked = [...marked.choice, ...marked.truefalse].some(Boolean);
+    ownMarks = ownMarked ? marked : null;
     showPages();
-    takeAnswers({ text, marked, by: read.isPicture ? 'photo' : 'file' }, true);
-    showSolutions();
+    await openOwn(!$('#choose') || $('#choose').hidden ? '#found' : '#reading', label);
+    if (gone) return;
     $('#more').hidden = !isPhoto;
     say('#reading', '');
     job.note = read.unread ? `Có ${read.unread} hình trong file Word app chưa đọc được, chỗ đó có khung ghi chú. Nếu cần hình đó, hãy lưu file thành PDF rồi chọn lại.`
-      : read.blind && !marks.length ? 'App chưa đọc được chữ trong ảnh (lần đầu cần có mạng). Bạn bấm vào trang để đánh dấu chỗ bắt đầu từng câu.'
+      : isUnmarked && pieces.length > 1 ? `App không thấy chữ "Câu 1", "Câu 2" trong file nên tạm coi mỗi ${pages.some((p) => p.tops?.length > 1) ? 'ảnh' : 'trang'} là một câu.`
+        : read.blind && !marks.length ? 'App chưa đọc được chữ trong ảnh (lần đầu cần có mạng). Bạn bấm vào trang để đánh dấu chỗ bắt đầu từng câu.'
         : !marks.length ? 'App không tự tách được đề này. Hãy bấm vào trang để đánh dấu chỗ bắt đầu từng câu.' : read.cutShort ? 'Đề dài quá 24 trang nên app chỉ đọc phần đầu.' : '';
     if (job.note) $('#count').textContent += ` ${job.note}`;
   }
@@ -524,10 +636,11 @@ export async function importView(root, params, refresh) {
     marks.push(...read.marks.map((m) => ({ ...m, page: m.page + first })));
     Object.assign(printed, read.printed);
     setParts();
-    text.push(...read.text);
+    text.push(...read.text.filter((l) => !read.rest?.isRest(l)));
+    if (read.rest) rest = { ...read.rest, lines: read.text.filter(read.rest.isRest), files };
     job.files.push(...files);
     showPages();
-    if (read.text.length) takeAnswers({ text, by: 'photo' }, true);
+    if (read.text.length) await openOwn();
     root.querySelectorAll('.sheet-page')[first]?.scrollIntoView({ block: 'start' });
   }
 
@@ -552,24 +665,48 @@ export async function importView(root, params, refresh) {
     return pack;
   }
 
+  // The ticked questions as cards for the mistake book.
+  function makeCards() {
+    const list = slots();
+    const title = form.title.value.trim();
+    return buildQuestions(list).flatMap((q, i) => {
+      const image = pieces[i].isOff ? null : imageOf(pieces[i]);
+      return image ? [cardFrom({ ...q, image }, { subject, day: localDate(), from: [(pieces[i].mark.n || pieces.length > 1) && `${PARTS[q.part]} câu ${pieces[i].mark.n || numbers[q.part][list[i].place]}`, title].filter(Boolean).join(', ') })] : [];
+    });
+  }
+
+  // Gives how many questions are new in the book, or null when they could not be saved.
+  async function saveCards(list) {
+    try {
+      const here = new Set((await db.all('cards')).map((c) => c.image));
+      const cards = list.filter((c) => !here.has(c.image));
+      if (cards.length) await db.commit({ put: { cards } });
+      return cards.length;
+    } catch (error) { console.error(error); toast('Chưa lưu được, có thể máy đã hết chỗ trống.', true); return null; }
+  }
+  const tellSaved = (count, all) => toast(count ? `Đã thêm ${count} câu vào sổ lỗi sai, ngày mai bắt đầu ôn.${all > count ? ` ${all - count} câu đã có sẵn trong sổ.` : ''}` : 'Các câu này đã có sẵn trong sổ lỗi sai.');
+
   const showForm = (on) => { form.hidden = !on; $('#choose').hidden = on || jobs.length > 1; $('#batch').hidden = on || jobs.length < 2; scrollTo(0, 0); };
 
   function drawBatch() {
     const ready = jobs.filter((j) => j.raw && !j.saved && !j.skip);
-    $('#batch-title').textContent = `Đã đọc ${jobs.length} đề`;
+    $('#batch-title').textContent = `Đã đọc ${jobs.length} ${toBook ? 'file' : 'đề'}`;
     $('#batch-list').innerHTML = jobs.map((j, i) => {
-      const open = j.raw?.questions.filter((q) => q.unsolved).length;
-      const count = j.raw?.questions.length;
-      const state = j.error || [`${SUBJECTS[j.raw.subject].name}, ${count} câu`, !open ? 'đủ đáp án' : open === count ? 'chưa có đáp án' : `thiếu ${open} đáp án`].join(', ');
+      const { open, count } = j;
+      const state = j.error || [`${SUBJECTS[j.raw.subject].name}, ${count} câu`, !open ? 'đủ đáp án' : open === count ? 'chưa có đáp án' : `thiếu ${open} đáp án`, ...(j.unsure ? [`${j.unsure} đáp án nên dò lại`] : [])].join(', ');
       const warn = j.saved ? 'Đã lưu.' : j.raw && !j.subject ? `Chưa rõ môn, đang tạm xếp vào ${SUBJECTS[j.raw.subject].name}. Bấm Xem lại để chọn môn.` : j.known ? `Đã có đề cùng tên trong app${j.skip ? ', sẽ không lưu.' : '.'}` : j.raw && !j.neat ? 'Nên xem lại chỗ tách câu.' : j.skip ? 'Sẽ không lưu.' : '';
       return `<li${j.skip || j.saved ? ' class="off"' : ''}><div><h3>${esc(j.title)}</h3><p>${esc(state)}</p>${warn ? `<p class="warn">${warn}</p>` : ''}</div>
-        ${j.saved || !j.raw ? '' : `<div class="row"><button type="button" class="btn quiet small" data-open="${i}">Xem lại</button><button type="button" class="btn text small" data-skip="${i}">${j.skip ? 'Vẫn lưu' : 'Bỏ đề này'}</button></div>`}</li>`;
+        ${j.saved || !j.raw ? '' : `<div class="row"><button type="button" class="btn quiet small" data-open="${i}">${toBook ? 'Chọn từng câu' : 'Xem lại'}</button><button type="button" class="btn text small" data-skip="${i}">${j.skip ? 'Vẫn lưu' : toBook ? 'Bỏ file này' : 'Bỏ đề này'}</button></div>`}</li>`;
     }).join('');
-    $('#batch-save').textContent = ready.length ? `Lưu ${ready.length} đề` : 'Xong';
+    $('#batch-save').textContent = !ready.length ? 'Xong' : toBook ? `Lưu ${ready.reduce((n, j) => n + j.count, 0)} câu` : `Lưu ${ready.length} đề`;
     $('#batch-drop').hidden = !ready.length;
   }
 
-  const summary = () => { job.raw = makePack(); job.neat = neat; job.id = job.raw.id; };
+  function summary() {
+    job.raw = toBook ? { subject, cards: makeCards() } : makePack();
+    const list = job.raw.cards || job.raw.questions;
+    Object.assign(job, { neat, id: job.raw.id, count: list.length, open: list.filter((x) => (toBook ? isWaiting(x) : x.unsolved)).length, unsure: slots().filter((s) => s.done && isUnsure(s)).length });
+  }
 
   // Everything picked in one go: exams, keys, photos, exam files of the app.
   // again: the round before the app was closed, see unfinished.js.
@@ -577,6 +714,7 @@ export async function importView(root, params, refresh) {
     if (!(files.length || again)) return;
     if (busy) { toast(`App đang đọc file khác, bạn chờ một chút nhé.${$('#start-over').hidden ? '' : ' Không cần file đó nữa thì bấm Bỏ file này.'}`, true); return; }
     busy = true;
+    let single = null;        // the only question of a file for the mistake book
     const release = keepGoing();
     say('#reading', 'Đang mở file…');
     try {
@@ -597,6 +735,9 @@ export async function importView(root, params, refresh) {
       if (!again) await startUnfinished(of('pdf', 'word'), photos);
       const { jobs: found, spare } = of('pdf', 'word').length ? await sortFiles(of('pdf', 'word'), (i, count, n, total) => say('#reading', `Đang xem file ${i}/${count}, trang ${n}/${total}…`)) : { jobs: [], spare: [] };
       const list = found.map((j) => ({ ...j, files: [j.file], key: j.key && [j.key] }));
+      // A few questions without numbers look like a key.
+      if (toBook && !list.length) list.push(...spare.splice(0).map((file) => ({ files: [file], number: null, key: null, subject: null, title: titleOf(file.name), range: {} })));
+      if (toBook) list.forEach((j) => { j.range = { ...j.range, count: j.range.count || MOST }; });
       if (photos.length && list.length === 1 && !list[0].key) list[0].key = photos;     // one exam as a file, its key on photos
       else if (photos.length) list.push({ files: photos, key: null, subject: null, title: '', range: {} });
       if (gone) return;
@@ -608,6 +749,11 @@ export async function importView(root, params, refresh) {
         if (again?.key.length) list[0].key = again.key;
         await openJob(list[0], '', counts);
         if (gone) return;
+        if (toBook && pieces.length === 1) {
+          if (list[0].key) await openKey(list[0].key, '#reading');
+          if (!gone) single = makeCards()[0];
+          return;
+        }
         showForm(true);
         if (again?.edits) form.title.value = again.edits.title;
         say('#reading', '');
@@ -623,7 +769,7 @@ export async function importView(root, params, refresh) {
             if (!gone && one.key) await openKey(one.key, '#reading');
             if (gone) return;
             if (!pieces.length) one.error = 'App không tự tách được đề này. Hãy chọn riêng file này để tự đánh dấu.';
-            else { summary(); one.known = titles.has(one.title); one.skip = one.known; }
+            else { summary(); one.known = !toBook && titles.has(one.title); one.skip = one.known; }
           } catch (error) { console.error(error); one.error = whyNot(error, 'Không đọc được file này.'); }
         }
         closeJob();
@@ -637,7 +783,13 @@ export async function importView(root, params, refresh) {
       console.error(error);
       clearUnfinished();
       toast(whyNot(error, 'Không đọc được file này. Hãy thử file PDF, Word khác hoặc ảnh JPG, PNG.'), true);
-    } finally { busy = false; release(); say('#reading', ''); $('#start-over').hidden = true; }
+    } finally {
+      busy = false;
+      release();
+      say('#reading', '');
+      $('#start-over').hidden = true;
+      if (single) toBook.one(single);
+    }
   }
 
   // Runs one reading at a time and turns a failure into a message.
@@ -702,6 +854,7 @@ export async function importView(root, params, refresh) {
       if (part === undefined || e.target.getAttribute('aria-pressed') === 'true') return;
       quietly(async () => { const before = unshaped || slots(); unshaped = null; await reshape(part ? { [part]: pieces.length } : null, before); }, 'Chưa đổi được, bạn thử lại nhé.');
     });
+    $('#give-up')?.addEventListener('click', toBook?.back);
     $('#start-over').addEventListener('click', async () => { await clearUnfinished(); refresh(); });
     $('#batch-list').addEventListener('click', (e) => {
       const { open, skip } = e.target.dataset;
@@ -710,12 +863,21 @@ export async function importView(root, params, refresh) {
     });
     $('#batch-save').addEventListener('click', () => quietly(async () => {
       let count = 0;
-      for (const j of jobs.filter((x) => x.raw && !x.saved && !x.skip)) { if (!(await savePack(j.raw))) { drawBatch(); return; } j.saved = true; count += 1; }
+      let all = 0;
+      for (const j of jobs.filter((x) => x.raw && !x.saved && !x.skip)) {
+        const isSaved = toBook ? await saveCards(j.raw.cards) : await savePack(j.raw);
+        if (isSaved === null) { drawBatch(); return; }
+        j.saved = true;
+        count += toBook ? isSaved : 1;
+        all += j.count;
+      }
       await clearUnfinished();
-      if (count) toast(`Đã lưu ${count} đề.`);
-      leaveTo(root, `#/luyen?mon=${jobs.find((j) => j.saved)?.raw.subject || subject}`);
+      if (toBook && all) tellSaved(count, all);
+      else if (count) toast(`Đã lưu ${count} đề.`);
+      if (toBook) toBook.done();
+      else leaveTo(root, `#/luyen?mon=${jobs.find((j) => j.saved)?.raw.subject || subject}`);
     }, 'Chưa lưu được, bạn thử lại nhé.'));
-    $('#batch-drop').addEventListener('click', async () => { if (await ask('Bỏ các đề chưa lưu?', 'Bỏ', true)) { jobs = []; clearUnfinished(); showForm(false); } });
+    $('#batch-drop').addEventListener('click', async () => { if (!(await ask(toBook ? 'Bỏ các câu chưa lưu?' : 'Bỏ các đề chưa lưu?', 'Bỏ', true))) return; jobs = []; if (toBook) toBook.back(); else { clearUnfinished(); showForm(false); } });
   }
 
   const keyFiles = (files) => quietly(async () => {
@@ -740,12 +902,17 @@ export async function importView(root, params, refresh) {
   });
   $('#typed-go').addEventListener('click', () => {
     if (!$('#typed').value.trim()) { $('#typed').focus(); return; }
-    if (takeAnswers({ typed: $('#typed').value })) {
+    if (takeAnswers({ typed: $('#typed').value }).isUseful) {
       keepEdits(); $('#paste-box').hidden = true; $('#paste').setAttribute('aria-expanded', 'false'); }
     $('#found').scrollIntoView({ block: 'center' });
   });
-  form.code.addEventListener('change', () => { code = form.code.value || null; takeAnswers(lastKey); });
+  form.code.addEventListener('change', () => {
+    code = form.code.value || null;
+    if (lastKey.typed !== undefined || !job) takeAnswers(lastKey);
+    else quietly(() => (job.key ? openKey(job.key) : openOwn()), 'Không đọc lại được đáp án này.');
+  });
   $('#cancel').addEventListener('click', () => {
+    if (jobs.length < 2 && toBook) { toBook.back(); return; }
     if (jobs.length < 2) { if (!saved) clearUnfinished(); leaveTo(root, `#/luyen?mon=${subject}`); return; }
     closeJob();
     drawBatch();
@@ -753,7 +920,7 @@ export async function importView(root, params, refresh) {
   });
 
   $('#missing').addEventListener('click', () => {
-    const pad = root.querySelector(`[data-answer="${slots().findIndex((s) => !s.done)}"]`);
+    const pad = root.querySelector(`[data-answer="${slots().findIndex((s, i) => !s.done && !pieces[i]?.isOff)}"]`);
     pad?.scrollIntoView({ block: 'center' });
     pad?.querySelector('input')?.focus({ preventScroll: true });
   });
@@ -771,6 +938,7 @@ export async function importView(root, params, refresh) {
       else drawQuestions();
     }
     const { topic, level, kind } = e.target.dataset;
+    if ('in' in e.target.dataset) { pieces[Number(e.target.dataset.in)].isOff = !e.target.checked; e.target.closest('.answer-row').classList.toggle('off', !e.target.checked); drawKey(); }
     if (kind) quietly(() => setKind(Number(kind), e.target.value), 'Chưa đổi được, bạn thử lại nhé.');
     if (topic) Object.assign(pieces[Number(topic)], { topic: e.target.value, byHand: true });
     if (level) { pieces[Number(level)].hand = Number(e.target.value) || null; drawKey(); }
@@ -782,6 +950,19 @@ export async function importView(root, params, refresh) {
     e.preventDefault();
     if (busy) { toast('App đang đọc đáp án, bạn chờ một chút nhé.', true); return; }
     const list = slots();
+    if (toBook) {
+      const cards = makeCards();
+      const count = await saveCards(cards);
+      if (count === null) return;
+      tellSaved(count, cards.length);
+      if (jobs.length > 1) {
+        Object.assign(job, { saved: true, skip: false });
+        closeJob();
+        if (jobs.some((j) => j.raw && !j.saved && !j.skip)) { drawBatch(); showForm(false); return; }
+      }
+      toBook.done();
+      return;
+    }
     if (!pieces.length) { toast('Đề chưa có câu nào. Hãy bấm vào trang để đánh dấu từng câu.', true); return; }
     if (list.length !== pieces.length) { showSum(); toast(`${$('#sum').textContent} Hãy sửa lại số câu mỗi phần.`, true); $('.counts input').focus(); return; }
     const open = list.filter((s) => !s.done).length;
@@ -801,7 +982,15 @@ export async function importView(root, params, refresh) {
     leaveTo(root, `#/luyen?mon=${subject}`);
   });
 
-  if (params.has('nhan')) {
+  $('#ticks')?.addEventListener('click', (e) => {
+    if (e.target.dataset.tick === undefined) return;
+    pieces.forEach((p) => { p.isOff = !e.target.dataset.tick; });
+    root.querySelectorAll('[data-in]').forEach((box) => { box.checked = !!e.target.dataset.tick; box.closest('.answer-row').classList.toggle('off', !box.checked); });
+    drawKey();
+  });
+
+  if (toBook) setTimeout(() => takeFiles(toBook.files));
+  else if (params.has('nhan')) {
     history.replaceState(null, '', '#/nhap-de');
     const files = await sharedFiles();
     if (files.length) setTimeout(() => takeFiles(files));

@@ -52,7 +52,7 @@ export async function mistakes(root, params, refresh) {
       <label class="field">Trạng thái<select name="tt">${options([['dang-on', 'Đang ôn'], ['da-thuoc', 'Đã thuộc'], ['thieu', 'Chưa có đáp án'], ['tat-ca', 'Tất cả']], status)}</select></label></form>` : ''}
     ${waiting ? `<div class="note waiting"><p>${waiting} câu bạn thêm chưa có đáp án. Mở câu, bấm Sửa để điền.</p>${status === 'thieu' ? '' : `<a class="btn quiet small" href="#/loi-sai?tt=thieu&xem=het${subject ? `&mon=${subject}` : ''}">Xem các câu này</a>`}</div>` : ''}
     <div id="cards"></div>
-    ${cards.length ? '' : '<div class="blank"><h3>Sổ đang trống</h3><p>Câu sai trong app tự vào đây. Câu sai trên đề giấy thì chụp ảnh rồi thêm vào.</p></div>'}
+    ${cards.length ? '' : '<div class="blank"><h3>Sổ đang trống</h3><p>Câu sai trong app tự vào đây. Câu sai trên đề giấy thì chụp ảnh, hoặc chọn file Word, PDF rồi thêm vào.</p></div>'}
   </main>`;
 
   bindLevelFields(root);

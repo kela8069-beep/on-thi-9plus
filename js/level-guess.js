@@ -33,8 +33,10 @@ export function guessLevel(subject, part, place, count, words = '') {
   return part === 'choice' ? Math.min(3, inRange(base + shift)) : Math.max(2, inRange(base + (shift > 0 && base < 3 ? 1 : shift < 0 ? -1 : 0)));
 }
 
-// For a question kept on its own, with no place in a paper. People save the harder ones, so it counts as one from the later half.
-export function guessLevelAlone(subject, part, words = '') {
+// The same for a question kept on its own, with no place in a paper. People save the harder ones, so it counts as one from the later half.
+export function guessAlone(subject, part, words = '') {
   const { count } = SUBJECTS[subject].parts[part];
-  return Math.max(...[guessLevel(subject, part, Math.ceil(count * 0.75) - 1, count, words)].flat());
+  return guessLevel(subject, part, Math.ceil(count * 0.75) - 1, count, words);
 }
+// One level for the whole question.
+export const guessLevelAlone = (subject, part, words) => Math.max(...[guessAlone(subject, part, words)].flat());

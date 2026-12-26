@@ -17,14 +17,15 @@ export async function pickView(root, params) {
   attempts.forEach((a) => a.waiting?.forEach((x) => { if (x.packId === pack.id) last.set(x.questionId, 'waiting'); }));
   const rows = pack.questions.map((q, i) => ({ q, i, level: levelOf(q, levels[keyOf(pack.id, q.id)]), status: last.get(q.id) || 'new' }));
 
-  const sets = [
-    ['Tất cả', () => true], ['Chưa làm', (r) => r.status === 'new'], ['Từng sai', (r) => r.status === 'wrong'], ['Câu 8+ và 9+', (r) => r.level >= 3],
-    ...Object.entries(PARTS).map(([part, name]) => [name, (r) => r.q.part === part]),
-  ].map(([name, fits]) => ({ name, fits, count: rows.filter(fits).length })).filter((s) => s.count);
+  const counted = (list) => list.map(([name, fits]) => ({ name, fits, count: rows.filter(fits).length })).filter((s) => s.count);
+  const sets = counted([['Tất cả', () => true], ['Chưa làm', (r) => r.status === 'new'], ['Từng sai', (r) => r.status === 'wrong'], ['Câu 8+ và 9+', (r) => r.level >= 3]]);
+  const kinds = counted(Object.entries(PARTS).map(([part, name]) => [name, (r) => r.q.part === part]));
+  const buttons = (list, name) => list.map((s, n) => `<button type="button" class="btn quiet small" data-${name}="${n}" aria-pressed="false">${s.name} (${s.count})</button>`).join('');
 
   root.innerHTML = `<main class="inner"><h1>Chọn câu</h1><p>${SUBJECTS[pack.subject].name}: ${esc(pack.title)}</p>
-    <form id="pick"><p class="hint">Bấm một nhóm để chọn nhanh, hoặc đánh dấu từng câu. Bấm Xem đề để đọc câu hỏi trước.</p>
-      <div class="row">${sets.map((s, n) => `<button type="button" class="btn quiet small" data-set="${n}">${s.name} (${s.count})</button>`).join('')}<button type="button" class="btn text small" data-set="none">Bỏ chọn</button></div>
+    <form id="pick"><p class="hint">Bấm nhóm để chọn nhanh${kinds.length > 1 ? ', có thể ghép nhiều dạng' : ''}, hoặc đánh dấu từng câu. Bấm Xem đề để đọc câu hỏi trước.</p>
+      <div class="row">${buttons(sets, 'set')}<button type="button" class="btn text small" data-set="none">Bỏ chọn</button></div>
+      ${kinds.length > 1 ? `<div class="row kinds">${buttons(kinds, 'kind')}</div>` : ''}
       <ul class="list pick-list">${rows.map(({ q, i, level, status }) => `<li><label class="check"><input type="checkbox" name="q" value="${i}">
         <span><b>Câu ${i + 1}</b><small>${[PARTS[q.part], topicName(pack.subject, q.topic), level && LEVELS[level], q.unsolved && status !== 'waiting' ? 'Chưa có đáp án' : STATUS[status]].filter(Boolean).map(esc).join('. ')}</small></span></label>
         <button type="button" class="btn text small" data-peek="${i}" aria-expanded="false" aria-label="Xem đề câu ${i + 1}">Xem đề</button><div class="peek" hidden></div></li>`).join('')}</ul>
@@ -40,11 +41,26 @@ export async function pickView(root, params) {
     go.disabled = !n;
     go.textContent = n ? `Làm ${n} câu đã chọn` : 'Chọn ít nhất một câu';
   };
-  form.addEventListener('change', count);
+  // One group and any number of kinds: "Chưa làm" with "Trắc nghiệm" and "Trả lời ngắn" gives the questions of both kinds that were not done yet.
+  let group = null;
+  const chosenKinds = new Set();
+  const show = () => {
+    form.querySelectorAll('[data-set]:not([data-set="none"])').forEach((b) => b.setAttribute('aria-pressed', String(group === sets[Number(b.dataset.set)])));
+    form.querySelectorAll('[data-kind]').forEach((b) => b.setAttribute('aria-pressed', String(chosenKinds.has(kinds[Number(b.dataset.kind)]))));
+  };
+  form.addEventListener('change', (e) => {
+    if (e.target.name === 'q') { group = null; chosenKinds.clear(); show(); }
+    count();
+  });
   form.addEventListener('click', (e) => {
-    const { set, peek } = e.target.dataset;
-    if (set) {
-      boxes.forEach((b) => { const row = rows[Number(b.value)]; b.checked = set !== 'none' && sets[Number(set)].fits(row); });
+    const { set, kind, peek } = e.target.dataset;
+    if (set || kind) {
+      if (set === 'none') { group = null; chosenKinds.clear(); }
+      else if (set) group = group === sets[Number(set)] ? null : sets[Number(set)];
+      else if (!chosenKinds.delete(kinds[Number(kind)])) chosenKinds.add(kinds[Number(kind)]);
+      const isAny = group || chosenKinds.size;
+      boxes.forEach((b) => { const row = rows[Number(b.value)]; b.checked = !!isAny && (!group || group.fits(row)) && (!chosenKinds.size || [...chosenKinds].some((k) => k.fits(row))); });
+      show();
       count();
     }
     if (peek) {

@@ -1,6 +1,6 @@
 import { chosenIds, shownSubjects, subjectOf } from '../chosen.js';
 import * as db from '../db.js';
-import { PARTS, SUBJECTS, isFullExam, minutesFor } from '../exam-format.js';
+import { PARTS, PART_ORDER, SUBJECTS, isFullExam, minutesFor } from '../exam-format.js';
 import { ask, esc, num, options, pickSubject, toast } from '../html.js';
 import { TIME_ERROR, askExamTime, limitField, readLimit } from '../exam-time.js';
 import { importFile } from '../backup.js';
@@ -13,8 +13,10 @@ import { KINDS, isRecent, kindOf, plainText } from '../exam-kind.js';
 import { looksMisfiled } from '../move-exam.js';
 import { savedNews, unseenPapers } from '../news.js';
 import { isSolved } from '../pack.js';
+import { hasScore } from '../history.js';
 import { sharePack } from '../share.js';
 
+const PAIRS = PART_ORDER.flatMap((a, i) => PART_ORDER.slice(i + 1).map((b) => [`${a} ${b}`, `${PARTS[a]} + ${PARTS[b]}`]));
 const SORTS = { moi: 'Mới nhập', de: 'Dễ đến khó', kho: 'Khó đến dễ' };
 
 export async function practice(root, params, refresh) {
@@ -41,6 +43,7 @@ export async function practice(root, params, refresh) {
     <div class="head"><h1>Luyện đề</h1><div class="row">
       <a class="btn" href="#/nhap-de?mon=${subject}">Nhập đề</a>
       <a class="btn quiet" href="#/kho-de?mon=${subject}">Kho đề</a>
+      <a class="btn quiet" href="#/lich-su?mon=${subject}">Lịch sử làm đề</a>
       <a class="btn quiet" href="#/cham-bai?mon=${subject}">Chấm bài làm giấy</a>
       <a class="btn quiet" href="#/de-moi?mon=${subject}">Đề mới nhất${fresh ? ` (${fresh})` : ''}</a></div></div>
     ${pickSubject(shownSubjects(subject), subject, (id) => `#/luyen?mon=${id}&xep=${sort}`)}
@@ -49,9 +52,9 @@ export async function practice(root, params, refresh) {
       <section><h2>Luyện theo chuyên đề</h2>
         <form id="drill" class="filters">
           <label class="field">Chuyên đề<select name="topic"><option value="">Tất cả</option>${options(Object.entries(SUBJECTS[subject].topics))}</select></label>
-          <label class="field">Dạng câu<select name="part"><option value="">Tất cả</option>${options(Object.entries(PARTS))}</select></label>
+          <label class="field">Dạng câu<select name="part"><option value="">Tất cả</option>${options([...Object.entries(PARTS), ...PAIRS])}</select></label>
           <label class="field">Độ khó<select name="level"><option value="">Tất cả</option>${options([['mine', 'Khó với bạn'], ['hard', '8+ và 9+'], ...Object.entries(LEVELS)])}</select></label>
-          <label class="field">Số câu<select name="count">${options([['5', '5'], ['10', '10'], ['20', '20']], '10')}</select></label>
+          <label class="field">Số câu<select name="count">${options(['5', '10', '20', '30', '40'].map((n) => [n, n]), '10')}</select></label>
           ${limitField}
           <button class="btn">Bắt đầu</button>
         </form><p class="hint" id="found" aria-live="polite"></p></section>` : ''}
@@ -59,9 +62,10 @@ export async function practice(root, params, refresh) {
         <label class="field">Loại đề<select id="kind">${options(kinds, kind[0])}</select></label>
         <label class="field">Xếp theo<select id="sort">${options(Object.entries(SORTS), sort)}</select></label>
         <label class="field">Tìm theo tên<input type="search" id="find" placeholder="VD: Bắc Ninh" autocomplete="off"></label></div>` : ''}<p class="hint" id="no-exam" aria-live="polite"></p><p class="hint">Đề 8+ khó ngang đề thi thật, 7+ dễ hơn, 9+ khó hơn. Mức của đề và câu là ước tính.</p><ul class="list" id="exams">${exams.map((p) => {
-        const best = attempts.filter((a) => a.packId === p.id && a.kind !== 'practice').map(outOfTen).sort((a, b) => b - a)[0];
+        const tries = attempts.filter((a) => a.packId === p.id && a.kind !== 'practice');
+        const best = tries.filter(hasScore).map(outOfTen).sort((a, b) => b - a)[0];
         const rated = rating.get(p.id);
-        return `<li><div><h3>${esc(p.title)}</h3><p>${p.questions.length} câu, ${minutesFor(subject, p.questions)} phút${isFullExam(subject, p.questions) ? '' : ', chưa đủ đề'}${best === undefined ? '' : `, cao nhất ${num(best)}`}${p.source && p.source !== p.title ? `. Nguồn: ${esc(p.source)}` : ''}</p>
+        return `<li><div><h3>${esc(p.title)}</h3><p>${p.questions.length} câu, ${minutesFor(subject, p.questions)} phút${isFullExam(subject, p.questions) ? '' : ', chưa đủ đề'}${tries.length ? `, <a href="#/lich-su?de=${encodeURIComponent(p.id)}">đã làm ${tries.length} lần</a>` : ''}${best === undefined ? '' : `, cao nhất ${num(best)}`}${p.source && p.source !== p.title ? `. Nguồn: ${esc(p.source)}` : ''}</p>
           ${looksMisfiled(p) ? `<p class="warn">Có thể không phải đề ${SUBJECTS[subject].name}. <a href="#/nhap-de?id=${encodeURIComponent(p.id)}">Đổi môn</a></p>` : ''}<p>${isSolved(p) ? '' : `Chờ đáp án ${p.questions.filter((q) => q.unsolved).length} câu. `}${rated ? `<b class="rating">Đề ${rated.name}</b> ${num(rated.hardPoints)} điểm ở câu 8+ và 9+, làm hết khoảng ${rated.minutes} phút${p.questions.some((q) => q.guessed) ? '. App ước tính' : ''}` : 'Chưa xếp độ khó'}</p></div>
           <div class="row">${isSolved(p) ? `<button class="btn quiet" data-exam="${esc(p.id)}">Vào thi</button>` : `<a class="btn quiet" href="#/nhap-de?id=${encodeURIComponent(p.id)}">Điền đáp án</a>`}<a class="btn text" href="#/chon-cau?id=${encodeURIComponent(p.id)}">Chọn câu</a>${isSolved(p) && p.questions.every((q) => q.inImage) ? `<a class="btn text" href="#/nhap-de?id=${encodeURIComponent(p.id)}">Sửa</a>` : ''}<button class="btn text" data-share="${esc(p.id)}">Chia sẻ</button><button class="btn text" data-remove="${esc(p.id)}">Xóa</button></div></li>`;
       }).join('')}</ul></section>`
@@ -83,12 +87,14 @@ export async function practice(root, params, refresh) {
 
   const drill = root.querySelector('#drill');
   if (drill) {
-    const filter = () => ({ subject, topic: drill.topic.value, part: drill.part.value, level: drill.level.value });
+    const filter = () => ({ subject, topic: drill.topic.value, parts: drill.part.value.split(' ').filter(Boolean), level: drill.level.value });
     const count = () => {
       const found = pickQuestions(packs, filter(), context);
       const n = found.length;
       const open = found.filter((f) => f.question.unsolved).length;
-      root.querySelector('#found').textContent = n ? `Có ${n} câu phù hợp${open ? `, trong đó ${open} câu chưa có đáp án` : ''}.` : 'Chưa có câu nào phù hợp.';
+      const { parts } = filter();
+      const each = parts.length > 1 ? `: ${parts.map((p) => `${found.filter((f) => f.question.part === p).length} ${PARTS[p]}`).join(', ')}` : '';
+      root.querySelector('#found').textContent = n ? `${n < Number(drill.count.value) ? 'Chỉ có' : 'Có'} ${n} câu phù hợp${each}${open ? `, trong đó ${open} câu chưa có đáp án` : ''}.` : 'Chưa có câu nào phù hợp.';
       drill.querySelector('button').disabled = !n;
     };
     drill.addEventListener('change', count);

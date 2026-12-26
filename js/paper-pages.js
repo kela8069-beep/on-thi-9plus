@@ -1,12 +1,18 @@
 // Turns a PDF, a Word file or photos into page canvases, and finds where each question starts when the file has real text.
 import { PART_ORDER } from './exam-format.js';
 import { readHandMarks } from './hand-marks.js';
+import { gridRows } from './key-grid.js';
+import { closed, joinBoxes } from './key-proof.js';
+import { signsOf } from './key-signs.js';
 import { byName, takeMarkedOptions } from './marked-options.js';
 import { examFilter, findMissed, fitParts, hasExams, partByHeading, partByWords, partOfHeading, planParts, sectionOf } from './paper-parts.js';
 import { findRings, isPen } from './pen-marks.js';
+import { readPrinted } from './number-reader.js';
+import { pageOrder } from './page-order.js';
 import { labeller } from './question-lines.js';
-import { readLines, stopReading, whiten } from './photo-text.js';
+import { READERS, readLines, stopReading, whiten } from './photo-text.js';
 import { openPhoto } from './photo.js';
+import { withRows } from './table-rows.js';
 import { openWord } from './word-file.js';
 
 // The legacy build also runs on phones that are a few years old.
@@ -16,6 +22,7 @@ const SHARP_WIDTH = 1700;   // for reading the text in a scan
 const PHOTO_SIDE = 2400;
 const KEY_WIDTH = 1000;     // enough to see which option is marked in an answer file
 const SOLUTION_WIDTH = 900;
+const PROOF_ZOOM = 2;       // pictures of single answers are small, so they are drawn larger
 const MAX_PAGES = 24;       // drawn as pictures
 const MAX_TEXT_PAGES = 90;  // read for the answer key
 
@@ -112,28 +119,50 @@ export function gapAbove(line, { ink, lines }) {
   return Math.max(0, best);
 }
 
-async function openPdf(file, width) {
+const known = new WeakMap();     // file -> { texts, order }: the text of its pages and the order they belong in, for when it is opened again
+
+async function openPdf(file, width, onRead = () => {}) {
   const lib = await loadPdfJs();
   const doc = await lib.getDocument({
     data: await file.arrayBuffer(), isEvalSupported: false,
     cMapUrl: `${PDFJS}cmaps/`, cMapPacked: true, standardFontDataUrl: `${PDFJS}standard_fonts/`,
   }).promise;
+  const own = known.get(file) || { texts: [], order: null };
+  // number: as in the file.
+  async function read(number) {
+    const page = await doc.getPage(number);
+    const scale = width / page.getViewport({ scale: 1 }).width;
+    const viewport = page.getViewport({ scale });
+    own.texts[number] ||= (await page.getTextContent()).items.filter((i) => i.str?.trim());
+    const items = own.texts[number].map((i) => {
+      const [x, y] = viewport.convertToViewportPoint(i.transform[4], i.transform[5]);
+      return { x, y, str: i.str, w: i.width * scale, h: Math.hypot(i.transform[2], i.transform[3]) * scale };
+    });
+    return { page, scale, viewport, items };
+  }
+  if (!known.has(file)) {
+    const pages = [];
+    const total = Math.min(doc.numPages, MAX_TEXT_PAGES);
+    for (let n = 1; n <= total; n++) { onRead(n, total); pages.push(linesOf((await read(n)).items)); }
+    own.order = pageOrder(pages);
+    known.set(file, own);
+  }
   return {
     count: doc.numPages,
     unread: 0,
     async page(n) {
-      const page = await doc.getPage(n);
-      const scale = width / page.getViewport({ scale: 1 }).width;
-      const viewport = page.getViewport({ scale });
-      const items = (await page.getTextContent()).items.filter((i) => i.str?.trim()).map((i) => {
-        const [x, y] = viewport.convertToViewportPoint(i.transform[4], i.transform[5]);
-        return { x, y, str: i.str, w: i.width * scale, h: Math.hypot(i.transform[2], i.transform[3]) * scale };
-      });
+      const { page, scale, viewport, items } = await read(own.order ? own.order[n - 1] + 1 : n);
       return { items, width: viewport.width, height: viewport.height, draw: (ctx) => page.render({ canvasContext: ctx, viewport }).promise,
         async sharp() {
           const big = page.getViewport({ scale: scale * SHARP_WIDTH / width });
           const { canvas, ctx } = newCanvas(big.width, big.height);
           await page.render({ canvasContext: ctx, viewport: big }).promise;
+          return canvas;
+        },
+        // A part of the page, drawn larger.
+        async enlarge(zoom, { x0, y0, x1, y1 } = { x0: 0, y0: 0, x1: viewport.width, y1: viewport.height }) {
+          const { canvas, ctx } = newCanvas((x1 - x0) * zoom, (y1 - y0) * zoom);
+          await page.render({ canvasContext: ctx, viewport: page.getViewport({ scale: scale * zoom, offsetX: -x0 * zoom, offsetY: -y0 * zoom }) }).promise;
           return canvas;
         } };
     },
@@ -159,11 +188,29 @@ const openPhotos = (files, width) => ({
   },
   close() {},
 });
-const openPaper = async (file, width = PAGE_WIDTH) => (Array.isArray(file) ? openPhotos(file, width) : await kindOf(file) === 'word' ? openWord(file, width) : openPdf(file, width));
+// A Word file with nothing but screenshots is read like a scan.
+async function openDocx(file, width) {
+  const doc = await openWord(file, width);
+  if (!doc.isBare) return doc;
+  const zoom = SHARP_WIDTH / width;
+  return { ...doc,
+    page(n) {
+      const page = doc.page(n);
+      return { ...page, items: [],
+        async sharp() {
+          const { canvas, ctx } = newCanvas(SHARP_WIDTH, page.height * zoom);
+          ctx.scale(zoom, zoom);
+          await page.draw(ctx);
+          return canvas;
+        } };
+    } };
+}
+// onRead(n, total): called for each page while the text of a new PDF is read.
+const openPaper = async (file, width = PAGE_WIDTH, onRead = undefined) => (Array.isArray(file) ? openPhotos(file, width) : await kindOf(file) === 'word' ? openDocx(file, width) : openPdf(file, width, onRead));
 
 // Only the text, page by page.
 export async function readTextPages(file, onProgress = () => {}) {
-  const doc = await openPaper(file);
+  const doc = await openPaper(file, PAGE_WIDTH, onProgress);
   const all = [];
   try {
     const total = Math.min(doc.count, MAX_TEXT_PAGES);
@@ -185,14 +232,16 @@ function textColumns(lines, width) {
   return [Math.max(0, Math.round(from)), Math.min(width, Math.round(to))];
 }
 
-// A photo or a scanned page: finds the text in the picture, and sets the page straight. Without the reader (no network yet) the page stays as it is.
-async function readPicture(page, canvas, asKey) {
+// Finds the text on a photo or a scanned page. Without the reader (no network yet) there is none.
+async function scan(page, asKey) {
   const sharp = whiten(await page.sharp());
-  const scale = canvas.width / sharp.width;
   const rings = findRings(sharp);
-  let found = { lines: [], tilt: 0 };
-  let failed = false;
-  try { found = await readLines(sharp, asKey, rings); } catch (error) { console.warn('No text reader:', error); failed = true; }
+  try { return { sharp, rings, found: await readLines(sharp, asKey, rings), failed: false }; } catch (error) { console.warn('No text reader:', error); return { sharp, rings, found: { lines: [], tilt: 0 }, failed: true }; }
+}
+
+// Draws what scan gave on the canvas of the page and sets it straight.
+function setStraight({ sharp, rings, found, failed }, canvas) {
+  const scale = canvas.width / sharp.width;
   const ctx = canvas.getContext('2d');
   const turn = Math.abs(found.tilt) > 0.003 && Math.abs(found.tilt) < 0.2 ? -found.tilt : 0;
   const [cx, cy, sin, cos] = [canvas.width / 2, canvas.height / 2, Math.sin(turn), Math.cos(turn)];
@@ -258,11 +307,12 @@ export const freePages = (pages) => pages.forEach((p) => { p.canvas.width = 0; p
 
 // official: the parts of the subject. The counts printed on the paper come first; the result says which were used, and as "printed" which of them the paper gives itself.
 // A paper with more questions than usual goes on as long as its numbers do.
-// Pages are drawn until all questions are found and closed; later pages are only read.
+// Pages are drawn until all questions are found and closed; later pages are only read. rest: where they begin, when the file goes on with something that looks like a key.
 // from, to, tail: the pages of one exam in a file with several, and where the shared key begins. head, stop: the place, from 0, of the first line of this exam on page "from" and of the next one on page "to", when they are not at the top.
 // style: how the questions are marked, see question-lines.js. count: how many there are, when that is known already.
 // number: which exam this is in a key for several; without tail the whole file is that key. after: { part, found, n } of the pages read before, n: the last number, when more photos are added. asKey: an answer file, only its marks matter.
-export async function readPaper(file, official, onProgress = () => {}, { from = 1, to = Infinity, tail = Infinity, head = null, stop = null, number = null, after = null, asKey = false, style = 'cau', count = 0 } = {}) {
+// below: with asKey, how far down page "from" the key begins, 0 to 1. The caller of a key calls close(); until then enlarge(sheet, zoom, box) draws a part of a page again.
+export async function readPaper(file, official, onProgress = () => {}, { from = 1, to = Infinity, tail = Infinity, head = null, stop = null, below = 0, number = null, after = null, asKey = false, style = 'cau', count = 0 } = {}) {
   const parts = Object.fromEntries(PART_ORDER.map((p) => [p, { ...official[p] }]));
   const wantedNow = () => count || PART_ORDER.reduce((sum, p) => sum + parts[p].count, 0);
   let wanted = wantedNow();
@@ -279,7 +329,10 @@ export async function readPaper(file, official, onProgress = () => {}, { from = 
   let says = null;         // what the last heading says about its questions
   let isNewPart = false;   // a heading was seen since the last question
   let essay = false;       // inside a part the app does not use
+  let opener = null;       // the last line that opened a key
   let closed = false;
+  const passes = [];       // a key can go through all questions twice, first the answers and then the solutions
+  const ahead = new Map();        // page number -> photos that are read while the ones before them are
   const relabel = labeller(style);
   const isMine = examFilter(number);
   // Where the lines of another exam begin.
@@ -287,16 +340,23 @@ export async function readPaper(file, official, onProgress = () => {}, { from = 
   try {
     const total = Math.min(doc.count, MAX_TEXT_PAGES);
     const numbers = Array.from({ length: total }, (_, i) => i + 1).filter((n) => (n >= from && n <= to) || n >= tail);
+    const openEarly = async (n) => { const page = await doc.page(n); return { page, scan: page.items.length || !page.sharp ? null : scan(page, asKey).catch(() => null) }; };
     for (const [i, n] of numbers.entries()) {
       onProgress(i + 1, numbers.length);
-      const page = await doc.page(n);
-      let lines = linesOf(page.items);
+      const early = await ahead.get(n);
+      ahead.delete(n);
+      const page = early?.page || await doc.page(n);
+      // In a key the numbers that are formulas count as text, in the exam they are part of the pictures.
+      const formulas = page.formulas?.() || [];
+      let lines = linesOf(asKey ? [...page.items, ...formulas] : page.items);
       const isPicture = !lines.length && !!page.sharp;
       if (!isPicture && !asKey && n < tail) lines = relabel(lines);
       let others = [];       // the lines where another exam begins
       if (stop && n === to && lines[stop]) { others = [lines[stop]]; lines = lines.slice(0, stop); }
       if (head && n === from) lines = lines.slice(head);
-      if (number && (asKey || n >= tail)) {
+      const isBelow = (l) => n > from || !below || l.y > below * page.height;
+      lines = lines.filter(isBelow);
+      if (number && (n >= tail || (asKey && tail === Infinity))) {
         const mine = lines.map(isMine);
         others = lines.filter((_, k) => !mine[k] && (!k || mine[k - 1]));
         lines = lines.filter((_, k) => mine[k]);
@@ -305,20 +365,25 @@ export async function readPaper(file, official, onProgress = () => {}, { from = 
           continue;
         }
       }
-      if (!isPicture) text.push(...lines);
-      if ((closed && !(isPicture && asKey)) || pages.length >= MAX_PAGES || n > to) continue;
+      const isDrawn = (!closed || (isPicture && asKey)) && pages.length < MAX_PAGES && (n <= to || (asKey && n >= tail));
+      const sheet = isDrawn ? { page: n, formulas, ...(isPicture && { tops: page.tops?.() }), ...(asKey && { enlarge: page.enlarge }) } : undefined;
+      const put = (list) => text.push(...list.map((l) => Object.assign(l, { page: n, sheet })));
+      if (!isDrawn) { if (!isPicture) put(page.rows ? withRows(lines, page.rows()) : lines); continue; }
       const { canvas, ctx } = newCanvas(page.width, page.height);
       let rings = null;
       if (!isPicture && (!asKey || pages.length < 3 || found || lines.some((l) => QUESTION.test(l.text) || /(^|\s)[A-Da-d]\s*[.)]/.test(l.text)))) await page.draw(ctx);
       if (isPicture) {
         pictures += 1;
-        const read = await readPicture(page, canvas, asKey);
+        const own = early?.scan || scan(page, asKey);
+        for (const next of numbers.slice(i + 1, i + READERS)) if (!ahead.has(next)) ahead.set(next, openEarly(next).catch(() => null));
+        const read = setStraight(await own || await scan(page, asKey), canvas);
         ({ lines, rings } = read);
+        lines = lines.filter(isBelow);
         blind ||= read.failed;
-        text.push(...lines);
       }
-      const printed = inkRows(ctx, canvas.width, canvas.height, ...(isPicture ? textColumns(lines, canvas.width) : []));
-      const sheet = { canvas, ...printed, lines, rings };
+      const rows = page.rows ? page.rows() : asKey && !isPicture && lines.some((l) => TABLE.test(signsOf(l).shape)) ? gridRows(canvas, lines) : [];
+      put(rows.length ? withRows(lines, rows) : lines);
+      Object.assign(sheet, { canvas, ...inkRows(ctx, canvas.width, canvas.height, ...(isPicture ? textColumns(lines, canvas.width) : [])), lines, rings });
       pages.push(sheet);
       for (const [at, line] of lines.entries()) {
         while (others[0]?.y < line.y) endAt(others.shift(), sheet);
@@ -345,45 +410,77 @@ export async function readPaper(file, official, onProgress = () => {}, { from = 
         if (number === 1 && lastNumber > 1 && !isNewPart && !asKey) says = null;
         if (isQuestion) isNewPart = false;
         if (!isQuestion && !((END.test(line.text) || section) && found && (marks.at(-1)?.kind ?? 'question') === 'question')) continue;
-        if (isQuestion && found >= wanted && !(number > lastNumber && number <= lastNumber + 3) && marks.at(-1)?.after !== 'heading') {
+        const isAgain = found >= wanted && !(number > lastNumber && number <= lastNumber + 3) && marks.at(-1)?.after !== 'heading';
+        if (isQuestion && (isAgain || (asKey && part < marks.findLast((m) => m.kind === 'question')?.part))) {
           if ((marks.at(-1)?.kind ?? 'question') === 'question') marks.push({ page: pages.length - 1, y: gapAbove(line, sheet), kind: 'end' });
-          closed = true;
-          break;
+          if (!asKey) { closed = true; break; }
+          passes.push(marks.splice(0));
+          [found, lastNumber] = [0, 0];
+          if (isAgain) part = undefined;
         }
         // One heading for all solutions, and the numbers start again: the exam is over. With a heading under each question there are more of them.
-        if (number === 1 && !asKey && found >= 5 && marks.at(-1).isKeyHead && marks.filter((m) => m.isKeyHead).length === 1) { closed = true; break; }
+        const isRepeat = isQuestion && !asKey && marks.at(-1)?.isKeyHead && number === marks.find((m) => m.kind === 'question')?.n;
+        if (isRepeat && (found >= 5 || lines[at - 1] === opener) && marks.filter((m) => m.isKeyHead).length === 1) { closed = true; break; }
+        if (!isQuestion && KEY_HEAD.test(line.text)) opener = line;
         marks.push({ page: pages.length - 1, y: gapAbove(line, sheet), kind: isQuestion ? 'question' : 'end', ...(!isQuestion && SOLVE.test(line.text) && { isSolution: true }), ...(!isQuestion && KEY_HEAD.test(line.text) && { isKeyHead: true }), ...(isQuestion && { n: number, part, ...(says && { says }) }), ...(heading && part !== before && { after: 'heading' }) });
         if (isQuestion) { found += 1; lastNumber = number; }
         else if ((found >= wanted && !marks.at(-1).isSolution && !marks.at(-1).after && !EMPTY_LINE.test(line.text)) || (PAPER_END.test(line.text) && found >= Math.min(5, wanted * 0.6))) { closed = true; break; }
       }
       if (!closed) others.forEach((line) => endAt(line, sheet));
     }
-  } finally { doc.close(); if (pictures) stopReading(); }
+  } catch (error) { doc.close(); throw error; } finally {
+    if (pictures) stopReading();
+    for (const early of ahead.values()) early.then((e) => e?.scan).then((s) => { if (s) s.sharp.width = 0; });
+    if (!asKey) doc.close();
+  }
+  if (passes.length) {
+    // The first pass with more than a line or two under each question holds the solutions.
+    const sizeOf = (list) => list.reduce((sum, m, i) => { const next = list[i + 1]; return sum + (m.kind !== 'question' || !next ? 0 : (next.page - m.page) * 1400 + next.y - m.y); }, 0) / list.filter((m) => m.kind === 'question').length;
+    const all = [...passes, [...marks]];
+    marks.splice(0, marks.length, ...(all.find((list) => sizeOf(list) > 70) || all.sort((a, b) => sizeOf(b) - sizeOf(a))[0]));
+  }
   addMissed(pages, marks, parts, closed && marks.at(-1)?.kind === 'end' ? marks.at(-1) : null, count);
   if (!asKey) wipeRepeats(pages);
-  return { pages, marks, text, parts, printed, blind, isPicture: pictures > 0, cutShort: Math.min(doc.count, to) - from >= MAX_PAGES && !closed, unread: doc.unread };
+  return { pages, marks, text, parts, printed, blind, isPicture: pictures > 0, cutShort: Math.min(doc.count, to) - from >= MAX_PAGES && !closed, unread: doc.unread,
+    ...(asKey ? { close: () => doc.close() } : { rest: restOf(pages, marks, text, { from, to, tail, stop, number, count: Math.min(doc.count, MAX_TEXT_PAGES), isPicture: pictures > 0 }) }) };
 }
 
-// The parts this paper really has, from what stands in each question. parts, printed: as readPaper gives them.
-export function partsOf(pages, marks, parts, printed, isPicture) {
+// A line of a table of answers: "Câu 1 2 3", "a b c d", "101 102 103", "Đáp án B A C".
+const TABLE = /N{3}|K{2}|abcd|C{3}|F{2}|t{3}|(?:N[CF]){2}/;
+
+// Where the exam is over and the key begins in the same file: { from, below, … } for readPaper, or null when nothing like a key comes after it.
+// With a solution under every question there is no such place.
+function restOf(pages, marks, text, { from, to, tail, stop, number, count, isPicture }) {
+  if (tail < Infinity) return { from: tail, to, tail, number, isRest: (l) => l.page >= tail };
+  const end = sortMarks(marks).at(-1);
+  if (end?.kind !== 'end' || marks.filter((m) => m.isSolution).length > 2) return null;
+  const at = pages[end.page];
+  const isRest = (l) => l.page > at.page || (l.page === at.page && l.y > end.y);
+  const lines = text.filter(isRest);
+  const isKey = (isPicture && at.page < Math.min(count, to)) || lines.some((l) => KEY_HEAD.test(l.text) || KEY_PART.test(l.text) || TABLE.test(signsOf(l).shape)) || lines.filter((l) => QUESTION.test(l.text)).length > 4;
+  const hasNumbers = lines.some((l) => QUESTION.test(l.text) || TABLE.test(signsOf(l).shape));
+  return isKey ? { from: Math.max(from, at.page), to, stop, below: end.y / at.canvas.height, isRest, hasNumbers } : null;
+}
+
+// The parts this paper really has, from what stands in each question. official: the parts of the subject. printed: as readPaper gives it.
+export function partsOf(pages, marks, official, printed, isPicture) {
   const questions = sortMarks(marks).filter((m) => m.kind === 'question');
-  return questions.length ? fitParts(questions, cutQuestions(pages, marks).map((q) => partByWords(q.words)), parts, { printed, unsure: isPicture }) : parts;
+  return questions.length ? fitParts(questions, cutQuestions(pages, marks).map((q) => partByWords(q.words)), official, { printed, unsure: isPicture }) : official;
 }
 
-// Pictures of single questions in the key, for answers that could not be read. A question whose start was not found is shown with its neighbors.
-function pictureIn(pages, marks, parts) {
+// Single questions as they stand in the key, for answers that could not be read. A question whose start was not found is shown with its neighbors.
+function questionIn(pages, marks, parts) {
   const { places } = planParts(marks.filter((m) => m.kind === 'question'), parts);
   const found = marks.filter((m) => m.kind === 'question');
   return (name) => {
     const [part, n] = [PART_ORDER.indexOf(name.split('-')[0]), Number(name.split('-')[1])];
     const next = places.findIndex((x) => x.part > part || (x.part === part && x.n > n));
     const at = (next < 0 ? places.length : next) - 1;
-    if (at < 0) return null;
+    if (at < 0) return [];
     const isThere = places[at].part === part && places[at].n === n;
     const mark = found[at];
     const end = (isThere ? marks.slice(marks.indexOf(mark) + 1).find((m) => !m.isSolution) : found[at + 1]) || endOf(pages);
-    if (end.page - mark.page > 2) return null;
-    return drawStrips(cutBetween(pages, mark, end).strips, true);
+    return end.page - mark.page > 2 ? [] : cutBetween(pages, mark, end).strips;
   };
 }
 
@@ -399,11 +496,11 @@ function areaIn(pages, marks) {
     const after = (m) => m.page > start.page || (m.page === start.page && m.y > start.y + from.line.height * 2);
     const ends = [next && { page: next.page, y: gapAbove(next.line, pages[next.page]) }, marks.find((m) => m.kind === 'question' && after(m)), { page: start.page, y: pages[start.page].canvas.height }].filter(Boolean);
     const end = ends.sort((a, b) => a.page - b.page || a.y - b.y)[0];
-    return drawStrips(cutBetween(pages, start, end).strips, true);
+    return cutBetween(pages, start, end).strips;
   };
   return (name) => {
     const part = PART_ORDER.indexOf(name.split('-')[0]);
-    if (!rows.length) return pages.length ? drawStrips(cutBetween(pages, { page: 0, y: 0 }, { page: 0, y: pages[0].canvas.height }).strips, true) : null;
+    if (!rows.length) return pages.length ? cutBetween(pages, { page: 0, y: 0 }, { page: 0, y: pages[0].canvas.height }).strips : [];
     if (areas.has(part)) return areas.get(part);
     const numberOf = (text) => { const n = (PART.exec(text) || KEY_PART.exec(text))?.[1].toLowerCase(); return n ? (Number(n) || n.length) - 1 : -1; };
     const own = rows.findIndex(({ line }) => numberOf(line.text) === part || partByHeading(line.text) === PART_ORDER[part]);
@@ -413,23 +510,89 @@ function areaIn(pages, marks) {
   };
 }
 
-// A separate answer file: its text, and the options marked in color or underlined.
+// Gives a function for the picture of one answer: its cells in the table and its solution, or all answers of its part when it is not found by itself.
+// solutionOf(name), areaOf(name): pieces of the pages. It takes the name, the places of the answer (see answer-reader.js), and brief: only the cells. null when there is nothing to show.
+function proofIn(solutionOf, areaOf) {
+  let large = {};        // the last page that was drawn larger
+  const enlarged = async (sheet) => {
+    if (large.sheet !== sheet) {
+      if (large.canvas) large.canvas.width = 0;
+      large = { sheet, canvas: await sheet.enlarge(PROOF_ZOOM) };
+    }
+    return large.canvas;
+  };
+  return async (name, boxes = [], brief = false) => {
+    const strips = [];
+    const solution = brief ? [] : solutionOf(name);
+    const cells = solution.length ? boxes.filter((b) => !b.isInside) : boxes;
+    for (const sheet of new Set(cells.map((b) => b.sheet))) {
+      const own = cells.filter((b) => b.sheet === sheet).map((b) => closed(b)).filter((b) => b.x1 - b.x0 > 8);     // not an empty place
+      const canvas = !own.length ? null : sheet.enlarge ? joinBoxes(await enlarged(sheet), own, PROOF_ZOOM) : joinBoxes(sheet.canvas, own);
+      if (canvas) strips.push({ canvas, left: 0, width: canvas.width, from: 0, to: canvas.height });
+    }
+    if (brief) return drawStrips(strips, true);
+    strips.push(...solution);
+    return drawStrips(strips.length ? strips : areaOf(name), true);
+  };
+}
+
+// The same for an exam with the answer under each question: what stands between the question and the next one.
+export function proofInside(pages, marks, parts) {
+  const sorted = sortMarks([...marks]);
+  const own = byName(sorted, parts);
+  const under = (name) => {
+    const at = sorted.indexOf(own.get(name));
+    const start = at < 0 ? null : sorted[at + 1];
+    if (start?.kind !== 'end' || !start.isSolution) return [];
+    return cutBetween(pages, start, sorted.slice(at + 2).find((m) => m.kind === 'question' || m.isSection) || endOf(pages)).strips;
+  };
+  return proofIn(under, () => []);
+}
+
+// Reads an answer that is a picture in the file: { value, isTyped }, or null. isTyped: a formula that says what it shows. Any other picture counts only when it reads the same in two sizes.
+export async function readBox(place, part) {
+  const { sheet, x0, x1, y0, y1 } = closed(place);
+  const typed = (sheet.formulas || []).filter((f) => f.x < x1 && f.x + f.w > x0 && f.y > y0 && f.y - f.h / 2 < y1).map((f) => f.str.replace(/[.;°]$/, ''));
+  if (typed.length === 1 && (part === 'choice' ? /^[A-D]$/ : /^[-−–]?\d+(?:[.,]\d+)?%?$/).test(typed[0])) return { value: typed[0], isTyped: true };
+  const box = { x0: Math.max(0, x0 + 2), x1: Math.min(sheet.canvas.width, x1 - 2, x0 + 260), y0: Math.max(0, y0 + 2), y1: Math.min(sheet.canvas.height, y1 - 2) };
+  if (box.x1 - box.x0 < 6 || box.y1 - box.y0 < 6) return null;
+  const drawn = async (zoom) => {
+    if (sheet.enlarge) return sheet.enlarge(zoom, box);
+    const { canvas, ctx } = newCanvas((box.x1 - box.x0) * zoom, (box.y1 - box.y0) * zoom);
+    ctx.drawImage(sheet.canvas, box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0, 0, 0, canvas.width, canvas.height);
+    return canvas;
+  };
+  const first = await readPrinted(await drawn(3), part);
+  return first !== null && first === await readPrinted(await drawn(4), part) ? { value: first, isTyped: false } : null;
+}
+
+// The answers of one exam: their text, and the options marked in color or underlined.
 // sheet: { pages, marks } of the exam it belongs to.
-// number: which exam it is, for a key that serves several.
-// pictureOf(name): that question as it stands in the key. areaOf(name): the answers of its whole part. The pages stay until close() is called.
-export async function readKeyFile(file, official, onProgress, sheet = null, number = null) {
-  const isShared = number && !Array.isArray(file) && hasExams((await readTextPages(file)).flat(), number);
-  const { pages, marks, text, parts, blind, isPicture } = await readPaper(file, official, onProgress, { asKey: true, ...(isShared && { number }) });
+// number: which exam it is, for a key that serves several. rest: the key stands at the end of the exam file itself, see readPaper.
+// proofOf: see proofIn. It works until close() is called, and so does readBox for the places in this key.
+export async function readKeyFile(file, official, onProgress, sheet = null, number = null, rest = null) {
+  const isShared = !rest && number && !Array.isArray(file) && hasExams((await readTextPages(file)).flat(), number);
+  const { pages, marks, text, parts, blind, isPicture, close } = await readPaper(file, official, onProgress, { asKey: true, ...(isShared && { number }), ...rest });
   sortMarks(marks);
   const exam = sheet && { pages: sheet.pages, marks: sortMarks([...sheet.marks]) };
+  // Questions from several papers go by their printed numbers, here too.
+  if (exam?.marks.some((m) => m.place)) {
+    const own = new Map(exam.marks.filter((m) => m.kind === 'question').map((m) => [m.n, m]));
+    marks.filter((m) => m.kind === 'question').forEach((m) => Object.assign(m, { part: own.get(m.n)?.part ?? 0, place: own.get(m.n)?.place ?? m.n, isFixed: true }));
+  }
   let hand = null;
   try { if (isPicture) hand = readHandMarks(pages, marks, parts, exam); } catch (error) { console.warn('Handwriting not read:', error); }
-  let solutions = new Map();
+  let strips = new Map();
   if (!isPicture) wipeRepeats(pages);
-  try { solutions = cutSolutions(pages, marks, parts, isPicture, exam); } catch (error) { console.warn('Solutions not cut:', error); }
-  const marked = takeMarkedOptions(pages, marks, parts, isPicture, exam);
-  return { text, blind, isPicture, marked: [...marked.choice, ...marked.truefalse].some(Boolean) ? marked : null, hand, solutions, pictureOf: pictureIn(pages, marks, parts), areaOf: areaIn(pages, marks), close: () => freePages(pages) };
+  try { strips = cutSolutions(pages, marks, parts, isPicture, exam); } catch (error) { console.warn('Solutions not cut:', error); }
+  const solutions = drawAll(strips);
+  const marked = takeMarkedOptions(pages, marks, parts, isPicture, exam, true);
+  const questionOf = questionIn(pages, marks, parts);
+  return { text, blind, isPicture, marked: [...marked.choice, ...marked.truefalse].some(Boolean) ? marked : null, hand, solutions, proofOf: proofIn((name) => strips.get(name) || questionOf(name), areaIn(pages, marks)), close: () => { close(); freePages(pages); } };
 }
+
+// The solutions as pictures.
+export const drawAll = (strips) => new Map([...strips].map(([name, list]) => [name, drawStrips(list, true)]));
 
 export const sortMarks = (marks) => marks.sort((a, b) => a.page - b.page || a.y - b.y);
 
@@ -456,6 +619,13 @@ const endOf = (pages) => ({ page: pages.length - 1, y: pages.at(-1).canvas.heigh
 // One piece per question: from its mark to the next one.
 export function cutQuestions(pages, marks) {
   return sortMarks([...marks]).flatMap((mark, i, all) => (mark.kind === 'question' ? [cutBetween(pages, mark, all[i + 1] || endOf(pages))] : []));
+}
+
+// The lines of each question and of everything under it, up to the next one. text: as readPaper gives it.
+export function linesUnder(pages, marks, text) {
+  const edges = sortMarks([...marks]).filter((m) => m.kind === 'question' || m.isSection);
+  const isAfter = (line, m) => { const page = pages.indexOf(line.sheet); return page > m.page || (page === m.page && line.y > m.y); };
+  return edges.flatMap((m, i) => (m.kind === 'question' ? [text.filter((l) => l.sheet && isAfter(l, m) && !(edges[i + 1] && isAfter(l, edges[i + 1])))] : []));
 }
 
 // small: for solutions, which are only looked at. WebP is about half the size, but not every browser can write it.
@@ -500,7 +670,7 @@ function isQuestionAgain(words, there, exam) {
 }
 
 // The solution of each question as a picture: what stands under "Lời giải", or the whole question when somebody solved it by hand on the paper.
-// name of the question -> picture. Questions with nothing but the answer are left out.
+// name of the question -> pieces of the pages. Questions with nothing but the answer are left out.
 export function cutSolutions(pages, marks, parts, isPicture, exam = null) {
   const out = new Map();
   if (!pages.length) return out;
@@ -517,7 +687,7 @@ export function cutSolutions(pages, marks, parts, isPicture, exam = null) {
     }
     if (start) {
       const { strips, words } = cutBetween(pages, start, end);
-      if (words.replace(SOLVE, '').replace(SOLVE, '').replace(/[^\p{L}\d]/gu, '').length > 12) out.set(name, drawStrips(strips, true));
+      if (words.replace(SOLVE, '').replace(SOLVE, '').replace(/[^\p{L}\d]/gu, '').length > 12) out.set(name, strips);
       continue;
     }
     const { strips, words } = cutBetween(pages, mark, end);
@@ -527,8 +697,8 @@ export function cutSolutions(pages, marks, parts, isPicture, exam = null) {
       const ink = penInk(strips, size);
       const enough = NOTES[name.split('-')[0]];
       // A figure in color hides how much was written, so such a question is kept.
-      if (ink > enough && (ink - before > enough || before > enough * 2)) out.set(name, drawStrips(strips, true));
-    } else if (words.length > 40 && !isQuestionAgain(words, printed?.get(name), exam)) out.set(name, drawStrips(strips, true));     // a file with solutions only
+      if (ink > enough && (ink - before > enough || before > enough * 2)) out.set(name, strips);
+    } else if (words.length > 40 && !isQuestionAgain(words, printed?.get(name), exam)) out.set(name, strips);     // a file with solutions only
   }
   return out;
 }

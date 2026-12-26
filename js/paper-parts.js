@@ -66,6 +66,7 @@ function byPart(marks) {
   const last = [0, 0, 0];
   let [part, printed, base] = [marks[0].part ?? 0, 0, 0];
   return marks.map((m) => {
+    if (m.place) return { part: m.part, n: m.place };
     if (m.isMoved) return { part: m.part, n: last[m.part] += 1 };
     const next = m.part ?? part;
     if (next !== part) { base = m.n > printed ? printed : 0; part = next; }
@@ -166,15 +167,46 @@ export function wholeParts(marks, parts, whole) {
   return Object.fromEntries(PART_ORDER.map((p) => [p, { ...parts[p], count: p === whole ? count : 0 }]));
 }
 
+// Whether a paper has no parts at all: multiple choice, true/false and short questions take turns under numbers that run on.
+export function areMixed(marks, kinds) {
+  const hasParts = marks.some((m, i) => ('heading' in m ? m.heading : m.part) > 0 || m.says || (i && m.n === 1));
+  const known = kinds.filter(Boolean);
+  const turns = known.filter((kind, i) => i && kind !== known[i - 1]).length;
+  return !hasParts && turns > Math.max(2, marks.length * 0.2);
+}
+
+// Whether these questions are better taken one by one than as a paper: there are only a few, or their numbers go up and down.
+export function areCollected(marks, kinds) {
+  const wild = marks.filter(({ n }, i) => i && n > 1 && marks[i - 1].n && (n <= marks[i - 1].n || n > marks[i - 1].n + 4)).length;
+  return marks.length < 8 || wild > marks.length * 0.2 || areMixed(marks, kinds);
+}
+
+// The parts of such a paper: every question is what its own words say. It keeps its printed number as long as no other has the same.
+export function collectedParts(marks, kinds, official) {
+  const usual = PART_ORDER.map((p) => [kinds.filter((k) => k === p).length, p]).sort((a, b) => b[0] - a[0])[0][1];
+  const isUnique = marks.every((m) => m.n) && new Set(marks.map((m) => m.n)).size === marks.length;
+  const last = [0, 0, 0];
+  marks.forEach((m, i) => {
+    if (!('heading' in m)) m.heading = m.part;
+    if (!m.isSet) m.part = PART_ORDER.indexOf(kinds[i] || usual);
+    last[m.part] += 1;
+    Object.assign(m, { isFixed: true, place: isUnique ? m.n : last[m.part] });
+  });
+  return Object.fromEntries(PART_ORDER.map((name, p) => [name, { ...official[name], count: Math.max(0, ...marks.filter((m) => m.part === p).map((m) => m.place)) }]));
+}
+
 const REORDERED = 1;        // short questions before the true/false ones
 const NEW_PART = 1.5;       // a new part without a heading or a new Câu 1 needs more than one odd question
 const LEFT_OUT = 0.5;       // a heading that starts no new part
 
 // Which parts this paper really has. Most papers are left as they are; one with only multiple choice, or with ten true/false questions, gets its own counts.
 // marks: question marks in reading order, says: what the heading above them says. kinds: partByWords of each.
-// parts: the official counts, printed: { 0: 18 } the counts printed under the headings. unsure: the words were read from a picture.
+// official: the parts of the subject, printed: { 0: 18 } the counts printed under the headings, which come first. unsure: the words were read from a picture.
 // Returns the parts for this paper. Marks get the part they now belong to; what was printed stays in "heading".
-export function fitParts(marks, kinds, parts, { printed = {}, unsure = false } = {}) {
+export function fitParts(marks, kinds, official, { printed = {}, unsure = false } = {}) {
+  const parts = Object.fromEntries(PART_ORDER.map((name, p) => [name, { ...official[name], count: printed[p] ?? official[name].count }]));
+  // A paper with other counts than usual: a part without a printed count has as many questions as there are.
+  const isOther = PART_ORDER.some((name) => parts[name].count !== official[name].count);
   const total = marks.length;
   if (marks.some((m) => m.isSet)) {     // the user said what kind each question is
     const { numbers } = planParts(marks, parts);
@@ -208,7 +240,7 @@ export function fitParts(marks, kinds, parts, { printed = {}, unsure = false } =
   const places = isNew ? best.places : plan;
   // A school exam with 20 choices instead of 18: more questions than the official count, numbered without a gap.
   const isLonger = PART_ORDER.some((name, p) => { const own = marks.filter((m, i) => plan[i] === p && m.n); return own.length > parts[name].count && own.every((m, i) => !i || m.n === own[i - 1].n + 1); });
-  if (!isNew && !isLonger && new Set(plan).size === PART_ORDER.length) return parts;
+  if (!isNew && !isLonger && !isOther && new Set(plan).size === PART_ORDER.length) return parts;
 
   // The number of the last question of each part, so one that was not found still leaves its place.
   const counts = [0, 0, 0];

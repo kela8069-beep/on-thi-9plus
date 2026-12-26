@@ -1,13 +1,25 @@
-// A mistake card is either a question from a pack (card.question) or one the user added by photo or text.
+// A mistake card is either a question from a pack (card.question) or one the user added by photo, file or text.
 // wrong: the last wrong answer to a question from a pack. mine: the same for one the user added, as text.
+// answerImage: a picture of the answer or the solution of a question the user added.
 // reason, note, noteImages: why it went wrong.
 import { cleanText } from './clean-text.js';
+import { newId } from './db.js';
 import { PARTS } from './exam-format.js';
 import { esc, figure, rich } from './html.js';
+import { levelOf } from './level.js';
+import { rightAnswer, showAnswer } from './paper-work.js';
 import { answerReview, questionBody, saidText } from './question.js';
+import { firstStep } from './schedule.js';
+
+// A card for a question that was cut out of a file. from: where it stood there, shown in lists. day: today.
+export const cardFrom = (q, { subject, from, day }) => ({
+  id: newId(), packId: null, sample: false, history: [], createdOn: day, ...firstStep(day), subject, part: q.part, text: from, image: q.image,
+  answer: q.unsolved ? '' : `Đáp án: ${showAnswer(q.part, rightAnswer(q))}`, answerImage: q.explainImage || null, mine: '',
+  topic: q.topic, level: levelOf(q), guessed: q.topic === 'khac' ? ['topic'] : [], reason: null, note: '', noteImages: [], updatedAt: Date.now(),
+});
 
 // Added by the user and still without an answer.
-export const isWaiting = (card) => !card.question && !card.answer;
+export const isWaiting = (card) => !card.question && !card.answer && !card.answerImage;
 export const hasReason = (card) => !!(card.reason || card.note || card.noteImages?.length);
 // Older notes were saved as they were pasted, so the text is repaired when shown too.
 const text = (value) => rich(cleanText(value));
@@ -29,7 +41,7 @@ export const cardFront = (card) => (card.question ? questionBody(card.question)
   : `${card.text ? `<div class="stem">${text(card.text)}</div>` : ''}${card.image ? `${figure(card.image, 'Ảnh câu hỏi')}` : ''}`);
 
 export const cardBack = (card, answer) => `${card.question ? answerReview(card.question, answer)
-  : `<div class="explain"><h3>Đáp án</h3><p>${card.answer ? text(card.answer) : 'Câu này chưa có đáp án. Vào Lỗi sai, bấm Sửa để điền.'}</p></div>`}
+  : `<div class="explain"><h3>Đáp án</h3>${isWaiting(card) ? '<p>Câu này chưa có đáp án. Vào Lỗi sai, bấm Sửa để điền.</p>' : ''}${card.answer ? `<p>${text(card.answer)}</p>` : ''}${card.answerImage ? figure(card.answerImage, 'Ảnh đáp án') : ''}</div>`}
   ${card.note || card.noteImages?.length ? `<div class="explain"><h3>Lý do sai bạn đã ghi</h3>${card.note ? `<p>${text(card.note)}</p>` : ''}${(card.noteImages || []).map((src) => figure(src, 'Ảnh kèm lý do sai')).join('')}</div>` : ''}`;
 
 // "short-3" is how the exams of the store count, "25" the ones the user imported.

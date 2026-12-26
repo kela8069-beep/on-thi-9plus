@@ -14,6 +14,7 @@ import { gradeView } from './views/grade.js';
 import { importView } from './views/import.js';
 import { progress } from './views/progress.js';
 import { pickView } from './views/pick.js';
+import { historyView } from './views/history.js';
 import { newsView } from './views/news.js';
 import { storeView } from './views/store.js';
 import { syncDaily } from './daily.js';
@@ -24,7 +25,7 @@ import { startSync, watchStatus } from './sync.js';
 
 // path: [screen, tab it belongs to]
 const ROUTES = {
-  '': [today, ''], luyen: [practice, 'luyen'], lam: [runView, 'luyen'], 'ket-qua': [result, 'luyen'], 'diem-giay': [paper, 'luyen'], 'cham-bai': [gradeView, 'luyen'], 'nhap-de': [importView, 'luyen'], 'de-moi': [newsView, 'luyen'], 'kho-de': [storeView, 'luyen'], 'chon-cau': [pickView, 'luyen'],
+  '': [today, ''], luyen: [practice, 'luyen'], lam: [runView, 'luyen'], 'ket-qua': [result, 'luyen'], 'diem-giay': [paper, 'luyen'], 'cham-bai': [gradeView, 'luyen'], 'lich-su': [historyView, 'luyen'], 'nhap-de': [importView, 'luyen'], 'de-moi': [newsView, 'luyen'], 'kho-de': [storeView, 'luyen'], 'chon-cau': [pickView, 'luyen'],
   'loi-sai': [mistakes, 'loi-sai'], 'them-loi': [mistakeForm, 'loi-sai'], 'on-lai': [review, 'loi-sai'],
   'chuyen-de': [topics, 'chuyen-de'], 'tien-bo': [progress, ''], 'cai-dat': [settings, 'cai-dat'], 'dong-bo': [syncView, 'cai-dat'],
 };
@@ -106,7 +107,7 @@ Promise.all([addBuiltIn(), syncDaily()]).then((added) => {
     stopSaying();
     toast(`Đồng bộ đang dừng. ${ERRORS[error]}`, true);
   });
-  return startSync(() => { dataChanged(); if (/^#?\/?(luyen|loi-sai|chuyen-de|tien-bo|\?|$)/.test(location.hash)) show({ keepScroll: true }); });
+  return startSync(() => { dataChanged(); if (/^#?\/?(luyen|lich-su|loi-sai|chuyen-de|tien-bo|\?|$)/.test(location.hash)) show({ keepScroll: true }); });
 }).catch((e) => console.warn('Sync did not start:', e.message));
 
 navigator.storage?.persist?.();     // asks the browser not to clear the data when space runs low

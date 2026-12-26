@@ -45,7 +45,9 @@ function painter(ctx, at, size) {
   const start = { pen: { color: '#000', width: 0 }, brush: null, font: { height: -16, name: '' }, align: 0, ink: '#000', x: 0, y: 0 };
   let now = { ...start };
   const saved = [];
+  const signs = [];        // every letter and digit: { char, x, y, em }
   let drawn = 0;
+  let strokes = 0;
   const trace = (points, close) => {
     ctx.beginPath();
     points.forEach((p, i) => { const [x, y] = at(...p); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
@@ -57,9 +59,18 @@ function painter(ctx, at, size) {
     ctx.lineWidth = Math.max(1.5, now.pen.width * size());
     ctx.stroke();
     drawn += 1;
+    strokes += 1;
   };
   const p = {
     get drawn() { return drawn; },
+    // What the drawing says when it is one plain row of signs, such as "−12" or "0,26". Empty for fractions, roots and powers.
+    get words() {
+      const all = signs.filter((s) => s.char.trim()).sort((a, b) => a.x - b.x);
+      if (!all.length || strokes) return '';
+      const em = Math.max(...all.map((s) => s.em));
+      const { y } = all.find((s) => s.em === em);
+      return all.every((s) => s.em > em * 0.85 && Math.abs(s.y - y) < em * 0.15) ? all.map((s) => s.char).join('') : '';
+    },
     add(o) { const i = objects.findIndex((x) => !x); objects[i < 0 ? objects.length : i] = o; },
     put(i, o) { objects[i] = o; },
     drop(i) { objects[i] = null; },
@@ -116,7 +127,8 @@ function painter(ctx, at, size) {
           piece(ctx);
           ctx.stroke();
           ctx.restore();
-        } else if (char) ctx.fillText(char, cx, cy);
+          strokes += 1;
+        } else if (char) { ctx.fillText(char, cx, cy); signs.push({ char, x: cx, y: cy, em }); }
         cx += steps ? (steps[i] || 0) * size() : ctx.measureText(char).width;
       });
       if (align & 1) now.x += wide / size();
@@ -173,7 +185,7 @@ function drawWmf(view, width, height) {
     }
     at += words * 2;
   }
-  return p.drawn ? canvas : null;
+  return p.drawn ? Object.assign(canvas, { words: p.words }) : null;
 }
 
 const STOCK = { 0: { brush: '#fff' }, 4: { brush: '#000' }, 5: { brush: null }, 6: { pen: { color: '#fff', width: 0 } }, 7: { pen: { color: '#000', width: 0 } }, 8: { pen: null } };
@@ -233,10 +245,10 @@ function drawEmf(view, width, height) {
     }
     at += bytes;
   }
-  return p.drawn ? canvas : null;
+  return p.drawn ? Object.assign(canvas, { words: p.words }) : null;
 }
 
-// bytes: the file. width, height: the size to draw, in pixels. Returns a canvas with a clear background, or null when there is nothing to show.
+// bytes: the file. width, height: the size to draw, in pixels. Returns a canvas with a clear background, or null when there is nothing to show. Its "words" tell what a simple formula says.
 export function drawMetafile(bytes, width, height) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   try {

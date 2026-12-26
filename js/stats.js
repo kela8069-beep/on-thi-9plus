@@ -11,7 +11,7 @@ const ENOUGH_FOR_PRACTICE = 3;
 const DAYS_BETWEEN_EXAMS = 5;
 
 export const real = (attempts) => attempts.filter((a) => !a.sample);
-const newestFirst = (a, b) => (a.on === b.on ? b.finishedAt - a.finishedAt : a.on < b.on ? 1 : -1);
+export const newestFirst = (a, b) => (a.on === b.on ? b.finishedAt - a.finishedAt : a.on < b.on ? 1 : -1);
 
 // Whole exams within the official time only: short practice sets say little about the real score.
 export const wholeExams = (attempts, subject) => real(attempts)

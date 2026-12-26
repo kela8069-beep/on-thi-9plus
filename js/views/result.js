@@ -72,7 +72,7 @@ export async function result(root, params) {
     ${review.length ? `<section><h2>${review.length} câu cần xem lại</h2><p class="hint">${bare ? 'Đề này không có trong app. Mở từng câu và chụp câu hỏi để app nhắc bạn làm lại.' : 'Các câu này đã vào sổ lỗi sai và sẽ quay lại từ ngày mai. Chọn lý do sai để biết nên sửa thói quen nào.'}</p>${review.map(row).join('')}</section>` : list.length ? '<p class="note">Không mất điểm câu nào.</p>' : ''}
     ${slow.length ? `<section><h2>${slow.length} câu đúng nhưng chậm</h2><p class="hint">Lâu hơn gấp rưỡi thời gian dự kiến. Xem lời giải để tìm cách ngắn hơn.</p>${slow.map(row).join('')}</section>` : ''}
     ${right.length ? `<section><h2>${right.length} câu làm tốt</h2>${right.map(row).join('')}</section>` : ''}
-    <div class="row"><a class="btn" href="#/">Về hôm nay</a><a class="btn quiet" href="#/luyen?mon=${attempt.subject}">Luyện tiếp</a><button class="btn text" id="remove">Xóa bài này</button></div>
+    <div class="row"><a class="btn" href="#/">Về hôm nay</a><a class="btn quiet" href="#/luyen?mon=${attempt.subject}">Luyện tiếp</a><a class="btn quiet" href="#/lich-su?mon=${attempt.subject}">Lịch sử làm đề</a><button class="btn text" id="remove">Xóa bài này</button></div>
   </main>`;
   typeset(root);
   bindLevelFields(root);
@@ -90,6 +90,6 @@ export async function result(root, params) {
   root.querySelector('#remove').addEventListener('click', async () => {
     if (!(await ask('Xóa điểm của bài này khỏi thống kê? Câu sai đã lưu vẫn được giữ.', 'Xóa bài', true))) return;
     await db.remove('attempts', attempt.id);
-    location.hash = '#/chuyen-de?mon=' + attempt.subject;
+    location.hash = '#/lich-su?mon=' + attempt.subject;
   });
 }

@@ -1,5 +1,5 @@
 // Own files: newest first, saved copy when offline. Libraries and fonts are pinned, so the saved copy is used first.
-const CACHE = 'on-thi-9plus-27';
+const CACHE = 'on-thi-9plus-28';
 const KATEX = 'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/';
 const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/';
 const FONT_CSS = 'https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;800&display=swap';
@@ -7,8 +7,8 @@ const LIBRARIES = ['https://cdn.jsdelivr.net', 'https://fonts.googleapis.com', '
 
 const OWN = [
   './', 'style.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png',
-  ...['answer-key', 'answer-pad', 'answer-reader', 'app', 'backup', 'built-in', 'card', 'chosen', 'clean-text', 'crop', 'daily', 'dates', 'day-grid', 'db', 'effects', 'exam-format', 'exam-kind', 'exam-split', 'exam-time', 'git-hub', 'hand-letters', 'hand-marks', 'hand-weights', 'html', 'keep-going', 'level', 'level-field', 'level-guess', 'line-chart', 'marked-options', 'metafile', 'move-exam', 'news', 'pack', 'paper-files', 'paper-pages', 'paper-parts', 'paper-source', 'paper-work', 'photo', 'pen-marks', 'photo-text', 'places', 'progress', 'question', 'question-lines', 'reminder', 'review-queue', 'run-clock', 'runs', 'schedule', 'scoring', 'share', 'start-check', 'stats', 'store', 'subject-guess', 'sync', 'sync-plan', 'topic-guess', 'unfinished', 'word-file', 'word-math'].map((n) => `js/${n}.js`),
-  ...['grade', 'import', 'mistake-form', 'mistakes', 'news', 'paper', 'pick', 'practice', 'progress', 'result', 'review', 'run', 'settings', 'store', 'sync', 'today', 'topics'].map((n) => `js/views/${n}.js`),
+  ...['answer-key', 'answer-pad', 'answer-reader', 'app', 'backup', 'built-in', 'card', 'chosen', 'clean-text', 'crop', 'daily', 'dates', 'day-grid', 'db', 'effects', 'exam-format', 'exam-kind', 'exam-split', 'exam-time', 'git-hub', 'hand-letters', 'hand-marks', 'hand-weights', 'history', 'html', 'keep-going', 'key-grid', 'key-proof', 'key-signs', 'key-solutions', 'key-tables', 'level', 'level-field', 'level-guess', 'line-chart', 'marked-options', 'metafile', 'move-exam', 'news', 'number-reader', 'pack', 'page-order', 'paper-files', 'paper-pages', 'paper-parts', 'paper-source', 'paper-work', 'photo', 'pen-marks', 'photo-text', 'places', 'progress', 'question', 'question-lines', 'reminder', 'review-queue', 'run-clock', 'runs', 'schedule', 'scoring', 'share', 'start-check', 'stats', 'store', 'subject-guess', 'sync', 'sync-plan', 'table-rows', 'topic-guess', 'unfinished', 'word-file', 'word-math'].map((n) => `js/${n}.js`),
+  ...['grade', 'history', 'import', 'mistake-form', 'mistakes', 'news', 'paper', 'pick', 'practice', 'progress', 'result', 'review', 'run', 'settings', 'store', 'sync', 'today', 'topics'].map((n) => `js/views/${n}.js`),
   'de-tu-soan/toan-01.json', 'de-chung/danh-sach.json', 'kho-de/danh-sach.json',
   ...['toan', 'ly', 'hoa', 'sinh'].map((n) => `cau-kho/${n}.json`),
   ...['toan', 'ly', 'hoa', 'sinh'].map((n) => `mau/${n}.json`),

@@ -10,25 +10,27 @@ import { compare } from './toan-01.check.js';
 import { circled, findRings, ringed } from '../js/pen-marks.js';
 import * as hand from '../js/hand-marks.js';
 import { cleanText } from '../js/clean-text.js';
-import { hasReason, wrongAnswers, wrongOf } from '../js/card.js';
+import { cardFrom, hasReason, isWaiting, wrongAnswers, wrongOf } from '../js/card.js';
 import { planSync } from '../js/sync-plan.js';
 import { blobSha } from '../js/git-hub.js';
+import { byMonth, examScores, pickRows, withTries } from '../js/history.js';
 import { moveFrame } from '../js/crop.js';
+import { pageOrder } from '../js/page-order.js';
 import { isKeyName, subjectIn, titleOf } from '../js/paper-files.js';
 import { splitExams } from '../js/exam-split.js';
 import { labeller, styleOf } from '../js/question-lines.js';
 import { fixStart, tidyKey } from '../js/photo-text.js';
-import { findAnswers, paperCode, readTyped, textLines } from '../js/answer-reader.js';
+import { findAnswers, findInEach, paperCode, readTyped, textLines } from '../js/answer-reader.js';
 import { guessLevel, guessLevelAlone } from '../js/level-guess.js';
 import { SHOW, readChoices, readShorts, readTrueFalse, showTrueFalse } from '../js/answer-key.js';
 import { paperKind } from '../js/news.js';
 import { DEFAULT_PLACES, byInterest, isTestSeason, isTrusted, joinCopies, placeOf } from '../js/paper-source.js';
 import { dailyQuestions } from '../js/daily.js';
-import { examFilter, examNumber, findMissed, fitParts, partByHeading, partByWords, partOfHeading, planParts, sectionOf, wholeParts } from '../js/paper-parts.js';
+import { areCollected, areMixed, collectedParts, examFilter, examNumber, findMissed, fitParts, partByHeading, partByWords, partOfHeading, planParts, sectionOf, wholeParts } from '../js/paper-parts.js';
 import { guessTopic } from '../js/topic-guess.js';
 import { checkPack, isSolved } from '../js/pack.js';
 import { expectedMs, isSlow, ownLevel, rateExam, showTime, splitByLevel } from '../js/level.js';
-import { pickQuestions } from '../js/runs.js';
+import { drawQuestions, pickQuestions } from '../js/runs.js';
 import { countOn, openClock, stopwatch, timeTaken } from '../js/run-clock.js';
 import { looksMisfiled, moveWork } from '../js/move-exam.js';
 import { guessSubject } from '../js/subject-guess.js';
@@ -143,6 +145,12 @@ is('chosen level moves the points', lossesByLevel(timed, 'toan', '2027-01-03', {
 const bank = [{ id: 'p', subject: 'toan', questions: [{ id: 'a', level: 1 }, { id: 'b', level: 3 }, { id: 'c', level: 4 }, { id: 'd' }] }];
 const ids = (level, ctx) => pickQuestions(bank, { subject: 'toan', level }, ctx).map((f) => f.question.id).join('');
 is('pick by level', [ids('hard'), ids('1'), ids('hard', { levels: { 'p/a': 3 } }), ids('mine', { personal: new Set(['p/d']) })], ['bc', 'a', 'abc', 'd']);
+const many = (part, n) => Array.from({ length: n }, (_, i) => ({ question: { id: `${part}${i}`, part } }));
+const drawn = (a, b, count) => { const list = drawQuestions([...many('choice', a), ...many('short', b)], ['choice', 'short'], count).map((f) => f.question); return [list.filter((q) => q.part === 'choice').length, list.filter((q) => q.part === 'short').length, new Set(list.map((q) => q.id)).size, list.map((q) => q.part[0]).join('').replace(/(.)\1+/g, '$1')]; };
+is('two kinds give half each', [drawn(60, 60, 40), drawn(60, 60, 5)], [[20, 20, 40, 'cs'], [3, 2, 5, 'cs']]);
+is('what one kind lacks comes from the other', [drawn(60, 5, 40), drawn(4, 60, 40), drawn(3, 4, 10)], [[35, 5, 40, 'cs'], [4, 36, 40, 'cs'], [3, 4, 7, 'cs']]);
+is('one kind or all kinds: by chance', [drawQuestions(many('choice', 50), ['choice'], 40).length, drawQuestions([...many('choice', 5), ...many('short', 5)], [], 40).length], [40, 10]);
+is('pick by kinds', [['choice'], ['choice', 'short'], []].map((parts) => pickQuestions([{ id: 'p', subject: 'toan', questions: [{ id: 'a', part: 'choice' }, { id: 'b', part: 'truefalse' }, { id: 'c', part: 'short' }] }], { subject: 'toan', parts }).map((f) => f.question.id).join('')), ['a', 'ac', 'abc']);
 is('level 5 refused', checkPack({ ...good, questions: [{ ...good.questions[0], level: 5 }] }).errors.length, 1);
 
 const written = await (await fetch('../de-tu-soan/toan-01.json')).json();
@@ -199,6 +207,8 @@ is('key shared by several paper codes', readKey(byCode, '102'), KEY);
 is('answers on the line of the part heading', readKey('ĐÁP ÁN\nPHẦN I. 1.B 2.A 3.D 4.C\nPHẦN II. Câu 1: a) Đúng b) Sai c) Đúng d) Sai\nPHẦN III: Câu 1: 5 Câu 2: 0,25'), 'BADC???????? / ĐSĐS ???? ???? ???? / 5; 0,25; ?; ?; ?; ?');
 is('shared key needs the code', [readKey(byCode).includes('B'), findAnswers(textLines(byCode), TOAN).codes], [false, ['101', '102', '103']]);
 is('answers of another code are left out', readKey('Mã đề 101\n1.B 2.A 3.C\nMã đề 102\n1.D 2.D 3.D', '101').slice(0, 12), 'BAC?????????');
+is('the letter after the number of the question counts, not the ones that are explained', findAnswers(textLines('LỜI GIẢI PHẦN I\nCâu 1. D. Phương án A là phân li độc lập, B là đồng trội.\nCâu 2. C. Đáp án D là phả hệ.\nCâu 3. A sai vì thừa một đoạn. Chọn B.\nCâu 4. Phương án C là đáp án đúng.'), TOAN).choice.slice(0, 4).join(''), 'DCBC');
+is('a heading of the solutions names the part', [...findAnswers(textLines('ĐÁP ÁN\nPHẦN III\nCâu 1: 5\nCâu 2: 8,3\nLời giải Phần II\nCâu 2.\na) Đúng.\nb) Sai.\nc) Đúng.\nd) Sai. Kết quả 0,41'), TOAN).doubts], []);
 is('two different answers are flagged', [...findAnswers(textLines('ĐÁP ÁN\n1.B 2.A 3.C\nCâu 2. Ta có\nChọn D'), TOAN).doubts], ['choice-2']);
 is('data tables are not answers', readKey('Câu 8. Bảng số liệu ghép nhóm\n1 2 3 4 5\n5 8 3 2 6\nĐiểm 1 2 3 4\nTần số 4 6 7 8\nA. 10 B. 40 C. 50 D. 12'), '???????????? / ???? ???? ???? ???? / ?; ?; ?; ?; ?; ?');
 is('code of the paper', [paperCode(textLines('SỞ GD\nMã đề thi 0102\nCâu 1. X')), paperCode(textLines('ĐỀ SỐ 3\nCâu 1. X')), paperCode(textLines('Câu 1. X'))], ['102', '#3', null]);
@@ -236,6 +246,7 @@ is('subject of a paper', [subjectIn('a.pdf', textLines('MÔN: Toán - Khối 12'
   const body = 'Ở một loài thực vật, xét hai cặp gene?';
   is('other ways to number questions', [marked([`Câu 1 ${body}`, `Câu 2 – ${body}`, `Câu hỏi 3: ${body}`, `Cau 4, ${body}`]), marked([1, 2, 3, 4, 5].map((n) => `Bài ${n}. ${body}`)), marked([1, 2, 3, 4, 5, 6].flatMap((n) => [`${n}. ${body}`, 'A. Một B. Hai C. Ba D. Bốn'])).filter((t) => !t.startsWith('A'))],
     [['Câu 1. Ở', 'Câu 2. Ở', 'Câu 3. Ở', 'Câu 4. Ở'], [1, 2, 3, 4, 5].map((n) => `Câu ${n}. Ở`), [1, 2, 3, 4, 5, 6].map((n) => `Câu ${n}. Ở`)]);
+  is('the sign stands before the number', marked([`Câu 1. ${body}`, `Câu 2. ${body}`, `Câu . 3 các cấu hình sau, có bao nhiêu cấu hình đúng?`, `Câu. 4 ${body}`]).slice(2), ['Câu 3. c', 'Câu 4. Ở']);
   is('a sentence that names a question', marked([`Câu 1. ${body}`, `Câu 2. ${body}`, `Câu 3. ${body}`, 'Câu 4 và câu 5 dùng chung các dữ kiện sau đây.'])[3], 'Câu 4 và');
   is('headings of parts', ['II. TRẮC NGHIỆM ĐÚNG SAI', 'PHẦN III', 'B. TỰ LUẬN (3 điểm)', 'A. Đúng, sai', 'Câu trắc nghiệm nào sau đây đúng?'].map(sectionOf), [{ index: null, kind: 'truefalse' }, { index: 2, kind: null }, { index: null, kind: 'essay' }, null, null]);
   is('number of an exam', ['ĐỀ SỐ 1', 'ĐỀ THI THỬ CUỐI KÌ I – ĐỀ SỐ 2', 'LỜI GIẢI CHI TIẾT ĐỀ 03', 'Đáp án đề số 4:', 'Đề số 1 gồm 4 trang', 'Câu 1. Đề 2'].map(examNumber), [1, 2, 3, 4, null, null]);
@@ -364,12 +375,31 @@ is('streak of study days', (() => { const d = studyDays([{ on: '2027-01-01', kin
   is('a usual paper stays as it is', [fit(full, [...mc(18), ...tf(4), ...sh(6)]), fit(full, [...mc(15), ...sh(3), ...tf(2), ...sh(8)]), fit(plain(without(27)), [...mc(18), ...tf(4), ...sh(5)]), fit(Array(28).fill({}), Array(28).fill(null))], ['18 4 6', '18 4 6', '18 4 5', '18 4 6']);
   is('options that are pictures do not make a new part', fit(plain(row(1, 40)), [...mc(20), ...sh(2), ...mc(18)]), '40 0 0');
   is('a school exam with more choices than usual', Object.values(fitParts([...row(1, 20, 0), ...row(1, 4, 1), ...row(1, 2, 2)], [...mc(20), ...tf(4), ...sh(2)], parts)).map((p) => p.count), [20, 4, 2]);
+  is('a school exam that prints the count of one part only', Object.values(fitParts([...row(1, 20, 0), ...row(1, 4, 1), ...row(1, 2, 2)], [...mc(20), ...tf(4), ...sh(2)], parts, { printed: { 0: 20 } })).map((p) => p.count), [20, 4, 2]);
+  is('a printed count that is not reached', Object.values(fitParts([...row(1, 18, 0), ...row(1, 4, 1), ...row(1, 5, 2)], [...mc(18), ...tf(4), ...sh(5)], parts, { printed: { 0: 18, 1: 4, 2: 6 } })).map((p) => p.count), [18, 4, 6]);
   is('a missing question leaves its place', planParts(row(1, 40).filter((m) => m.n !== 7), fitParts(row(1, 40).filter((m) => m.n !== 7), mc(39), parts)).gaps, [{ part: 'choice', n: 7 }]);
   is('kind by words', ['Chọn câu đúng. A. Một B. Hai C. Ba D. Bốn', 'Đúng hay sai? a) Một b) Hai c) Ba d) Bốn', 'Có bao nhiêu cá thể trong quần thể?', 'Câu 5'].map(partByWords), ['choice', 'truefalse', 'short', null]);
   is('kind by heading', ['PHẦN II. Câu trắc nghiệm đúng sai', 'PHẦN I. TRẢ LỜI NGẮN', 'PHẦN I. Câu trắc nghiệm nhiều phương án lựa chọn', 'PHẦN II'].map(partByHeading), ['truefalse', 'short', 'choice', null]);
+  const key = (text, p) => findAnswers(textLines(text), p);
+  // Questions gathered from several papers
+  const at = (...numbers) => numbers.map((n) => ({ n }));
+  const mixed = ['choice', 'truefalse', 'short', 'choice', 'choice', 'short', 'truefalse', 'choice', 'choice'];
+  is('gathered questions', [areCollected(at(17, 3, 22), mc(3)), areCollected(at(17, 3, 22, 8, 11, 25, 6, 14, 28, 9), mc(10)), areCollected(plain(row(1, 9)), mixed)], [true, true, true]);
+  is('a paper is not a gathering', [areCollected(full, [...mc(18), ...tf(4), ...sh(6)]), areCollected(plain(row(1, 40)), mc(40)), areCollected(full.filter((_, i) => i % 5), [...mc(14), ...tf(3), ...sh(5)]), areCollected([...row(1, 12, 0), ...row(1, 4, 1), ...row(1, 6, 2)], [...mc(12), ...tf(4), ...sh(6)])], [false, false, false, false]);
+  is('kinds that take turns', [areMixed(plain(row(1, 9)), mixed), areMixed(full, [...mc(18), ...tf(4), ...sh(6)]), areMixed(plain(row(1, 28)), [...mc(18), ...tf(4), ...sh(6)])], [true, false, false]);
+  const gathered = (marks, kinds) => { const p = collectedParts(marks, kinds, parts); return [marks.map((m) => `${m.part}-${m.place}`).join(' '), Object.values(p).map((x) => x.count)]; };
+  is('gathered questions keep their numbers', gathered(at(17, 3, 22), ['choice', 'truefalse', null]), ['0-17 1-3 0-22', [22, 3, 0]]);
+  is('the same number twice: counted anew', gathered(at(17, 17, 8), ['choice', 'choice', 'short']), ['0-1 0-2 2-1', [2, 0, 1]]);
+  is('points are no answer', [key('ĐÁP ÁN PHẦN III\nCâu 1 (0,5 điểm). Đáp số: 12\nCâu 2: (2,5 điểm)\nCâu 3 [0,25đ]: 7', parts).short.slice(0, 3)], [['12', null, '7']]);
+  is('two different numbers in one solution', [...key('ĐÁP ÁN PHẦN III\nCâu 1. Đáp số: 3\nVậy R có 3 lớp\nĐáp số: 1\nCâu 2. Đáp số: 5\nVậy là 5. Đáp án: 5', parts).doubts], ['short-1']);
+  const lines = (...texts) => texts.flatMap((t, i) => textLines(t).map((l) => ({ ...l, y: i * 20 })));
+  const each = findInEach([{ part: 'choice', n: 17, lines: lines('Câu 17. Chất nào là ester?', 'A. a B. b C. c D. d', 'Chọn B') }, { part: 'short', n: 22, lines: lines('Câu 22. Tính m.', 'Đáp án: 12,5') }, { part: 'choice', n: 8, lines: lines('Câu 8. Chất nào tan?', 'A. a B. b C. c D. d') }, { part: 'choice', n: 9, lines: [] }]);
+  is('each gathered question is read alone', [each.choice[16], each.short[21], each.choice[7] ?? null, each.choice[8] ?? null], ['B', '12,5', null, null]);
+  const own = (more) => cardFrom({ part: 'choice', image: 'x', answer: 'B', topic: 'ester-lipid', level: 3, ...more }, { subject: 'hoa', from: 'Trắc nghiệm câu 17', day: '2026-12-26' });
+  is('a card from a file', [own({}).answer, own({}).text, own({}).createdOn, own({}).dueOn > '2026-12-26', isWaiting(own({}))], ['Đáp án: B', 'Trắc nghiệm câu 17', '2026-12-26', true, false]);
+  is('without an answer it waits for one, unless there is a picture', [isWaiting(own({ unsolved: true })), isWaiting(own({ unsolved: true, explainImage: 'y' })), own({ unsolved: true, topic: 'khac' }).guessed], [true, false, ['topic']]);
   const two = fitParts([...row(1, 12, 0), ...row(1, 3, 1)], [...mc(12), ...sh(3)], parts);
   is('PHẦN II without true/false questions', [partOfHeading(1, two), partOfHeading(1, parts), partOfHeading(0, wholeParts(row(1, 10), parts, 'short'))], [2, 1, 2]);
-  const key = (text, p) => findAnswers(textLines(text), p);
   is('key of a paper with one kind', [key(`ĐÁP ÁN\n${Array.from({ length: 40 }, (_, i) => `${i + 1}.${'ABCD'[i % 4]}`).join(' ')}`, wholeParts(row(1, 40), parts, 'choice')).choice.filter(Boolean).length, key('ĐÁP ÁN\n1. 45  2. 30  3. 0,5', wholeParts(row(1, 3), parts, 'short')).short, key('PHẦN II\nCâu 1: 45; Câu 2: 7', two).short], [40, ['45', '30', '0,5'], ['45', '7', null]]);
   is('missed line found again', [hit(19, 'Câu 2 Cho các phát biểu')?.n, hit(19, 'Mã đề 101 Câu 2. Cho')?.part, hit(27, 'Câu 6: Tính')?.n, hit(19, 'như ở câu 2.'), hit(19, 'Câu 21. Cho')], [2, 1, 6, null, null]);
 }
@@ -424,7 +454,7 @@ const wordPaper = docx({
 });
 const read = await readPaper(wordPaper, small);
 is('Word file: questions found', read.marks.filter((m) => m.kind === 'question').map((m) => [m.part, m.n]), [[0, 1], [0, 2], [0, 3], [0, 4], [1, 1], [2, 1]]);
-is('Word file: numbers and small text stay in the line', read.pages[0].lines.find((l) => l.text.startsWith('Câu 2')).text.startsWith('Câu 2. Nội dung H2O1x'), true);
+is('Word file: numbers, small text and fractions stay in the line', read.pages[0].lines.find((l) => l.text.startsWith('Câu 2')).text.startsWith('Câu 2. Nội dung H2O1/x'), true);
 const shown = takeMarkedOptions(read.pages, read.marks, small);
 is('Word file: highlighted answers', [shown.choice.join(''), shown.truefalse], ['BADC', [[true, false, true, false]]]);
 is('Word file: no highlight is left', (() => { const c = read.pages[0].canvas; const { data } = c.getContext('2d').getImageData(0, 0, c.width, c.height); for (let i = 0; i < data.length; i += 4) if (Math.max(data[i], data[i + 1], data[i + 2]) - Math.min(data[i], data[i + 1], data[i + 2]) > 40) return false; return true; })(), true);
@@ -529,6 +559,26 @@ is('"phản ứng" is not pH', [guessTopic('hoa', 'Phản ứng của glucose v�
   is('mistakes move with it', done.cards.map((c) => [c.id, c.subject, c.topic, c.question.topic, c.note, c.updatedAt]), [['p/11', 'hoa', 'polymer', 'polymer', 'x', 5]]);
   is('a mixed set keeps what was answered', [done.run.subject, done.run.pos, done.run.items.map((i) => [i.packId, i.subject ?? null])], ['toan', 1, [['p', 'hoa'], ['other', null]]]);
   is('a set of that exam alone moves whole', moveWork(pack, 'toan', { ...work, run: { ...work.run, items: work.run.items.slice(0, 2) } }).run.subject, 'hoa');
+}
+
+{ // Pages of a PDF in the wrong order
+  const pages = (...list) => list.map((numbers) => numbers.map((n) => ({ text: n ? `Câu ${n}. Tính` : '---- HẾT ----' })));
+  is('pages in order stay', pageOrder(pages([1, 2, 3], [4, 5, 1], [2, 0], [1, 2, 3], [4, 5, 1, 2])), null);
+  is('the end of the solutions came too early', pageOrder(pages([1, 2, 3], [2, 3], [0], [4, 5, 1], [2, 3, 0], [], [1, 2, 3, 4, 5], [1])), [0, 3, 4, 5, 6, 7, 1, 2]);
+  is('two pages changed places', pageOrder(pages([1, 2], [5, 6], [3, 4], [7, 0])), [0, 2, 1, 3]);
+  is('a number that is missing moves nothing', pageOrder(pages([1, 2, 3], [5, 6], [7, 8, 0])), null);
+}
+
+{ // History
+  const work = (id, on, score, more = {}) => ({ id, on, finishedAt: Date.parse(on), title: `Đề ${id}`, subject: 'sinh', kind: 'exam', full: true, packId: 'p', score, max: 10, answers: [], ...more });
+  const rows = withTries([work('b', '2026-12-20', 8), work('a', '2026-11-30', 7), work('c', '2026-12-21', 0, { max: 0 }), work('d', '2026-12-22', 7.5), work('e', '2026-12-23', 9, { kind: 'practice', full: false, packId: null }), work('f', '2026-12-24', 6, { subject: 'toan', packId: 'q' })]);
+  is('history is newest first', rows.map((r) => r.attempt.id), ['f', 'e', 'd', 'c', 'b', 'a']);
+  is('tries of one exam are counted', rows.map((r) => r.no), [1, 1, 4, 3, 2, 1]);
+  is('a try is compared with the last scored one', rows.map((r) => r.change), [null, null, -0.5, null, 1, null]);
+  is('history by exam, subject, kind and name', [{ packId: 'p' }, { subject: 'toan' }, { kind: 'practice' }, { text: 'de b' }].map((f) => pickRows(rows, f).map((r) => r.attempt.id).join('')), ['dcba', 'f', 'e', 'b']);
+  is('history by month', byMonth(rows).map(([m, list]) => [m, list.length]), [['2026-12', 5], ['2026-11', 1]]);
+  is('scores of whole exams', examScores(pickRows(rows, { subject: 'sinh' })), { count: 3, average: 7.5, best: 8 });
+  is('no whole exam, no average', examScores(pickRows(rows, { kind: 'practice' })), null);
 }
 
 lines.push('', failed ? `${failed} FAILED` : `All passed`);

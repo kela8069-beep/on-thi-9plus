@@ -32,7 +32,8 @@ function findLine(at, sheetPages, pages, there) {
   const text = plainText(at.line.text);
   const starts = best.line.items.flatMap((item) => {
     const word = plainText(item.str).replace(/[^a-z0-9]/g, '');
-    const i = word.length > 1 ? text.search(new RegExp(`(?<![a-z0-9])${word}(?![a-z0-9])`)) : -1;
+    const whole = word.length > 1 ? new RegExp(`(^|[^a-z0-9])${word}(?![a-z0-9])`).exec(text) : null;     // older iPhones know no lookbehind
+    const i = whole ? whole.index + whole[1].length : -1;
     return i > 0 && i < 40 && text.indexOf(word, i + 1) < 0 ? [{ i, x: item.x - (i / text.length) * width * size }] : [];
   }).sort((a, b) => a.i - b.i);
   return starts.length ? { x: starts[0].x, y: best.line.y, h: at.line.items[0].h * size, page: best.page, left } : null;

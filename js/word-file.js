@@ -133,6 +133,7 @@ class WordFile {
     if (!canvas) { this.unread += 1; return Object.assign(this.make('span', 'lost'), { textContent: 'Hình trong file Word này app chưa đọc được' }); }
     const box = this.make('span', 'pic', `width:${width}px;aspect-ratio:${width}/${height}`);
     this.pictures.set(box, canvas);
+    if (canvas.words && canvas.words.length <= 16) box.dataset.words = canvas.words;
     return box;
   }
 
@@ -405,21 +406,30 @@ function setTabs(sheet) {
   });
 }
 
-// The words of one block as text items, the way a PDF gives them.
-function wordsIn(block, origin, scale) {
+// The text of an element with a space where the page shows one, and the place of every sign in it. Fractions and powers are written "1/2" and "10^2".
+// withFormulas: simple formulas that are pictures are read, too.
+function textIn(block, withFormulas = false) {
   const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
   const places = [];
   let text = '';
-  let cell = null;
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (node.nodeType === 1) {
+      const parent = node.parentNode.localName;
+      const sign = node.previousElementSibling && (parent === 'mfrac' ? '/' : parent === 'msup' ? '^' : '') || (node.localName === 'sup' && /\d$/.test(text) ? '^' : '');
+      if (sign && places.at(-1)) { text += sign; places.push(places.at(-1)); }
+      if (withFormulas && node.dataset?.words) { text += ` ${node.dataset.words}`; places.push(...Array(node.dataset.words.length + 1).fill(null)); }
       if (['tab', 'pic', 'p'].includes(node.className) || node.localName === 'br' || node.localName === 'td') { text += ' '; places.push(null); }
-      if (node.localName === 'td') cell = node;
       continue;
     }
     for (let i = 0; i < node.data.length; i++) places.push({ node, i });
     text += node.data;
   }
+  return { text, places };
+}
+
+// The words of one block as text items, the way a PDF gives them.
+function wordsIn(block, origin, scale) {
+  const { text, places } = textIn(block);
   const items = [];
   for (const m of text.matchAll(/\S+/g)) {
     const [a, b] = [places[m.index], places[m.index + m[0].length - 1]];
@@ -440,6 +450,35 @@ function wordsIn(block, origin, scale) {
   return items;
 }
 
+// The simple formulas that are pictures, as items in the lines they stand in.
+// words: what wordsIn gave for the same block.
+function formulasIn(block, words, origin, scale) {
+  return [...block.querySelectorAll('[data-words]')].map((box) => {
+    const r = box.getBoundingClientRect();
+    const x = (r.left - origin.left) * scale;
+    const beside = words.filter((w) => w.top < r.bottom && w.bottom > r.top).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
+    return { str: box.dataset.words, x, w: r.width * scale, h: beside?.h ?? r.height * scale * 0.7, y: beside?.y ?? (r.top - origin.top + r.height * 0.75) * scale, top: r.top, bottom: r.bottom };
+  });
+}
+
+// The rows of a table for table-rows.js. A cell that spans several rows is in each of them.
+function rowsIn(table, origin, scale) {
+  const open = [];
+  return [...table.rows].flatMap((tr) => {
+    const { top, bottom } = tr.getBoundingClientRect();
+    const own = [...tr.cells].map((td) => ({ td, last: tr.rowIndex + td.rowSpan - 1 }));
+    const all = [...open.filter((c) => c.last >= tr.rowIndex), ...own];
+    open.push(...own.filter((c) => c.last > tr.rowIndex));
+    if (all.some(({ td }) => td.querySelector('table'))) return [];
+    const cells = all.map(({ td }) => {
+      const r = td.getBoundingClientRect();
+      const isPicture = !!td.querySelector('.pic:not([data-words]), .group, svg');
+      return { x: (r.left - origin.left) * scale, w: r.width * scale, top: (r.top - origin.top) * scale, bottom: (r.bottom - origin.top) * scale, str: textIn(td, true).text.normalize('NFC').replace(/\s+/g, ' ').trim(), ...(isPicture && { isPicture }) };
+    });
+    return [{ top: (top - origin.top) * scale, bottom: (bottom - origin.top) * scale, cells: cells.sort((a, b) => a.x - b.x) }];
+  });
+}
+
 async function paint(ctx, blocks, pictures, top, width, height, scale, sheetWidth) {
   for (const [box, canvas] of pictures) {
     if (!blocks.some((b) => b.contains(box))) continue;
@@ -458,6 +497,7 @@ async function paint(ctx, blocks, pictures, top, width, height, scale, sheetWidt
 }
 
 // Returns { count, page(n), close() }: page(n) gives the lines of a page and draws it on demand. unread: pictures that could not be shown.
+// isBare: the file holds only pictures, such as screenshots of questions. Then tops tells where they begin on the page.
 export async function openWord(file, pageWidth) {
   const word = await new WordFile(await unzip(file)).open();
   const host = document.createElement('div');
@@ -482,14 +522,21 @@ export async function openWord(file, pageWidth) {
       page.bottom = r.bottom;
     }
     const pad = 20;
+    const isBare = word.pictures.size > 0 && sheet.textContent.replace(/[^\p{L}]/gu, '').length < 80 && !/c[âa]u\s*\d/i.test(sheet.textContent);
     return {
       count: pages.length,
       unread: word.unread,
+      isBare,
       page(n) {
         const { blocks, top, left, bottom } = pages[n - 1];
         const origin = { left, top: top - pad };
+        const words = blocks.map((b) => wordsIn(b, origin, scale));
         return {
-          items: blocks.flatMap((b) => wordsIn(b, origin, scale)),
+          items: words.flat(),
+          tops: () => [...word.pictures.keys()].filter((box) => blocks.some((b) => b.contains(box))).map((box) => box.getBoundingClientRect())
+            .filter((r) => r.width > sheetWidth * 0.4 && r.height > 40).map((r) => Math.round((r.top - origin.top) * scale)).sort((a, b) => a - b),
+          formulas: () => blocks.flatMap((b, i) => formulasIn(b, words[i], origin, scale)),
+          rows: () => blocks.filter((b) => b.localName === 'table').flatMap((b) => rowsIn(b, origin, scale)),
           width: pageWidth,
           height: Math.round((bottom - top + pad * 2) * scale),
           async draw(ctx) {

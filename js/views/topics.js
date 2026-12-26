@@ -8,8 +8,9 @@ import { RECENT_DAYS, hardForMe, lossesByLevel, lossesByPart, lossesByTopic, rea
 import { getRun, pickQuestions, startPractice } from '../runs.js';
 import { cardTitle } from '../card.js';
 import { outOfTen } from '../scoring.js';
+import { WORK_KINDS } from '../history.js';
 
-const KIND = { exam: 'Thi thử', practice: 'Luyện', paper: 'Đề giấy' };
+const RECENT_WORK = 10;
 
 const bars = (rows, unit) => {
   const top = Math.max(...rows.map((r) => r.value), 0.01);
@@ -55,7 +56,7 @@ export async function topics(root, params) {
     ${reasons.length ? `<section><h2>Theo lý do sai</h2>${bars(reasons, 'câu')}</section>` : ''}
     ${open.size ? `<section><h2>Câu sai đang ôn</h2><p>${[...open].sort((a, b) => b[1] - a[1]).map(([t, n]) => `${esc(topicName(subject, t))}: ${n}`).join('. ')}.</p></section>` : ''}
     ${byTopic.length && untouched.length ? `<section><h2>Chưa luyện trong ${RECENT_DAYS} ngày</h2><p>${untouched.map((t) => esc(topicName(subject, t))).join('. ')}.</p></section>` : ''}
-    ${history.length ? `<section><h2>Bài đã làm</h2><table class="parts"><thead><tr><th>Ngày</th><th>Bài</th><th>Loại</th><th>Điểm</th></tr></thead><tbody>${history.slice(0, 30).map((a) => `<tr><td>${showDate(a.on)}</td><td><a href="#/ket-qua?id=${encodeURIComponent(a.id)}">${esc(a.title)}</a></td><td>${KIND[a.kind] || ''}</td><td>${a.max || !a.waiting?.length ? num(outOfTen(a)) : 'Chờ đáp án'}</td></tr>`).join('')}</tbody></table></section>` : ''}
+    ${history.length ? `<section><div class="head"><h2>Bài làm gần đây</h2><a class="btn quiet" href="#/lich-su?mon=${subject}">Xem toàn bộ lịch sử</a></div><table class="parts"><thead><tr><th>Ngày</th><th>Bài</th><th>Loại</th><th>Điểm</th></tr></thead><tbody>${history.slice(0, RECENT_WORK).map((a) => `<tr><td>${showDate(a.on)}</td><td><a href="#/ket-qua?id=${encodeURIComponent(a.id)}">${esc(a.title)}</a></td><td>${WORK_KINDS[a.kind] || ''}</td><td>${a.max || !a.waiting?.length ? num(outOfTen(a)) : 'Chờ đáp án'}</td></tr>`).join('')}</tbody></table></section>` : ''}
   </main>`;
 
   const drill = async (filter) => {

@@ -81,6 +81,7 @@ textarea { resize: vertical; }
 input[type=radio], input[type=checkbox] { accent-color: var(--violet); width: 20px; height: 20px; flex: none; margin: 0; }
 .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; align-items: end; }
 .filters + .hint { margin-top: 8px; }
+@media (max-width: 520px) { #drill .field:nth-of-type(-n+2) { grid-column: 1 / -1; } }
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
 .tabs a { padding: 10px 18px; font-weight: 600; text-decoration: none; color: var(--soft); border-bottom: 3px solid transparent; margin-bottom: -1px; }
 .tabs a[aria-current] { color: var(--violet); border-color: var(--violet); }
@@ -211,6 +212,7 @@ dialog::backdrop { background: #1d1730a6; }
 .field.inline select { width: auto; }
 .head h2 { margin-bottom: 0; }
 .head + .list, .head + .hint { margin-top: 8px; }
+.mark-small { color: var(--violet); font-size: 20px; }
 .list .exam h3 { font-weight: 400; }
 .list .exam.key h3 { font-weight: 800; }
 .list .exam.key h3 span { background: linear-gradient(transparent 55%, var(--marker) 55%); }
@@ -248,6 +250,7 @@ dialog::backdrop { background: #1d1730a6; }
 
 /* Choosing single questions */
 #pick > .hint { margin-bottom: 12px; }
+#pick .kinds { margin-top: 8px; }
 .pick-list { margin-top: 12px; }
 .pick-list li { flex-wrap: wrap; padding: 6px 0; gap: 4px 8px; }
 .pick-list .check { flex: 1 1 0; min-width: 0; padding: 6px 0; cursor: pointer; }
@@ -353,7 +356,7 @@ dialog::backdrop { background: #1d1730a6; }
 /* Marking a paper exam */
 #shape { margin-top: 14px; }
 #shape legend { margin-bottom: 6px; font-weight: 600; }
-#shape .btn[aria-pressed="true"] { background: var(--violet); color: var(--on-violet); }
+#shape .btn[aria-pressed="true"], #pick .btn[aria-pressed="true"] { background: var(--violet); color: var(--on-violet); }
 .pair legend { padding: 0; margin-bottom: 6px; font-weight: 600; }
 .pair .filters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
 #rows .stack { margin-top: 12px; }
@@ -394,6 +397,12 @@ dialog::backdrop { background: #1d1730a6; }
 .answer-row [data-answer] { margin: 0; }
 .answer-row:has(.written), .answer-row:has(details[open]), .answer-row.truefalse { grid-template-columns: minmax(0, 1fr); }
 .answer-row [data-answer].has-written, .answer-row.truefalse [data-answer], .answer-row:has(details[open]) [data-answer] { padding-bottom: 12px; }
+/* The same rows with a box to tick, for questions that go to the mistake book */
+.answer-row.ticked { grid-template-columns: auto minmax(0, 1fr) auto; }
+.answer-row.ticked:has(.written), .answer-row.ticked:has(details[open]), .answer-row.ticked.truefalse { grid-template-columns: auto minmax(0, 1fr); }
+.answer-row.ticked:has(.written) [data-answer], .answer-row.ticked:has(details[open]) [data-answer], .answer-row.ticked.truefalse [data-answer] { grid-column: 2; }
+.answer-row.off > :not(.tick) { opacity: .45; }
+.tick { display: flex; align-items: center; width: 32px; min-height: 60px; cursor: pointer; }
 .pad { display: flex; gap: 6px; padding: 8px 0; }
 .pad.four { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px 12px; padding: 0; }
 .pad.four > div { display: flex; gap: 6px; align-items: center; }

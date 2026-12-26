@@ -55,11 +55,11 @@ async function eachOf(list, work, atOnce = 6) {
   await Promise.all(Array.from({ length: atOnce }, async () => { while (queue.length) await work(queue.shift()); }));
 }
 
-// Every picture of a card: in the question, of a question the user added, with the reason.
+// Every picture of a card: in the question, of a question the user added and its answer, with the reason.
 async function mapPictures(card, work) {
   const out = { ...card };
   for (const field of ['image', 'explainImage']) if (card.question?.[field]) out.question = { ...out.question, [field]: await work(card.question[field]) };
-  if (card.image) out.image = await work(card.image);
+  for (const field of ['image', 'answerImage']) if (card[field]) out[field] = await work(card[field]);
   if (card.noteImages?.length) {
     out.noteImages = [];
     for (const image of card.noteImages) { const done = await work(image); if (done) out.noteImages.push(done); }
