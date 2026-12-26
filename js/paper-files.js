@@ -2,6 +2,7 @@
 import { paperCode } from './answer-reader.js';
 import { plainText } from './exam-kind.js';
 import { readTextPages } from './paper-pages.js';
+import { guessSubject } from './subject-guess.js';
 
 const KEY_NAME = /\b(dap an|loi giai|huong dan (giai|cham)|hdg|hdc|giai chi tiet|viet tay|bvt|key)\b/;      // bvt: bản viết tay
 const BOTH = /\bde\b.*\b(va|kem|co|\+)\s+(dap an|loi giai|da)\b/;
@@ -31,7 +32,10 @@ export function titleOf(name) {
 }
 
 const SUBJECT_WORDS = { hoa: /\bhoa( hoc)?\b/, ly: /\bvat l[iy]\b/, sinh: /\bsinh hoc\b/, toan: /\btoan\b/ };
+// The questions themselves say it best: "Khánh Hòa" and "toàn trường" are no subjects, and many papers name none.
 export function subjectIn(name, lines) {
+  const told = guessSubject(lines.map((l) => l.text));
+  if (told) return told;
   const head = lines.slice(0, 40).map((l) => plainText(l.text));
   const named = head.map((t) => /\bmon(?: thi)?\s*:?\s*(toan|hoa|vat l[iy]|sinh)/.exec(t)?.[1]).find(Boolean);
   if (named) return named === 'toan' || named === 'hoa' || named === 'sinh' ? named : 'ly';

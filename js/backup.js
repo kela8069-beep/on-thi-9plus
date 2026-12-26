@@ -39,7 +39,7 @@ async function importBackup(data) {
     const newer = isNewer(levels, settingsHere.get('levels'), 'at');
     settings.push({ id: 'levels', at: Math.max(levels.at || 0, settingsHere.get('levels')?.at || 0), value: newer ? { ...mine, ...chosen } : { ...chosen, ...mine } });
   }
-  // An unfinished practice moves along. A timed one does not: its clock kept running.
+  // An unfinished practice moves along. A timed one of an older version does not: its clock kept running.
   const run = theirs.get('run');
   const finished = attemptsHere.has(run?.value?.id) || attempts.some((a) => a.id === run?.value?.id);
   if (run?.value?.kind === 'practice' && !run.value.endsAt && known(run.value) && Array.isArray(run.value.items) && !settingsHere.has('run') && !finished) settings.push(run);

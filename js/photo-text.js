@@ -103,6 +103,13 @@ const QUESTION = new RegExp(`^(?:[^\\p{L}]*|(?:\\S{1,2}\\s+){0,2})[Cc]${A}u\\s*(
 const PART = new RegExp(`^[^\\p{L}]*PH${A}N\\s*([Il1|]{1,3}|[23])(?=[\\s.,:]|$)[.,:]?`, 'iu');
 export const fixStart = (text) => text.replace(QUESTION, (_, n) => `Câu ${n.replace(/[lI]/g, '1')}. `).replace(PART, (_, n) => `PHẦN ${/[23]/.test(n) ? n : 'I'.repeat(n.length)}.`);
 
+// The words of one saved question, in no particular layout.
+export async function readImageWords(url) {
+  const reader = await worker();
+  await reader.setParameters({ tessedit_pageseg_mode: '3' });
+  return (await reader.recognize(url)).data.text.normalize('NFC').replace(/\s+/g, ' ');
+}
+
 // Lines in the form paper-pages.js uses, and how far the page is tilted (radians). Sizes are pixels of the canvas.
 // In a key every sign is a number or an answer: "l B" is "1 B", "I0 D" is "10 D", "(@" is a round C.
 const tidySign = (t) => {

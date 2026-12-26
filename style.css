@@ -108,6 +108,7 @@ input[type=radio], input[type=checkbox] { accent-color: var(--violet); width: 20
 .runbar > div { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .runbar time { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--violet); }
 .runbar time.low { color: var(--red); }
+.runbar time.paused { opacity: .5; }
 .desk { display: grid; gap: 20px; padding: 20px 16px 40px; }
 .paper .qhead { display: flex; gap: 12px; align-items: baseline; margin-bottom: 12px; }
 .qhead h1 { flex: none; font-size: 26px; white-space: nowrap; }

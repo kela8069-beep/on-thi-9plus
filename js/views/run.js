@@ -3,6 +3,7 @@ import { ask, esc, toast, typeset } from '../html.js';
 import { answerInputs, answerReview, keyPicture, pointsText, questionBody, readAnswer } from '../question.js';
 import { LEVELS, levelOf, showTime } from '../level.js';
 import { cross, tick } from '../effects.js';
+import { countOn, openClock, stopwatch } from '../run-clock.js';
 import { dropRun, finishRun, freshen, getRun, saveRun } from '../runs.js';
 import { isBlank, isComplete, scoreQuestion } from '../scoring.js';
 
@@ -16,22 +17,33 @@ export async function runView(root) {
   if (!run) { location.replace('#/luyen'); return undefined; }
   await freshen(run);
   const isExam = run.kind === 'exam';
-  const timed = !!run.endsAt;
+  const timed = !!run.minutes;
+  openClock(run);
   const low = Math.min(5, (run.minutes || 90) / 5) * 60000;     // when the clock turns red
   let done = false;
 
-  // Time counts for the question on screen, while the page is visible and the answer is still open.
-  let since = document.hidden ? null : Date.now();
-  function countTime() {
-    if (since === null) return;
-    const now = timed ? Math.min(Date.now(), run.endsAt) : Date.now();
-    const item = run.items[run.pos];
-    if (!item.checked) item.ms = (item.ms || 0) + Math.max(0, now - since);
-    since = Date.now();
+  // Time counts while the page is in front. The question on screen gets it as long as its answer is open.
+  const watch = stopwatch((ms) => { if (!done) countOn(run, ms); });
+  const countTime = watch.tick;
+  function showClock() {
+    const el = root.querySelector('#clock');
+    if (!el) return;
+    el.textContent = clock(run.left);
+    el.classList.toggle('low', run.left < low);
+    el.classList.toggle('paused', !watch.isOn);
   }
-  function onVisibility() {
-    if (document.hidden) { countTime(); since = null; if (!done) saveRun(run); } else since = Date.now();
+  function pause() {
+    if (!watch.isOn) return;
+    watch.stop();
+    if (!done) saveRun(run);
+    showClock();
   }
+  function resume() {
+    if (document.hidden || done) return;
+    watch.start();
+    showClock();
+  }
+  const onVisibility = () => (document.hidden ? pause() : resume());
 
   async function finish(timeUp = false) {
     if (done) return;
@@ -44,7 +56,7 @@ export async function runView(root) {
   }
 
   const finished = () => run.items.filter((i) => isComplete(i.question, i.answer)).length / run.items.length;
-  const isRight = (i) => i.checked && scoreQuestion(run.subject, i.question, i.answer).correct;
+  const isRight = (i) => i.checked && scoreQuestion(i.subject || run.subject, i.question, i.answer).correct;
   // Right answers in a row, ending at the question on screen.
   function inARow() {
     let n = 0;
@@ -57,15 +69,15 @@ export async function runView(root) {
     const item = run.items[run.pos];
     const q = item.question;
     const last = run.pos === run.items.length - 1;
-    const result = item.checked ? scoreQuestion(run.subject, q, item.answer) : null;
+    const result = item.checked ? scoreQuestion(item.subject || run.subject, q, item.answer) : null;
     const row = result?.correct ? inARow() : 0;
     root.innerHTML = `<main class="run">
       <div class="runbar" style="--done:${finished()}"><div><strong>${SUBJECTS[run.subject].name}</strong> <span>${esc(run.title)}</span></div>
-        ${timed ? `<time id="clock" role="timer">${clock(run.endsAt - Date.now())}</time>` : ''}
+        ${timed ? `<time id="clock" role="timer">${clock(run.left)}</time>` : ''}
         <button class="btn" id="submit">${isExam ? 'Nộp bài' : 'Kết thúc'}</button></div>
       <div class="desk">
         <article class="paper ${how}">
-          <div class="qhead"><h1>Câu ${run.pos + 1}</h1><p>${PARTS[q.part]}${isExam ? '' : `, ${esc(topicName(run.subject, q.topic))}${levelOf(q) ? `, ${LEVELS[levelOf(q)].toLowerCase()}` : ''}`}</p></div>
+          <div class="qhead"><h1>Câu ${run.pos + 1}</h1><p>${PARTS[q.part]}${isExam ? '' : `, ${esc(topicName(item.subject || run.subject, q.topic))}${levelOf(q) ? `, ${LEVELS[levelOf(q)].toLowerCase()}` : ''}`}</p></div>
           ${q.unsolved ? '<p class="note">Câu này chưa có đáp án. App lưu bài làm và chưa tính điểm, khi bạn điền đáp án cho đề thì app chấm.</p>' : ''}
           ${questionBody(q)}
           <form id="answer">${item.checked
@@ -116,24 +128,26 @@ export async function runView(root) {
     });
   }
 
-  if (timed && Date.now() >= run.endsAt) { await finish(true); return undefined; }
+  if (timed && run.left <= 0) { await finish(true); return undefined; }
   draw();
-  document.addEventListener('visibilitychange', onVisibility);
-  const stop = () => {
-    document.removeEventListener('visibilitychange', onVisibility);
-    if (!done) { countTime(); saveRun(run); }
+  // Another window in front also counts as leaving. A tap brings the clock back should the browser not report the return.
+  const listen = (how) => {
+    document[how]('visibilitychange', onVisibility);
+    ['blur', 'pagehide'].forEach((name) => window[how](name, pause));
+    ['focus', 'pageshow', 'pointerdown', 'keydown'].forEach((name) => window[how](name, resume));
   };
-  if (!timed) return stop;
+  listen('addEventListener');
+  resume();
 
   const timer = setInterval(() => {
-    const left = run.endsAt - Date.now();
-    const el = root.querySelector('#clock');
-    if (el) { el.textContent = clock(left); el.classList.toggle('low', left < low); }
-    if (left <= 0) {
+    countTime();
+    if (!timed) return;
+    showClock();
+    if (run.left <= 0) {
       clearInterval(timer);
       document.getElementById('ask').close('no');
       finish(true);
     }
   }, 500);
-  return () => { clearInterval(timer); stop(); };
+  return () => { clearInterval(timer); listen('removeEventListener'); pause(); };
 }

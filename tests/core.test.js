@@ -27,6 +27,9 @@ import { guessTopic } from '../js/topic-guess.js';
 import { checkPack, isSolved } from '../js/pack.js';
 import { expectedMs, isSlow, ownLevel, rateExam, showTime, splitByLevel } from '../js/level.js';
 import { pickQuestions } from '../js/runs.js';
+import { countOn, openClock, stopwatch, timeTaken } from '../js/run-clock.js';
+import { looksMisfiled, moveWork } from '../js/move-exam.js';
+import { guessSubject } from '../js/subject-guess.js';
 import { readLimit, readMinutes } from '../js/exam-time.js';
 import { bareQuestion, matchAnswers, promptFor, readReply, rightAnswer } from '../js/paper-work.js';
 import { isRecent, kindOf as examKind, titleMatches } from '../js/exam-kind.js';
@@ -160,6 +163,7 @@ is('new papers sorted by kind', [
   ['ly', 'Đề thi thử môn Vật lí năm 2027 trường THPT Việt Đức Hà Nội'], ['ly', 'Đề khảo sát chất lượng Vật Lý 11 năm 2027'], ['ly', 'Đề khảo sát địa lý 12 năm 2027'],
   ['sinh', 'Đề thi chọn học sinh khảo sát 2027 môn Toán'], ['sinh', 'Đề thi thử tốt nghiệp THPT 2026 môn Sinh học'], ['sinh', 'Đề khảo sát môn Sinh học 12 năm 2027'],
 ].map(([s, t]) => paperKind(t, s, '2027')), ['trial', 'test', null, null, null, 'trial', null, 'trial', null, null, null, null, 'trial']);
+is('first-term tests that only say the calendar year, and short school years', [['Đề kiểm tra giữa kì 1 môn Sinh học lớp 12 năm 2026 trường THPT Ngô Quyền', '2026-11-22'], ['Đề kiểm tra cuối học kì 1 Sinh học 12 năm học 2025 - 2026', '2026-12-01'], ['Đề kiểm tra giữa học kì 1 Sinh học 12 trường THPT Đỗ Đăng Tuyển 2627', '2026-11-01'], ['Đề kiểm tra giữa kì 1 môn Sinh học lớp 12 năm 2026', '2026-05-22'], ['Đề thi thử tốt nghiệp THPT 2026 lần 1 môn Sinh học', '2026-10-01']].map(([t, d]) => paperKind(t, 'sinh', '2027', d)), ['test', null, 'test', null, null]);
 const PAPERS = ['Đề cuối học kỳ 1 Toán 12 năm 2026 – 2027 sở GD&ĐT Phú Thọ', 'Đề Kiểm Tra Cuối Học Kỳ 1 Toán 12 Năm 2026 – 2027 Sở GD&ĐT Phú Thọ', 'Đề thi khảo sát chất lượng môn Toán lớp 12 năm 2026-2027 Sở Hải Phòng - Mã đề 101', '20 đề cuối kì 1 Toán 12 năm 2026 – 2027 theo cấu trúc đề thi sở GD&ĐT Hà Nội',
   'Đề thi thử tốt nghiệp THPT môn Toán năm 2027 trường THPT Chuyên Phan Bội Châu - Mã 1', 'Đề Ôn Tập Học Kỳ 1 Toán 12 Năm 2026 – 2027 Trường THPT Quế Võ Số 2 – Bắc Ninh', 'Đề Thi Kết Thúc Học Kỳ 1 Vật Lí 12 Năm 2026 – 2027 Trường THPT Chuyên KHTN', 'Đề Thi Thử Tốt Nghiệp THPT Năm 2027 Hóa Học Trường THPT Lê Xoay – Phú Thọ', 'Đề cuối học kỳ 1 Toán 12 năm 2026 – 2027 sở GD&ĐT TP Hồ Chí Minh'];
 is('where an exam comes from', PAPERS.map(placeOf), ['so phu tho', 'so phu tho', 'so hai phong', '', 'chuyen phan boi chau', '', 'chuyen khtn', 'le xoay phu tho', 'so ho chi minh']);
@@ -465,6 +469,48 @@ is('"phản ứng" is not pH', [guessTopic('hoa', 'Phản ứng của glucose v�
   const pen = (x) => { print(bare)(x); x.strokeStyle = '#e01020'; x.lineWidth = 3; x.beginPath(); x.arc(24, 64, 12, 0, 7); x.stroke(); for (let i = 0; i < 6; i++) { x.beginPath(); x.moveTo(200, 230 + i * 12); x.lineTo(420, 236 + i * 12); x.stroke(); } };
   is('written by hand: a ring alone is no solution', [...cutSolutions([{ ...page(pen), lines: bare }], two, parts, true).keys()], ['choice-2']);
   is('the picture of a solution stays in the exam file', checkPack({ format: 'on-thi-9plus/1', id: 'x', subject: 'sinh', title: 'x', questions: [{ id: '1', part: 'short', topic: 'khac', stem: 'x', answer: '1', explainImage: 'data:image/webp;base64,AAAA' }] }).pack?.questions[0].explainImage, 'data:image/webp;base64,AAAA');
+}
+
+{
+  // The clock: 10 s away, 1 s on, a sleep of the device, 1 s on.
+  let at = 0;
+  const run = { id: 'clock-test', minutes: 1, left: 60000, pos: 0, items: [{ ms: 0, checked: false }] };
+  const watch = stopwatch((ms) => countOn(run, ms), () => at);
+  watch.start(); at += 1000; watch.stop(); at += 10000; watch.tick(); watch.start(); at += 1000; watch.tick(); at += 3600000; watch.tick(); at += 500; watch.stop();
+  is('the clock stops when the app is left', [run.left, run.items[0].ms, timeTaken(run)], [57500, 2500, 2500]);
+  const again = { id: 'clock-test', minutes: 1, left: 60000, items: [] };
+  openClock(again);
+  is('the clock after the app was closed without a word', again.left, 57500);
+  localStorage.removeItem('runClock');
+  const old = [{ id: 'a', minutes: 90, endsAt: 5000 }, { id: 'b', minutes: 90, endsAt: 1000 }, { id: 'c', minutes: null }].map((r) => { openClock(r, 2000); return [r.left ?? null, 'endsAt' in r]; });
+  is('runs of older versions', old, [[3000, false], [-1000, false], [null, false]]);
+  countOn(run, 90000);
+  is('the clock does not go below zero', [run.left, run.items[0].ms], [0, 60000]);
+  localStorage.removeItem('runClock');
+
+  const hoa = ['Cho dung dịch HCl vào NaOH', 'Ester nào sau đây', 'Kim loại dẫn điện tốt nhất', 'Công thức của glycerol, một alcohol', 'Phản ứng thủy phân saccharose', 'Polymer dùng làm chất dẻo'];
+  is('subject from the questions', [guessSubject(hoa), guessSubject(hoa.slice(0, 5)), guessSubject([...hoa, ...['Cho hàm số y = x', 'Nguyên hàm của', 'Mặt phẳng Oxyz', 'Xác suất để']])], ['hoa', null, null]);
+  is('a place or "toàn" is no subject', subjectIn('de-khanh-hoa.pdf', [...Array(6)].map((_, i) => ({ text: `Câu ${i}. Cho hàm số y = f(x)` }))), 'toan');
+
+  const q = (id, part, topic, more) => ({ id, part, topic, inImage: true, guessed: true, level: 2, ...more });
+  const list = [...Array(12)].map((_, i) => q(String(i + 1), i < 10 ? 'choice' : 'short', i < 8 ? 'khac' : 'luong-giac', { answer: i < 10 ? 'A' : '4' }));
+  is('an exam in the wrong subject', [looksMisfiled({ questions: list }), looksMisfiled({ questions: list.slice(5) }), looksMisfiled({ questions: list.map((x, i) => (i % 2 ? { ...x, topic: 'day-so' } : x)) })], [true, false, false]);
+  const pack = { id: 'p', subject: 'hoa', questions: list.map((x) => ({ ...x, topic: 'polymer' })) };
+  const a = (packId, questionId, part, points, max) => ({ packId, questionId, part, topic: 'luong-giac', points, max, level: 2, split: [{ level: 2, lost: max - points, max }] });
+  const work = {
+    attempts: [
+      { id: '1', subject: 'toan', packId: 'p', standard: 60, answers: [a('p', '1', 'choice', 0.25, 0.25), a('p', '11', 'short', 0.5, 0.5), a('p', '12', 'short', 0, 0.5)], score: 0.75, max: 1.25 },
+      { id: '2', subject: 'toan', packId: null, answers: [a('p', '11', 'short', 0.5, 0.5), a('other', '1', 'short', 0.5, 0.5)], score: 1, max: 1 },
+      { id: '3', subject: 'toan', packId: null, answers: [a('other', '1', 'short', 0.5, 0.5)], score: 0.5, max: 0.5 },
+      { id: '4', subject: 'toan', packId: null, answers: [], waiting: [{ packId: 'p', questionId: '2', part: 'choice', topic: 'khac' }], score: 0, max: 0 }],
+    cards: [{ id: 'p/11', packId: 'p', subject: 'toan', topic: 'luong-giac', question: list[10], note: 'x' }, { id: 'other/1', packId: 'other', subject: 'toan', question: { id: '1' } }],
+    run: { id: 'r', kind: 'practice', subject: 'toan', pos: 2, items: [{ packId: 'p', question: list[0], answer: 'A', checked: true }, { packId: 'p', question: list[1], answer: null }, { packId: 'other', question: { id: '1' }, answer: null }] },
+  };
+  const done = moveWork(pack, 'toan', work, 5);
+  is('work moves with its exam', done.attempts.map((x) => [x.id, x.subject, x.score, x.max, x.answers.map((y) => y.topic), x.waiting?.[0].topic ?? null]), [['1', 'hoa', 0.5, 0.75, ['polymer', 'polymer', 'polymer'], null], ['2', 'toan', 1, 1, [null, 'luong-giac'], null], ['4', 'hoa', 0, 0, [], 'polymer']]);
+  is('mistakes move with it', done.cards.map((c) => [c.id, c.subject, c.topic, c.question.topic, c.note, c.updatedAt]), [['p/11', 'hoa', 'polymer', 'polymer', 'x', 5]]);
+  is('a mixed set keeps what was answered', [done.run.subject, done.run.pos, done.run.items.map((i) => [i.packId, i.subject ?? null])], ['toan', 1, [['p', 'hoa'], ['other', null]]]);
+  is('a set of that exam alone moves whole', moveWork(pack, 'toan', { ...work, run: { ...work.run, items: work.run.items.slice(0, 2) } }).run.subject, 'hoa');
 }
 
 lines.push('', failed ? `${failed} FAILED` : `All passed`);

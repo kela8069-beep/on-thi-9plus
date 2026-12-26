@@ -10,6 +10,7 @@ import { getRun, pickQuestions, startExam, startPractice } from '../runs.js';
 import { outOfTen } from '../scoring.js';
 import { isDaily } from '../daily.js';
 import { KINDS, isRecent, kindOf, plainText } from '../exam-kind.js';
+import { looksMisfiled } from '../move-exam.js';
 import { savedNews, unseenPapers } from '../news.js';
 import { isSolved } from '../pack.js';
 import { sharePack } from '../share.js';
@@ -61,7 +62,7 @@ export async function practice(root, params, refresh) {
         const best = attempts.filter((a) => a.packId === p.id && a.kind !== 'practice').map(outOfTen).sort((a, b) => b - a)[0];
         const rated = rating.get(p.id);
         return `<li><div><h3>${esc(p.title)}</h3><p>${p.questions.length} câu, ${minutesFor(subject, p.questions)} phút${isFullExam(subject, p.questions) ? '' : ', chưa đủ đề'}${best === undefined ? '' : `, cao nhất ${num(best)}`}${p.source && p.source !== p.title ? `. Nguồn: ${esc(p.source)}` : ''}</p>
-          <p>${isSolved(p) ? '' : `Chờ đáp án ${p.questions.filter((q) => q.unsolved).length} câu. `}${rated ? `<b class="rating">Đề ${rated.name}</b> ${num(rated.hardPoints)} điểm ở câu 8+ và 9+, làm hết khoảng ${rated.minutes} phút${p.questions.some((q) => q.guessed) ? '. App ước tính' : ''}` : 'Chưa xếp độ khó'}</p></div>
+          ${looksMisfiled(p) ? `<p class="warn">Có thể không phải đề ${SUBJECTS[subject].name}. <a href="#/nhap-de?id=${encodeURIComponent(p.id)}">Đổi môn</a></p>` : ''}<p>${isSolved(p) ? '' : `Chờ đáp án ${p.questions.filter((q) => q.unsolved).length} câu. `}${rated ? `<b class="rating">Đề ${rated.name}</b> ${num(rated.hardPoints)} điểm ở câu 8+ và 9+, làm hết khoảng ${rated.minutes} phút${p.questions.some((q) => q.guessed) ? '. App ước tính' : ''}` : 'Chưa xếp độ khó'}</p></div>
           <div class="row">${isSolved(p) ? `<button class="btn quiet" data-exam="${esc(p.id)}">Vào thi</button>` : `<a class="btn quiet" href="#/nhap-de?id=${encodeURIComponent(p.id)}">Điền đáp án</a>`}<a class="btn text" href="#/chon-cau?id=${encodeURIComponent(p.id)}">Chọn câu</a>${isSolved(p) && p.questions.every((q) => q.inImage) ? `<a class="btn text" href="#/nhap-de?id=${encodeURIComponent(p.id)}">Sửa</a>` : ''}<button class="btn text" data-share="${esc(p.id)}">Chia sẻ</button><button class="btn text" data-remove="${esc(p.id)}">Xóa</button></div></li>`;
       }).join('')}</ul></section>`
       : `<div class="blank"><h3>Chưa có đề ${SUBJECTS[subject].name}</h3><p>Mở <a href="#/kho-de?mon=${subject}">Kho đề</a> để lấy đề có sẵn, hoặc bấm Nhập đề để thêm đề từ file PDF, Word hoặc ảnh. Bạn cũng có thể nạp đề mẫu 4 câu mỗi môn để xem cách app chạy.</p>

@@ -2,34 +2,45 @@
 import * as db from './db.js';
 import { chosenIds, isChosen } from './chosen.js';
 import { addDays, localDate } from './dates.js';
+import { kindOf } from './exam-kind.js';
 import { DEFAULT_PLACES, joinCopies } from './paper-source.js';
 
 const FRESH_MS = 3 * 3600000;
 const KEEP_DAYS = 120;
 const LIMIT = 40;       // per subject
+const FEW = 20;         // a subject with fewer exams this year also shows those of the year before
+const OLDER_DAYS = 400;
 
-const wordpress = (host, query) => ({ host, kind: 'wordpress', url: `https://${host}/wp-json/wp/v2/posts?per_page=40&_fields=date,title,link&${new URLSearchParams(query)}` });
+const wordpress = (host, query, type = 'posts') => ({ host, kind: 'wordpress', url: `https://${host}/wp-json/wp/v2/${type}?per_page=40&_fields=date,title,link&${new URLSearchParams(query)}` });
 const blogger = (host, label) => ({ host, kind: 'blogger', url: `https://${host}/feeds/posts/summary/-/${encodeURIComponent(label)}?alt=json-in-script&max-results=40&callback=got` });
 
 // Category numbers of toanmath.com: term tests of grade 12, then mock exams and surveys. Of tailieuonthi.edu.vn: grade 12, national mock exams and surveys of each subject.
+// Of dethi247.com: the four term tests of grade 12, then national mock exams. huongnghiep.hocmai.vn: its exam papers, by subject.
+const dethi247 = (categories) => wordpress('dethi247.com', { categories });
+const hocmai = (mon) => wordpress('huongnghiep.hocmai.vn', { mon, loai_tai_lieu: '2023' }, 'tai_lieu');
 const LISTINGS = {
-  toan: [wordpress('toanmath.com', { categories: '56,272,279,37' }), wordpress('toanmath.com', { categories: '23,20' }), wordpress('tailieuonthi.edu.vn', { categories: '3,51,140' }), blogger('www.mathvn.com', 'Toán 12'), blogger('de.math.vn', 'Môn Toán')],
-  ly: [blogger('de.math.vn', 'Môn Vật lí'), blogger('de.math.vn', 'Môn Vật lý'), wordpress('tailieuonthi.edu.vn', { categories: '8,128,148' })],
-  hoa: [blogger('de.math.vn', 'Môn Hóa học'), wordpress('tailieuonthi.edu.vn', { categories: '5,130,147' })],
-  sinh: [blogger('de.math.vn', 'Môn Sinh học'), wordpress('tailieuonthi.edu.vn', { categories: '7,184' })],
+  toan: [wordpress('toanmath.com', { categories: '56,272,279,37' }), wordpress('toanmath.com', { categories: '23,20' }), wordpress('tailieuonthi.edu.vn', { categories: '3,51,140' }), blogger('www.mathvn.com', 'Toán 12'), blogger('de.math.vn', 'Môn Toán'), dethi247('126,127,128,129,7'), hocmai('1318')],
+  ly: [blogger('de.math.vn', 'Môn Vật lí'), blogger('de.math.vn', 'Môn Vật lý'), wordpress('tailieuonthi.edu.vn', { categories: '8,128,148' }), dethi247('150,151,152,153,18'), hocmai('1321')],
+  hoa: [blogger('de.math.vn', 'Môn Hóa học'), wordpress('tailieuonthi.edu.vn', { categories: '5,130,147' }), dethi247('162,163,164,165,22'), hocmai('1322,2018')],
+  sinh: [blogger('de.math.vn', 'Môn Sinh học'), wordpress('tailieuonthi.edu.vn', { categories: '7,184' }), dethi247('174,175,176,177,65'), hocmai('1323,2019')],
 };
 
 const NAMES = { toan: /toán/, ly: /vật l[íý]/, hoa: /hóa|hoá/, sinh: /sinh học|môn sinh/ };
 const OTHER_GRADE = /(toán|l[íý]|hóa|hoá|học|lớp|khối)\s*(1[01]|[1-9])(?!\d)/;
-const NOT_A_PAPER = /hsg|học sinh giỏi|đề cương|đánh giá năng lực|ma trận|kế hoạch/;
+const NOT_A_PAPER = /hsg|học sinh giỏi|đề cương(?!.*đề minh h[ọo]a)|đánh giá năng lực|^[^(]*ma trận|kế hoạch/;
 const SCHOOL_TEST = /kiểm tra|học k[ìỳ]|cuối k[ìỳ]|giữa k[ìỳ]|thường xuyên/;
 const TRIAL = /tốt nghiệp|tn thpt|thi thử|khảo sát|kscl/;
 
+// "năm 2026" on a first-term test posted in autumn 2026 is the school year that ends in 2027.
+const isThisAutumn = (t, year, date) => date >= `${year - 1}-09-01` && ['gk1', 'ck1'].includes(kindOf(t)) && (t.match(/20\d\d/g) || []).every((y) => Number(y) === year - 1) && t.includes(String(year - 1));
+
 // "trial" for a mock of the national exam, "test" for a school test, null for anything else.
-export function paperKind(title, subject, year = '') {
-  const t = title.normalize('NFC').toLowerCase();
-  if (!t.includes(String(year)) || !NAMES[subject].test(t) || OTHER_GRADE.test(t) || NOT_A_PAPER.test(t)) return null;
-  if (!/^(đề|bộ|đáp án|thi thử|\d+ đề)/.test(t)) return null;
+// year: the one the school year ends in. date: when it was posted.
+export function paperKind(title, subject, year = '', date = '') {
+  // "2627" is short for 2026-2027.
+  const t = title.normalize('NFC').toLowerCase().replace(/(^|\s)(2\d)(2\d)(?=\s|$)/g, (all, space, a, b) => (Number(b) === Number(a) + 1 ? `${space}20${a}-20${b}` : all));
+  if (!(t.includes(String(year)) || (year && isThisAutumn(t, Number(year), date))) || !NAMES[subject].test(t) || OTHER_GRADE.test(t) || NOT_A_PAPER.test(t)) return null;
+  if (!/^(đề|bộ|đáp án|thi thử|ngân hàng|\d+ đề)/.test(t)) return null;
   if (SCHOOL_TEST.test(t)) return /12/.test(t.replace(/mã.*$/, '')) ? 'test' : null;
   return TRIAL.test(t) ? 'trial' : null;
 }
@@ -79,7 +90,7 @@ const NEW_DAYS = 14;
 export async function unseenPapers(news) {
   const seen = (await db.getSetting('newsSeen')) || {};
   const since = addDays(localDate(), -NEW_DAYS);
-  return joinCopies(news.items.filter(isChosen), await placeList())
+  return joinCopies(news.items.filter((i) => isChosen(i) && !i.older), await placeList())
     .filter((exam) => exam.date >= since && exam.copies.every((i) => i.foundAt > (seen[i.subject] || 0)));
 }
 export const markSeen = async (subject) => db.setSetting('newsSeen', { ...(await db.getSetting('newsSeen')), [subject]: Date.now() });
@@ -91,7 +102,7 @@ export async function searchPapers(subject, text) {
   const name = { toan: 'Toán', ly: 'Vật lí', hoa: 'Hóa học', sinh: 'Sinh học' }[subject];
   const query = NAMES[subject].test(text.normalize('NFC').toLowerCase()) ? text : `${text} ${name}`;
   const blog = (host) => ({ host, kind: 'blogger', url: `https://${host}/feeds/posts/summary?${new URLSearchParams({ q: query })}&alt=json-in-script&max-results=40&callback=got` });
-  const sites = [wordpress('tailieuonthi.edu.vn', { search: query }), blog('de.math.vn'), ...(subject === 'toan' ? [wordpress('toanmath.com', { search: query }), blog('www.mathvn.com')] : [])];
+  const sites = [wordpress('tailieuonthi.edu.vn', { search: query }), blog('de.math.vn'), wordpress('dethi247.com', { search: query }), wordpress('huongnghiep.hocmai.vn', { search: query, loai_tai_lieu: '2023' }, 'tai_lieu'), ...(subject === 'toan' ? [wordpress('toanmath.com', { search: query }), blog('www.mathvn.com')] : [])];
   const results = await Promise.allSettled(sites.map(readSite));
   const found = new Map();
   results.forEach((result, i) => (result.value || []).forEach(({ title, url, date }) => {
@@ -123,13 +134,16 @@ async function load(force) {
     const { subject, site } = jobs[i];
     if (result.status === 'rejected') { failed.add(site.host); return; }
     for (const { title, url, date } of result.value) {
-      const kind = paperKind(title, subject, year);
-      if (kind && belongs(url, site.host) && /^\d{4}-\d\d-\d\d$/.test(date)) found.set(url, { subject, kind, title: title.slice(0, 200), url, date, host: site.host, foundAt: found.get(url)?.foundAt ?? (found.has(url) || !old.at || !isKnown(subject) ? 0 : Date.now()) });
+      const now = paperKind(title, subject, year, date);
+      const kind = now || paperKind(title, subject, String(year - 1), date);
+      if (kind && belongs(url, site.host) && /^\d{4}-\d\d-\d\d$/.test(date)) found.set(url, { subject, kind, ...(!now && { older: true }), title: title.slice(0, 200), url, date, host: site.host, foundAt: found.get(url)?.foundAt ?? (found.has(url) || !old.at || !isKnown(subject) ? 0 : Date.now()) });
     }
   });
-  const oldest = addDays(localDate(), -KEEP_DAYS);
-  const items = Object.keys(LISTINGS).flatMap((subject) => ['trial', 'test'].flatMap((kind) => [...found.values()]
-    .filter((i) => i.subject === subject && i.kind === kind && i.date >= oldest).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, LIMIT)));
+  const newest = (test, days) => [...found.values()].filter((i) => test(i) && i.date >= addDays(localDate(), -days)).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, LIMIT);
+  const items = Object.keys(LISTINGS).flatMap((subject) => {
+    const now = ['trial', 'test'].flatMap((kind) => newest((i) => i.subject === subject && i.kind === kind && !i.older, KEEP_DAYS));
+    return now.length < FEW ? [...now, ...newest((i) => i.subject === subject && i.older, OLDER_DAYS)] : now;
+  });
   const allFailed = results.every((r) => r.status === 'rejected');
   const news = { at: allFailed ? old.at : Date.now(), items, failed: [...failed], subjects: allFailed ? read : subjects };
   await db.setSetting('news', news);

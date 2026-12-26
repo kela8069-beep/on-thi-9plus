@@ -11,13 +11,16 @@ import { PARTS, PART_ORDER, SUBJECTS } from '../exam-format.js';
 import { ask, esc, figure, num, options, toast } from '../html.js';
 import { leaveTo } from '../places.js';
 import { LEVELS, getLevels, keyOf, rateExam, setLevel, shiftLevel } from '../level.js';
+import { looksMisfiled, moveWork } from '../move-exam.js';
 import { guessLevel } from '../level-guess.js';
 import { takeMarkedOptions } from '../marked-options.js';
 import { checkPack, PACK_FORMAT } from '../pack.js';
 import { sortFiles } from '../paper-files.js';
 import { cutQuestions, cutSolutions, drawStrips, freePages, kindOf, partsOf, readKeyFile, readPaper, sortMarks } from '../paper-pages.js';
 import { planParts, wholeParts } from '../paper-parts.js';
-import { gradeWaiting } from '../runs.js';
+import { gradeWaiting, getRun } from '../runs.js';
+import { readImageWords, stopReading } from '../photo-text.js';
+import { guessSubject } from '../subject-guess.js';
 import { keepGoing } from '../keep-going.js';
 import { addUnfinished, clearUnfinished, loadUnfinished, setTries, startUnfinished } from '../unfinished.js';
 import { guessTopic } from '../topic-guess.js';
@@ -64,6 +67,7 @@ export async function importView(root, params, refresh) {
     image: q.image, topic: q.topic, byHand: !!q.topicByHand, hand: overrides[keyOf(saved.id, q.id)] || (q.guessed ? null : q.level),
     guess: q.part === 'truefalse' ? (q.statements.every((s) => s.level) ? q.statements.map((s) => s.level) : null) : q.level,
   })) : [];
+  const asked = subject;          // the subject this page was opened for, used when an exam does not show its own
   let job = null;                 // the exam on screen: { files, key, subject, title, range }
   let jobs = [];                  // all exams of this round, when there are several
   let busy = false;
@@ -102,8 +106,9 @@ export async function importView(root, params, refresh) {
     <form id="form" class="stack" ${saved ? '' : 'hidden'}>
       <div class="filters">
         <label class="field">Tên đề<input name="title" maxlength="80" required value="${esc(saved?.title)}" placeholder="Ví dụ: Sở Hà Nội lần 1, 2027"></label>
-        ${saved ? '' : `<label class="field">Môn<select name="subject">${options(subjectEntries(subject), subject)}</select></label>`}
+        <label class="field">Môn<select name="subject">${options(subjectEntries(subject), subject)}</select></label>
       </div>
+      <p id="subject-note" class="note" role="status"${saved && looksMisfiled(saved) ? '' : ' hidden'}>${saved ? `Phần lớn câu của đề này không khớp chuyên đề ${SUBJECTS[subject].name} nào. Nếu đề bị xếp nhầm môn, bạn chọn lại ở ô Môn.` : ''}</p>
       ${saved ? '' : `<section id="cut"><h2>1. Tách câu</h2>
         <p id="count" class="note" aria-live="polite"></p>
         <fieldset id="shape"><legend>Dạng câu của đề</legend><div class="row">${[['', 'App tự nhận'], ...PART_ORDER.map((part) => [part, `Cả đề ${PARTS[part] === 'Đúng/Sai' ? PARTS[part] : PARTS[part].toLowerCase()}`])].map(([part, name]) => `<button type="button" class="btn quiet small" data-shape="${part}" aria-pressed="false">${name}</button>`).join('')}</div></fieldset>
@@ -434,11 +439,20 @@ export async function importView(root, params, refresh) {
   async function openJob(next, label = '', counts = null) {
     closeJob();
     job = next;
-    subject = job.subject || subject;
-    form.subject.innerHTML = options(subjectEntries(subject), subject);
+    subject = job.subject || asked;
     const isPhoto = job.files[0].type.startsWith('image/') || await kindOf(job.files[0]) === 'photo';
-    const read = await readPaper(isPhoto ? job.files : job.files[0], SUBJECTS[subject].parts, (n, total) => say('#reading', `${label}${isPhoto ? 'Đang đọc chữ trong ảnh' : 'Đang đọc trang'} ${n}/${total}…`), job.range);
+    const readAs = (id) => readPaper(isPhoto ? job.files : job.files[0], SUBJECTS[id].parts, (n, total) => say('#reading', `${label}${isPhoto ? 'Đang đọc chữ trong ảnh' : 'Đang đọc trang'} ${n}/${total}…`), job.range);
+    let read = await readAs(subject);
+    // Photos and scans show their words only now.
+    const told = job.subject ? null : guessSubject(read.text.map((l) => l.text));
+    if (told) {
+      const isOther = SUBJECTS[told].parts.choice.count !== SUBJECTS[subject].parts.choice.count;
+      job.subject = subject = told;
+      if (isOther && !isPhoto && !gone) { freePages(read.pages); read = await readAs(subject); }
+    }
     if (gone) { freePages(read.pages); return; }
+    form.subject.innerHTML = options(subjectEntries(subject), subject);
+    say('#subject-note', job.subject ? '' : `App chưa rõ đề này môn gì nên tạm xếp vào ${SUBJECTS[subject].name}. Bạn xem lại ô Môn nhé.`);
     ({ pages, marks, text, printed, isPicture } = read);
     shape = counts;
     setParts();
@@ -492,9 +506,11 @@ export async function importView(root, params, refresh) {
     if (!pack) { toast(errors.slice(0, 3).join('. '), true); return null; }
     // The mistake book keeps its own copy of each question, so it gets the corrected answers too.
     const fresh = new Map(pack.questions.map((q) => [`${pack.id}/${q.id}`, q]));
-    const cards = saved ? (await db.all('cards')).filter((c) => fresh.has(c.id)).map((c) => ({ ...c, question: fresh.get(c.id), topic: fresh.get(c.id).topic, part: fresh.get(c.id).part, updatedAt: Date.now() })) : [];
+    const allCards = saved ? await db.all('cards') : [];
+    const cards = allCards.filter((c) => fresh.has(c.id)).map((c) => ({ ...c, question: fresh.get(c.id), topic: fresh.get(c.id).topic, part: fresh.get(c.id).part, updatedAt: Date.now() }));
+    const work = saved && pack.subject !== saved.subject ? moveWork(pack, saved.subject, { attempts: await db.all('attempts'), cards: allCards, run: await getRun() }) : null;
     try {
-      await db.commit({ put: { packs: [{ ...pack, addedAt: saved?.addedAt || Date.now(), updatedAt: Date.now() }], cards } });
+      await db.commit({ put: { packs: [{ ...pack, addedAt: saved?.addedAt || Date.now(), updatedAt: Date.now() }], cards: work?.cards || cards, attempts: work?.attempts || [], settings: work?.run ? [{ id: 'run', value: work.run }] : [] }, ...(work?.run === null && { remove: { settings: ['run'] } }) });
       if (saved) for (const q of pack.questions) if (overrides[keyOf(pack.id, q.id)]) await setLevel(keyOf(pack.id, q.id), null);     // now part of the paper itself
     } catch { toast('Chưa lưu được, có thể máy đã hết chỗ trống.', true); return null; }
     return pack;
@@ -509,7 +525,7 @@ export async function importView(root, params, refresh) {
       const open = j.raw?.questions.filter((q) => q.unsolved).length;
       const count = j.raw?.questions.length;
       const state = j.error || [`${SUBJECTS[j.raw.subject].name}, ${count} câu`, !open ? 'đủ đáp án' : open === count ? 'chưa có đáp án' : `thiếu ${open} đáp án`].join(', ');
-      const warn = j.saved ? 'Đã lưu.' : j.known ? `Đã có đề cùng tên trong app${j.skip ? ', sẽ không lưu.' : '.'}` : j.raw && !j.neat ? 'Nên xem lại chỗ tách câu.' : j.skip ? 'Sẽ không lưu.' : '';
+      const warn = j.saved ? 'Đã lưu.' : j.raw && !j.subject ? `Chưa rõ môn, đang tạm xếp vào ${SUBJECTS[j.raw.subject].name}. Bấm Xem lại để chọn môn.` : j.known ? `Đã có đề cùng tên trong app${j.skip ? ', sẽ không lưu.' : '.'}` : j.raw && !j.neat ? 'Nên xem lại chỗ tách câu.' : j.skip ? 'Sẽ không lưu.' : '';
       return `<li${j.skip || j.saved ? ' class="off"' : ''}><div><h3>${esc(j.title)}</h3><p>${esc(state)}</p>${warn ? `<p class="warn">${warn}</p>` : ''}</div>
         ${j.saved || !j.raw ? '' : `<div class="row"><button type="button" class="btn quiet small" data-open="${i}">Xem lại</button><button type="button" class="btn text small" data-skip="${i}">${j.skip ? 'Vẫn lưu' : 'Bỏ đề này'}</button></div>`}</li>`;
     }).join('');
@@ -603,8 +619,31 @@ export async function importView(root, params, refresh) {
     if (files.length) work(files);
   });
 
-  if (saved) drawQuestions();
-  else {
+  // A saved exam has only pictures, so its words are read again to find the topics of the other subject.
+  async function changeSaved() {
+    subject = form.subject.value;
+    form.subject.disabled = true;
+    const isBack = subject === saved.subject;
+    let missed = 0;
+    for (const [i, p] of pieces.entries()) {
+      const q = saved.questions[i];
+      if (isBack) { Object.assign(p, { topic: q.topic, byHand: !!q.topicByHand, guess: p.first }); continue; }
+      if (!('first' in p)) p.first = p.guess;
+      say('#subject-note', `Đang xếp lại chuyên đề, câu ${i + 1}/${pieces.length}…`);
+      try { p.words ??= missed > 1 ? '' : await readImageWords(p.image); } catch (error) { console.warn('Question not read:', error); missed += 1; p.words = undefined; }
+      if (gone) { stopReading(); return; }
+      Object.assign(p, { topic: guessTopic(subject, p.words || ''), byHand: false, guess: null });
+    }
+    if (!isBack) stopReading();
+    form.subject.disabled = false;
+    say('#subject-note', isBack ? '' : `${missed ? 'Chưa đọc được chữ trong đề (cần có mạng) nên các câu tạm vào Chuyên đề khác. ' : ''}Bấm Lưu đề để chuyển đề sang ${SUBJECTS[subject].name}. Điểm và câu sai đã làm ở đề này cũng chuyển theo.`);
+    drawQuestions();
+  }
+
+  if (saved) {
+    drawQuestions();
+    form.subject.addEventListener('change', () => quietly(changeSaved, 'Chưa đổi được môn, bạn thử lại nhé.'));
+  } else {
     onFiles('#paper', takeFiles);
     onFiles('#camera', takeFiles);
     ['#camera-more', '#photos'].forEach((s) => onFiles(s, (files) => quietly(async () => { const photos = await cropPhotos(files); if (photos) { await addPhotos(photos); if (jobs.length === 1) addUnfinished({ photos: job.files }); } }, BAD_PHOTO)));
@@ -615,6 +654,7 @@ export async function importView(root, params, refresh) {
       const old = subject;
       subject = form.subject.value;
       job.subject = subject;
+      say('#subject-note', '');
       // Read again when the parts differ: reading stopped after the last question of the other subject.
       if (SUBJECTS[old].parts.choice.count !== SUBJECTS[subject].parts.choice.count && $('#more').hidden) quietly(async () => { await openJob(job); if (job.key) await openKey(job.key); }, 'Không đọc lại được file này.');
       else recut();

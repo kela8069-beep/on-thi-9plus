@@ -102,7 +102,7 @@ export async function today(root) {
     root.querySelector('#fresh').innerHTML = count.length ? `<p class="note"><b>Có ${fresh.length} đề mới.</b> ${count.map(([s, n]) => `<a href="#/de-moi?mon=${s}">${SUBJECTS[s].name}: ${n}</a>`).join(', ')}${notable.length ? `<br>Đáng chú ý: ${notable.map((i) => `<a href="${esc(i.url)}" target="_blank" rel="noopener noreferrer">${esc(i.title)}</a>`).join('; ')}` : ''}</p>` : '';
     const urls = new Set(fresh.map((i) => i.url));
     const since = addDays(localDate(), -14);
-    const exams = joinCopies(news.items.filter(isChosen), await placeList());
+    const exams = joinCopies(news.items.filter((i) => isChosen(i) && !i.older), await placeList());
     const newest = [...exams.filter((i) => i.date >= since).sort(byInterest), ...exams.filter((i) => i.date < since)].slice(0, 5);
     root.querySelector('#news').innerHTML = newest.length ? `<div class="head"><h2>Đề mới trên mạng</h2><a class="btn text" href="#/de-moi">Xem tất cả</a></div><ul class="list">${newest.map((i) => paperRow(i, urls.has(i.url))).join('')}</ul>` : '';
   };

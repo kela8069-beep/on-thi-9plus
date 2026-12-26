@@ -24,7 +24,7 @@ export async function result(root, params) {
   const review = list.filter((a) => !isRight(a));
   const slow = list.filter((a) => isRight(a) && isSlow(a));
   const right = list.filter((a) => isRight(a) && !isSlow(a));
-  const minutes = attempt.startedAt ? Math.max(1, Math.round((attempt.finishedAt - attempt.startedAt) / 60000)) : null;
+  const minutes = attempt.startedAt ? Math.max(1, Math.round((attempt.took ?? attempt.finishedAt - attempt.startedAt) / 60000)) : null;
   const timed = list.some((a) => a.ms);
   const bare = !attempt.packId && list.some((a) => a.right !== undefined);     // a paper that is not in the app: only answers
 

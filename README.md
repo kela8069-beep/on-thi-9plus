@@ -10,7 +10,9 @@ Web app ôn thi tốt nghiệp THPT bốn môn Toán, Lý, Hóa, Sinh. HTML, CSS
 - `de-chung/`: đề chủ app chia sẻ công khai, ai mở app cũng tự có. Chép tệp từ nút Chia sẻ vào đây (đổi đuôi thành .json), thêm dòng `{ "id", "path" }` vào `danh-sach.json` rồi đẩy lên
 - `kho-de/`: kho đề công khai ở `#/kho-de`, chỉ tải khi người dùng bấm Thêm (`js/store.js`). Tệp đặt tên `<id>.json`, mỗi đề một dòng trong `danh-sach.json`. Đáp án do Claude giải, riêng `hoa-tinh-hoa-01` lấy từ bản viết tay của thầy
 - `js/paper-source.js`: đọc nơi ra đề từ tên đề, tô đậm nơi nằm trong danh sách `closePlaces` (người dùng sửa được), gộp các trang cùng đăng một đề
-- `js/news.js`: đề mới trên mạng ở `#/de-moi`. App tự đọc danh sách bài của toanmath.com, tailieuonthi.edu.vn, mathvn.com, de.math.vn, tối đa ba giờ một lần, chỉ lưu tên và link
+- `js/subject-guess.js`, `js/move-exam.js`: nhận môn của đề từ nội dung câu hỏi; chuyển đề đã lưu sang môn khác, kèm bài làm và câu sai của đề đó
+- `js/run-clock.js`: đồng hồ làm bài, chỉ chạy khi bài đang mở trước mặt
+- `js/news.js`: đề mới trên mạng ở `#/de-moi`. App tự đọc danh sách bài của toanmath.com, tailieuonthi.edu.vn, mathvn.com, de.math.vn, dethi247.com, huongnghiep.hocmai.vn (môn nào năm nay còn ít đề thì hiện thêm đề năm học trước), tối đa ba giờ một lần, chỉ lưu tên và link
 - Đề thiếu đáp án: câu có `unsolved: true`, chưa thi thử được nhưng luyện theo chuyên đề hoặc chọn câu vẫn có. Bài làm nằm ở `waiting` của bài đó, ngoài mọi điểm và thống kê; `gradeWaiting` trong `js/runs.js` chấm khi đề có đáp án. Nút "Điền đáp án" mở lại đề ở `#/nhap-de?id=` để điền. Câu sai người dùng tự thêm mà chưa có đáp án thì lọc ở Sổ lỗi sai (`tt=thieu`) rồi bấm Sửa
 - `js/exam-kind.js`: đoán loại đề (giữa kì, cuối kì, khảo sát) từ tên đề, dùng cho ô lọc ở trang Luyện đề
 - `js/views/pick.js`: chọn từng câu trong một đề để luyện, ở `#/chon-cau?id=`

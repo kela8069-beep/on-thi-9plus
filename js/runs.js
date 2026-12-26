@@ -4,17 +4,18 @@ import { SUBJECTS, isFullExam, minutesFor } from './exam-format.js';
 import { localDate } from './dates.js';
 import { LEVELS, expectedMs, getLevels, keyOf, ownLevel, splitByLevel } from './level.js';
 import { rightAnswer } from './paper-work.js';
+import { forgetClock, timeTaken } from './run-clock.js';
 import { firstStep } from './schedule.js';
 import { isBlank, round2, scoreQuestion } from './scoring.js';
 
 export const getRun = () => db.getSetting('run');
 export const saveRun = (run) => db.setSetting('run', run);
-export const dropRun = () => db.remove('settings', 'run');
+export const dropRun = () => { forgetClock(); return db.remove('settings', 'run'); };
 
 // minutes: the time limit, or null for no clock.
 function newRun(fields, items, minutes = null) {
-  const startedAt = Date.now();
-  return { id: db.newId(), startedAt, minutes, endsAt: minutes ? startedAt + minutes * 60000 : null, pos: 0, items: items.map((i) => ({ ...i, answer: null, unsure: false, checked: false, ms: 0 })), ...fields };
+  // left: ms on the clock, see run-clock.js.
+  return { id: db.newId(), startedAt: Date.now(), minutes, left: minutes ? minutes * 60000 : null, pos: 0, items: items.map((i) => ({ ...i, answer: null, unsure: false, checked: false, ms: 0 })), ...fields };
 }
 
 export async function startExam(pack, minutes) {
@@ -75,26 +76,27 @@ async function markItems(run, items, today) {
   const levels = await getLevels();
   const existing = new Map((await db.all('cards')).map((c) => [c.id, c]));
   const cards = [];
-  const answers = items.map(({ packId, question, answer, unsure, ms }) => {
-    const { points, max, correct } = scoreQuestion(run.subject, question, answer);
+  // A question can have a subject of its own, when its exam was moved to another one while the set was open.
+  const answers = items.map(({ packId, question, answer, unsure, ms, subject = run.subject }) => {
+    const { points, max, correct } = scoreQuestion(subject, question, answer);
     const cardId = keyOf(packId, question.id);
     if (!correct || unsure) {
       const old = existing.get(cardId);
       cards.push({
-        id: cardId, packId, sample: !!run.sample, subject: run.subject, topic: question.topic, part: question.part, question,
+        id: cardId, packId, sample: !!run.sample, subject, topic: question.topic, part: question.part, question,
         note: old?.note || '', noteImages: old?.noteImages || [], wrong: correct ? old?.wrong || null : { answer: answer ?? null, on: today }, history: [...(old?.history || []), ...(old && !correct ? [{ on: today, correct: false, inRun: true }] : [])], createdOn: old?.createdOn || today,
         reason: correct ? 'chua-chac' : isBlank(question, answer) && run.kind !== 'practice' ? 'het-gio' : old?.reason || null,
         ...firstStep(today), updatedAt: now,
       });
     }
-    return { packId, questionId: question.id, topic: question.topic, part: question.part, answer, unsure: !!unsure, points, max,
-      ms: ms || 0, level: ownLevel(question), expectedMs: expectedMs(run.subject, question, levels[cardId]), split: splitByLevel(run.subject, question, answer) };
+    return { packId, questionId: question.id, topic: subject === run.subject ? question.topic : null, part: question.part, answer, unsure: !!unsure, points, max,
+      ms: ms || 0, level: ownLevel(question), expectedMs: expectedMs(subject, question, levels[cardId]), split: splitByLevel(subject, question, answer) };
   });
   return { answers, cards };
 }
 
 // A question that has no right answer yet: what the user did is kept aside, outside every score and statistic.
-const keepAside = ({ packId, question, answer, unsure, ms, place }) => ({ packId, questionId: question.id, topic: question.topic, part: question.part, answer, unsure: !!unsure, ms: ms || 0, place });
+const keepAside = ({ packId, question, answer, unsure, ms, place, subject }) => ({ packId, questionId: question.id, topic: subject ? null : question.topic, part: question.part, answer, unsure: !!unsure, ms: ms || 0, place, ...(subject && { subject }) });
 
 const markPlaced = async (run, items, today) => {
   const { answers, cards } = await markItems(run, items, today);
@@ -129,9 +131,8 @@ export async function freshen(run) {
 
 // Saves the result and puts every missed or unsure question into the mistake book.
 export async function finishRun(run) {
-  const now = Date.now();
-  const finishedAt = Math.min(now, run.endsAt || now);
-  const today = localDate(new Date(finishedAt));     // the clock may have run out on an earlier day
+  const finishedAt = Date.now();
+  const today = localDate(new Date(finishedAt));
   // An exam opened by mistake says nothing about the user.
   if (run.items.every((i) => isBlank(i.question, i.answer) && !i.checked)) { await dropRun(); return null; }
   // In practice, questions never reached are left out rather than counted as wrong.
@@ -140,10 +141,11 @@ export async function finishRun(run) {
   const waiting = items.filter((i) => i.question.unsolved).map(keepAside);
   const attempt = {
     id: run.id, title: run.title, kind: run.kind, packId: run.packId, full: run.full, ...sumOf(run, answers),
-    startedAt: run.startedAt, finishedAt, on: today, minutes: run.minutes || null, standard: run.standard || null, leftOut: run.items.length - items.length,
+    startedAt: run.startedAt, finishedAt, took: timeTaken(run), on: today, minutes: run.minutes || null, standard: run.standard || null, leftOut: run.items.length - items.length,
     ...(waiting.length ? { waiting } : {}),
   };
   await db.commit({ put: { attempts: [attempt], cards }, remove: { settings: ['run'] } });
+  forgetClock();
   return attempt;
 }
 

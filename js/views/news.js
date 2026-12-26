@@ -48,15 +48,18 @@ export async function newsView(root, params) {
   const matches = (exam, text) => exam.copies.some((c) => titleMatches(c.title, text));
 
   function draw() {
-    const all = joinCopies(news.items.filter((i) => i.subject === subject), places);
+    // This year's exams, then those of the year before. Apart, so the same school's two exams are not taken for one.
+    const all = [false, true].flatMap((older) => joinCopies(news.items.filter((i) => i.subject === subject && !!i.older === older), places).map((e) => ({ ...e, older })));
     const term = look.term.value;
     const count = (id) => all.filter((e) => e.term === id).length;
     look.term.innerHTML = options([['', `Tất cả (${all.length})`], ...Object.entries(KINDS).filter(([id]) => count(id) || id === term).map(([id, name]) => [id, `${name} (${count(id)})`])], term);
     const text = look.find.value.trim();
     const wanted = all.filter((e) => (!term || e.term === term) && (!$('#only').checked || e.trusted) && matches(e, text));
-    const section = (kind, title) => { const exams = wanted.filter((e) => e.kind === kind); return exams.length ? `<section><h2>${title}</h2>${list(exams)}</section>` : ''; };
+    const section = (kind, title) => { const exams = wanted.filter((e) => e.kind === kind && !e.older); return exams.length ? `<section><h2>${title}</h2>${list(exams)}</section>` : ''; };
     const parts = [section('trial', 'Đề thi thử, khảo sát'), section('test', 'Đề giữa kì, cuối kì lớp 12')];
     if (isTestSeason(localDate())) parts.reverse();
+    const older = wanted.filter((e) => e.older);
+    if (older.length) parts.push(`<section><h2>Đề năm học trước</h2><p class="hint">Năm nay còn ít đề ${SUBJECTS[subject].name}, nên app hiện thêm đề năm trước để bạn luyện.</p>${list(older)}</section>`);
     const none = all.length ? 'Danh sách đề mới không có đề nào khớp. Bấm Tìm trên mạng để tìm cả đề cũ hơn.' : `Chưa thấy đề ${SUBJECTS[subject].name} nào của năm nay.`;
     $('#papers').innerHTML = parts.join('') || (news.at ? `<p class="note">${none}</p>` : '');
     $('#when').textContent = `${news.at ? `Cập nhật lúc ${showTime(news.at)}.` : navigator.onLine ? '' : 'Cần có mạng để lấy danh sách đề.'}${news.failed.length ? ` Chưa đọc được: ${news.failed.join(', ')}.` : ''}`;
