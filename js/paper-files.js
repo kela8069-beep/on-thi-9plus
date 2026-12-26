@@ -1,15 +1,14 @@
 // Sorts the files picked in one go: which are exams, which are answer keys, which key belongs to which exam, and where each exam starts in a file with several.
 import { paperCode } from './answer-reader.js';
 import { plainText } from './exam-kind.js';
+import { KEY_START, QUESTION, splitExams, startOf } from './exam-split.js';
+import { hasExams } from './paper-parts.js';
 import { readTextPages } from './paper-pages.js';
+import { labeller, styleOf } from './question-lines.js';
 import { guessSubject } from './subject-guess.js';
 
 const KEY_NAME = /\b(dap an|loi giai|huong dan (giai|cham)|hdg|hdc|giai chi tiet|viet tay|bvt|key)\b/;      // bvt: bản viết tay
 const BOTH = /\bde\b.*\b(va|kem|co|\+)\s+(dap an|loi giai|da)\b/;
-const KEY_START = /^(bảng\s+)?(đáp án|hướng dẫn giải|hướng dẫn chấm|lời giải)/i;
-const PAPER_HEAD = /^đề\s+(số|thi|ôn|kiểm|\d)|thời gian làm bài|^sở\s+(gd|giáo dục)/i;
-const LATER_PART = /^phần\s+(ii|iii|2|3)(?![\p{L}\d])/iu;
-const QUESTION = /^c[âa]u\s*(\d{1,2})(?!\d)\s*[.:)\]([]/i;
 
 const cleanName = (name) => name.normalize('NFC').replace(/\.[a-z0-9]{2,5}$/i, '').replace(/(\d)-(?=\d)/g, '$1–').replace(/[-_+]+/g, ' ').replace(/\(\d+\)/g, ' ').replace(/\s+/g, ' ').trim();
 // "ĐA" only at the start or the end: "Đa Phúc" and "Đà Nẵng" are places.
@@ -23,6 +22,9 @@ const WORDS_OUT = new Set(['de', 'da', 'dap', 'an', 'loi', 'giai', 'chi', 'tiet'
 // Long numbers are added by the site a file came from.
 const wordsOf = (name) => new Set(plainText(cleanName(name)).replace(/\d{8,}/g, ' ').split(/[^a-z0-9]+/).filter((w) => w && !WORDS_OUT.has(w)));
 const share = (a, b) => { const same = [...a].filter((x) => b.has(x)).length; return same / Math.max(1, a.size + b.size - same); };
+
+// "SINH_THPT_ĐỀ_02": which exam of a key for several this file is.
+const numberInName = (name) => Number(/\b(?:de|so)\s+(?:so\s+)?0?(\d{1,2})\b/.exec(plainText(cleanName(name)))?.[1]) || null;
 
 export function titleOf(name) {
   const clean = cleanName(name).replace(/\s\d{10,}(?=\s|$)/g, '').replace(/^(đề|đáp án|đa)\s+(?=\S)|\s+(đề|đáp án|đa)$/gi, '').trim() || cleanName(name);
@@ -43,46 +45,14 @@ export function subjectIn(name, lines) {
   return inName || Object.keys(SUBJECT_WORDS).find((s) => head.slice(0, 15).some((t) => SUBJECT_WORDS[s].test(t))) || null;
 }
 
-// pages: the lines of each page. Returns [{ from, to }] and the page where a key shared by several exams begins.
-export function splitExams(pages) {
-  const exams = [];
-  let seen = 0;            // questions of the exam being read
-  let key = null;          // page of the answers after it
-  let head = null;         // page where the head of a new exam was seen
-  // "Đề thi thử … Trang 3" on top of every page is not the head of an exam.
-  const shape = (text) => text.replace(/trang\s*\d+(\s*\/\s*\d+)?/i, '');
-  const onPages = new Map();
-  for (const lines of pages) for (const s of new Set(lines.map((l) => shape(l.text)))) onPages.set(s, (onPages.get(s) || 0) + 1);
-  const isRunning = (text) => pages.length > 2 && !QUESTION.test(text) && onPages.get(shape(text)) > pages.length / 2;
-  pages.forEach((lines, i) => {
-    for (const { text } of lines) {
-      if (isRunning(text)) continue;
-      if (LATER_PART.test(text)) head = null;
-      if (KEY_START.test(text) && seen >= 15 && text.length < 70) { key ??= i + 1; head = null; continue; }
-      if (PAPER_HEAD.test(text)) { head ??= i + 1; continue; }
-      const n = Number(QUESTION.exec(text)?.[1]);
-      if (!n) continue;
-      if (n === 1 && head && (seen >= 15 || !exams.length)) {
-        if (exams.length) exams.at(-1).to = Math.max(exams.at(-1).from, head - 1);
-        exams.push({ from: exams.length ? head : 1, to: Infinity });
-        seen = 0;
-        key = null;
-      } else if (!exams.length) exams.push({ from: 1, to: Infinity });
-      head = null;
-      seen += 1;
-    }
-  });
-  const tail = exams.length > 1 && key ? key : Infinity;
-  if (tail < Infinity) exams.at(-1).to = tail;
-  return { exams, tail };
-}
-
-const startsOf = (pages) => new Set(pages.flat().filter((l) => QUESTION.test(l.text) && l.text.length > 25).map((l) => plainText(l.text).replace(/[^a-z0-9]/g, '').slice(0, 45)));
+const startsOf = (pages) => new Set(pages.flat().filter((l) => QUESTION.test(l.text) && l.text.length > 25).map((l) => startOf(l.text)));
 
 async function scan(file, onProgress) {
-  const pages = await readTextPages(file, onProgress);
+  const found = await readTextPages(file, onProgress);
+  const style = styleOf(found.flat());
+  const pages = found.map(labeller(style));
   const lines = pages.flat();
-  return { file, pages, lines, subject: subjectIn(file.name, lines), code: paperCode(lines), starts: startsOf(pages), named: isKeyName(file.name), words: wordsOf(file.name), ...splitExams(pages) };
+  return { file, style, pages, lines, subject: subjectIn(file.name, lines), code: paperCode(lines), starts: startsOf(pages), named: isKeyName(file.name), words: wordsOf(file.name), ...splitExams(pages) };
 }
 
 // How well a key fits an exam, 0 to 1. The same questions in both files say more than the names.
@@ -109,8 +79,14 @@ export async function sortFiles(files, onProgress = () => {}) {
   // Solutions repeat the questions, so without the exam itself they can stand in for it. So does an exam that was filled in by hand.
   const alone = keys.filter((k) => k.starts.size >= 10 || (!exams.length && !k.lines.length && /viet tay|\bbvt\b/.test(plainText(cleanName(k.file.name)))));
   const jobs = seen.filter((f) => exams.includes(f) || alone.includes(f)).flatMap((f) => {
-    const parts = f.exams.length > 1 ? f.exams : [{ from: 1, to: Infinity }];
-    return parts.map((range, i) => ({ file: f.file, key: keyOf.get(f)?.file || null, subject: f.subject, title: `${titleOf(f.file.name)}${parts.length > 1 ? `, đề ${i + 1}` : ''}`.slice(0, 80), range: { ...range, tail: f.tail } }));
+    const parts = f.exams.length > 1 ? f.exams : [{ from: 1, to: Infinity, count: f.exams[0]?.count }];
+    const numberOf = (range, i) => {
+      const own = f.pages.slice(range.from - 1, Math.min(range.to, f.pages.length)).flat();
+      const code = paperCode(own.slice(range.head || 0));
+      return code?.startsWith('#') ? Number(code.slice(1)) : parts.length > 1 ? i + 1 : numberInName(f.file.name);
+    };
+    const shared = f.tail < Infinity ? f.pages.slice(f.tail - 1).flat() : [];
+    return parts.map((range, i) => ({ range, i, number: numberOf(range, i) })).map(({ range, i, number }) => ({ file: f.file, number, key: keyOf.get(f)?.file || null, subject: f.subject, title: `${titleOf(f.file.name)}${parts.length > 1 ? `, đề ${i + 1}` : ''}`.slice(0, 80), range: { ...range, tail: f.tail, style: f.style, ...(hasExams(shared, number) && { number }) } }));
   });
   return { jobs, spare: keys.filter((k) => !alone.includes(k)).map((k) => k.file) };
 }

@@ -461,7 +461,8 @@ async function paint(ctx, blocks, pictures, top, width, height, scale, sheetWidt
 export async function openWord(file, pageWidth) {
   const word = await new WordFile(await unzip(file)).open();
   const host = document.createElement('div');
-  host.style.cssText = 'position:absolute;left:-20000px;top:0;visibility:hidden';
+  // Fixed, because the places are measured page by page and the user may scroll in between.
+  host.style.cssText = 'position:fixed;left:-20000px;top:0;visibility:hidden';
   const root = host.attachShadow({ mode: 'open' });
   const sheetWidth = word.width + MARGIN * 2;
   const sheet = word.make('div', 'sheet', `width:${sheetWidth}px;padding:0 ${MARGIN}px`);

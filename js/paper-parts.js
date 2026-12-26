@@ -61,7 +61,26 @@ function byNumber(marks, want) {
   });
 }
 
+// Every question already has its part, by its words or by the user. Only the numbers inside each part are left to find.
+function byPart(marks) {
+  const last = [0, 0, 0];
+  let [part, printed, base] = [marks[0].part ?? 0, 0, 0];
+  return marks.map((m) => {
+    if (m.isMoved) return { part: m.part, n: last[m.part] += 1 };
+    const next = m.part ?? part;
+    if (next !== part) { base = m.n > printed ? printed : 0; part = next; }
+    const n = m.n ? m.n - base : 0;
+    last[part] = n > last[part] && n <= last[part] + 4 ? n : last[part] + 1;
+    printed = m.n || printed + 1;
+    return { part, n: last[part] };
+  });
+}
+
 export function planParts(marks, parts) {
+  if (marks.some((m) => m.isFixed)) {
+    const places = byPart(marks);
+    return { numbered: true, places, numbers: Object.fromEntries(PART_ORDER.map((name, p) => [name, places.filter((x) => x.part === p).map((x) => x.n)])), gaps: [] };
+  }
   const want = PART_ORDER.map((p) => parts[p].count);
   const total = want.reduce((a, b) => a + b, 0);
   const numbered = marks.length !== total && marks.filter((m) => m.n).length >= marks.length * 0.6 && marks.length > 0;
@@ -79,7 +98,7 @@ function lettersIn(words, letters) {
   let at = 0;
   let count = 0;
   for (const letter of letters) {
-    const pattern = new RegExp(`(^|[^\p{L}\d])${letter}\s*[.)]`, 'gu');
+    const pattern = new RegExp(`(^|[^\\p{L}\\d])${letter}\\s*[.)${letter > 'Z' ? ':/' : ''}]`, 'gu');
     pattern.lastIndex = at;
     if (pattern.test(words)) { count += 1; at = pattern.lastIndex; }
   }
@@ -93,11 +112,50 @@ export function partByWords(words) {
   return words.replace(/[^\p{L}]/gu, '').length > 12 ? 'short' : null;
 }
 
+// "ĐỀ SỐ 2", "ĐỀ THI THỬ CUỐI KÌ I – ĐỀ SỐ 2", "LỜI GIẢI ĐỀ 2": the number of the exam that starts there, or null.
+const EXAM_NUMBER = [/^(?:(?:bảng\s+)?đáp án|(?:hướng dẫn\s+|lời\s+)?giải|hướng dẫn chấm)?(?:\s+chi tiết|\s+và lời giải)*\s*[:.–—-]?\s*đề\s+(?:thi\s+)?(?:số\s+)?0?(\d{1,2})\s*[.:]?$/i, /[–—:|-]\s*đề\s+(?:số\s+)?0?(\d{1,2})\s*[.:]?$/i];
+export function examNumber(text) {
+  if (text.length > 90) return null;
+  const n = EXAM_NUMBER.map((r) => r.exec(text.trim())?.[1]).find(Boolean);
+  return n ? Number(n) : null;
+}
+
+// Whether these lines hold several numbered exams and this one is among them.
+export function hasExams(lines, number) {
+  const seen = new Set(lines.map((l) => examNumber(l.text)).filter(Boolean));
+  return seen.size > 1 && seen.has(number);
+}
+
+// Lets through the lines of one exam, and those before the first numbered heading. number: null for all.
+export function examFilter(number) {
+  let current = null;
+  return (line) => {
+    current = examNumber(line.text) ?? current;
+    return !number || current === null || current === number;
+  };
+}
+
 // What a heading says about the questions under it, or null.
 export function partByHeading(text) {
   if (/trả lời ngắn/iu.test(text)) return 'short';
   if (/đúng\s*([,/–-]|hoặc|hay)?\s*sai/iu.test(text)) return 'truefalse';
   return /nhiều (phương án|lựa chọn)|một phương án/iu.test(text) ? 'choice' : null;
+}
+
+const SECTION_NUMBER = /^ph[ầa]n\s+(i{1,3}|iv|[1-4])(?![\p{L}\d])\s*[.:)–—-]*\s*/iu;
+const SECTION_SIGN = /^(?:(?:[ivx]{1,4}|[a-d]|\d)\s*[.:)\/–—-]+|dạng\s+\d\s*[.:)–—-]*|phần\s+(?:thi\s+)?)\s*/iu;
+// The heading of a part, however it is written: "PHẦN II. …", "II. TRẮC NGHIỆM ĐÚNG SAI", "DẠNG 3. Trả lời ngắn", "B. TỰ LUẬN".
+// { index: 0 to 3 as printed or null, kind: a part, 'essay' or null }, or null for any other line.
+export function sectionOf(text) {
+  if (text.length > 160) return null;
+  const numbered = SECTION_NUMBER.exec(text);
+  const rest = text.slice((numbered || SECTION_SIGN.exec(text))?.[0].length || 0);
+  const isLoud = rest === rest.toUpperCase() && rest.length > 6;
+  if (/^(?:câu\s+hỏi\s+|bài\s+tập\s+|phần\s+)?tự\s+luận(?!\p{L})/iu.test(rest) && (numbered || isLoud || rest.length < 40)) return { index: null, kind: 'essay' };
+  const kind = partByHeading(text);
+  const sign = numbered?.[1].toLowerCase();
+  if (numbered) return { index: sign === 'iv' ? 3 : (Number(sign) || sign.length) - 1, kind };
+  return kind && (isLoud || /^(?:câu\s+)?(?:hỏi\s+)?(?:trắc\s+nghiệm|trả\s+lời\s+ngắn\s*[.:(]?$)/iu.test(rest)) ? { index: null, kind } : null;
 }
 
 // The counts of a paper with one kind of question.
@@ -108,6 +166,7 @@ export function wholeParts(marks, parts, whole) {
   return Object.fromEntries(PART_ORDER.map((p) => [p, { ...parts[p], count: p === whole ? count : 0 }]));
 }
 
+const REORDERED = 1;        // short questions before the true/false ones
 const NEW_PART = 1.5;       // a new part without a heading or a new Câu 1 needs more than one odd question
 const LEFT_OUT = 0.5;       // a heading that starts no new part
 
@@ -117,28 +176,39 @@ const LEFT_OUT = 0.5;       // a heading that starts no new part
 // Returns the parts for this paper. Marks get the part they now belong to; what was printed stays in "heading".
 export function fitParts(marks, kinds, parts, { printed = {}, unsure = false } = {}) {
   const total = marks.length;
-  marks.forEach((m) => { if ('heading' in m) m.part = m.heading; });
+  if (marks.some((m) => m.isSet)) {     // the user said what kind each question is
+    const { numbers } = planParts(marks, parts);
+    return Object.fromEntries(PART_ORDER.map((name) => [name, { ...parts[name], count: Math.max(0, ...numbers[name]) }]));
+  }
+  marks.forEach((m) => { if ('heading' in m) m.part = m.heading; delete m.isFixed; });
   if (!total) return parts;
+  // In a file with real text the options are nearly always there to see, so a question without any is a short one.
+  const isClear = !unsure && kinds.filter((k) => k && k !== 'short').length >= total * 0.5;
+  const newPart = isClear ? 1 : NEW_PART;
   const plan = planParts(marks, parts).places.map((x) => x.part);
   const odd = (i, p) => {
     const says = marks[i].says && PART_ORDER.indexOf(marks[i].says) !== p ? 2 : 0;
     const kind = kinds[i];
-    return says + (!kind || PART_ORDER.indexOf(kind) === p ? 0 : kind === 'short' ? 0.5 : 1);
+    return says + (!kind || PART_ORDER.indexOf(kind) === p ? 0 : kind === 'short' && !isClear ? 0.5 : 1);
   };
   const isBreak = marks.map((m, i) => i > 0 && ((m.part !== undefined && m.part !== marks[i - 1].part) || (m.n && marks[i - 1].n && m.n <= marks[i - 1].n)));
-  const priceOf = (places) => places.reduce((sum, p, i) => sum + odd(i, p) + (!i || p === places[i - 1] ? (isBreak[i] ? LEFT_OUT : 0) : isBreak[i] ? 0 : NEW_PART), 0);
+  const priceOf = (places) => places.reduce((sum, p, i) => sum + odd(i, p) + (!i || p === places[i - 1] ? (isBreak[i] ? LEFT_OUT : 0) : isBreak[i] ? 0 : newPart), 0);
   let best = { places: plan, price: priceOf(plan) };
   const planPrice = best.price;
   for (let a = 0; a <= total; a++) for (let b = a; b <= total; b++) {
-    const places = marks.map((_, i) => (i < a ? 0 : i < b ? 1 : 2));
-    const price = priceOf(places);
-    if (price < best.price) best = { places, price };
+    for (const [second, third] of isClear && a < b && b < total ? [[1, 2], [2, 1]] : [[1, 2]]) {
+      const places = marks.map((_, i) => (i < a ? 0 : i < b ? second : third));
+      const price = priceOf(places) + (second === 2 ? REORDERED : 0);
+      if (price < best.price) best = { places, price };
+    }
   }
   const isUsual = PART_ORDER.every((name, p) => plan.filter((x) => x === p).length === parts[name].count);
   const margin = Math.max(isUsual ? 3 : 0.9, unsure || isUsual ? total * 0.12 : 0);
   const isNew = planPrice - best.price > margin;
   const places = isNew ? best.places : plan;
-  if (!isNew && new Set(plan).size === PART_ORDER.length) return parts;
+  // A school exam with 20 choices instead of 18: more questions than the official count, numbered without a gap.
+  const isLonger = PART_ORDER.some((name, p) => { const own = marks.filter((m, i) => plan[i] === p && m.n); return own.length > parts[name].count && own.every((m, i) => !i || m.n === own[i - 1].n + 1); });
+  if (!isNew && !isLonger && new Set(plan).size === PART_ORDER.length) return parts;
 
   // The number of the last question of each part, so one that was not found still leaves its place.
   const counts = [0, 0, 0];
@@ -155,7 +225,8 @@ export function fitParts(marks, kinds, parts, { printed = {}, unsure = false } =
     const p = under.length ? under[0] : Number(heading);
     if (under.every((x) => x === p) && (under.length || !isNew)) counts[p] = Math.max(counts[p], count);
   });
-  if (isNew) marks.forEach((m, i) => { if (!('heading' in m)) m.heading = m.part; m.part = places[i]; });
+  const isOutOfOrder = places.some((p, i) => p < places[i - 1]);
+  if (isNew) marks.forEach((m, i) => { if (!('heading' in m)) m.heading = m.part; m.part = places[i]; if (isOutOfOrder) m.isFixed = true; });
   return Object.fromEntries(PART_ORDER.map((name, p) => [name, { ...parts[name], count: counts[p] }]));
 }
 

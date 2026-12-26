@@ -14,7 +14,9 @@ import { hasReason, wrongAnswers, wrongOf } from '../js/card.js';
 import { planSync } from '../js/sync-plan.js';
 import { blobSha } from '../js/git-hub.js';
 import { moveFrame } from '../js/crop.js';
-import { isKeyName, splitExams, subjectIn, titleOf } from '../js/paper-files.js';
+import { isKeyName, subjectIn, titleOf } from '../js/paper-files.js';
+import { splitExams } from '../js/exam-split.js';
+import { labeller, styleOf } from '../js/question-lines.js';
 import { fixStart, tidyKey } from '../js/photo-text.js';
 import { findAnswers, paperCode, readTyped, textLines } from '../js/answer-reader.js';
 import { guessLevel, guessLevelAlone } from '../js/level-guess.js';
@@ -22,7 +24,7 @@ import { SHOW, readChoices, readShorts, readTrueFalse, showTrueFalse } from '../
 import { paperKind } from '../js/news.js';
 import { DEFAULT_PLACES, byInterest, isTestSeason, isTrusted, joinCopies, placeOf } from '../js/paper-source.js';
 import { dailyQuestions } from '../js/daily.js';
-import { findMissed, fitParts, partByHeading, partByWords, partOfHeading, planParts, wholeParts } from '../js/paper-parts.js';
+import { examFilter, examNumber, findMissed, fitParts, partByHeading, partByWords, partOfHeading, planParts, sectionOf, wholeParts } from '../js/paper-parts.js';
 import { guessTopic } from '../js/topic-guess.js';
 import { checkPack, isSolved } from '../js/pack.js';
 import { expectedMs, isSlow, ownLevel, rateExam, showTime, splitByLevel } from '../js/level.js';
@@ -222,10 +224,25 @@ is('titles from file names', ['ĐỀ-HKI-KHÁNH-HÒA (1).pdf', 'BỘ 15 ĐỀ 8-
 is('subject of a paper', [subjectIn('a.pdf', textLines('MÔN: Toán - Khối 12')), subjectIn('a.pdf', textLines('Môn thi: VẬT LÍ')), subjectIn('de hoa hoc.pdf', []), subjectIn('a.pdf', textLines('Họ tên thí sinh'))], ['toan', 'ly', 'hoa', null]);
 {
   const exam = (head) => textLines(`${head}\nThời gian làm bài: 50 phút\n${Array.from({ length: 18 }, (_, i) => `Câu ${i + 1}. Nội dung`).join('\n')}`);
-  is('several exams in one file', splitExams([exam('ĐỀ SỐ 1'), exam('ĐỀ SỐ 2'), textLines('BẢNG ĐÁP ÁN\nĐỀ SỐ 1\n1.A 2.B')]), { exams: [{ from: 1, to: 1 }, { from: 2, to: 3 }], tail: 3 });
+  is('several exams in one file', splitExams([exam('ĐỀ SỐ 1'), exam('ĐỀ SỐ 2'), textLines('BẢNG ĐÁP ÁN\nĐỀ SỐ 1\n1.A 2.B')]), { exams: [{ from: 1, to: 1, count: 18 }, { from: 2, to: 3, count: 18 }], tail: 3 });
   const long = (n) => textLines(`Đề thi thử môn Hóa, đề số 01 Trang ${n}\n${Array.from({ length: n < 3 ? 9 : 4 }, (_, i) => `Câu ${n < 3 ? i + 1 + (n - 1) * 9 : i + 1}. Nội dung`).join('\n')}`);
-  is('a title on top of every page is not a new exam', splitExams([long(1), long(2), long(3), long(4)]).exams, [{ from: 1, to: Infinity }]);
-  is('one exam with solutions stays one', splitExams([exam('ĐỀ SỐ 1'), textLines('HƯỚNG DẪN GIẢI\nCâu 1. A\nCâu 2. B')]).exams, [{ from: 1, to: Infinity }]);
+  const mid = textLines(`PHẦN III\nCâu 1. Một câu hỏi trả lời ngắn\nTRƯỜNG THPT A\nĐỀ THI THỬ – ĐỀ SỐ 2\n${exam('PHẦN I').map((l) => l.text).join('\n')}`);
+  is('an exam that starts further down the page', splitExams([exam('ĐỀ SỐ 1'), mid]).exams, [{ from: 1, to: 2, count: 19, stop: 2 }, { from: 2, to: Infinity, count: 18, head: 2 }]);
+  const choice = (n, tag) => Array.from({ length: n }, (_, i) => `Câu ${i + 1}. Nội dung ${tag} số ${i + 1} của đề này là gì?\nA. Một B. Hai C. Ba D. Bốn`).join('\n');
+  const whole = (tag) => `PHẦN I\n${choice(12, tag)}\nPHẦN II\nCâu 1. Đoạn ${tag}\na) Một\nb) Hai\nc) Ba\nd) Bốn\nPHẦN III\nCâu 1. Có bao nhiêu cá thể ${tag} trong quần thể?\nĐáp án:`;
+  is('exams without a title', splitExams([textLines(`${whole('một')}\n${whole('hai')}`)]).exams.map((e) => [e.from, e.count, e.head]), [[1, 14, undefined], [1, 14, 34]]);
+  is('questions repeated with their solutions are no new exam', splitExams([textLines(whole('một')), textLines(whole('một'))]).exams.map((e) => e.count), [14]);
+  const marked = (lines) => { const list = textLines(lines.join('\n')); return labeller(styleOf(list))(list).map((l) => l.text.slice(0, 8)); };
+  const body = 'Ở một loài thực vật, xét hai cặp gene?';
+  is('other ways to number questions', [marked([`Câu 1 ${body}`, `Câu 2 – ${body}`, `Câu hỏi 3: ${body}`, `Cau 4, ${body}`]), marked([1, 2, 3, 4, 5].map((n) => `Bài ${n}. ${body}`)), marked([1, 2, 3, 4, 5, 6].flatMap((n) => [`${n}. ${body}`, 'A. Một B. Hai C. Ba D. Bốn'])).filter((t) => !t.startsWith('A'))],
+    [['Câu 1. Ở', 'Câu 2. Ở', 'Câu 3. Ở', 'Câu 4. Ở'], [1, 2, 3, 4, 5].map((n) => `Câu ${n}. Ở`), [1, 2, 3, 4, 5, 6].map((n) => `Câu ${n}. Ở`)]);
+  is('a sentence that names a question', marked([`Câu 1. ${body}`, `Câu 2. ${body}`, `Câu 3. ${body}`, 'Câu 4 và câu 5 dùng chung các dữ kiện sau đây.'])[3], 'Câu 4 và');
+  is('headings of parts', ['II. TRẮC NGHIỆM ĐÚNG SAI', 'PHẦN III', 'B. TỰ LUẬN (3 điểm)', 'A. Đúng, sai', 'Câu trắc nghiệm nào sau đây đúng?'].map(sectionOf), [{ index: null, kind: 'truefalse' }, { index: 2, kind: null }, { index: null, kind: 'essay' }, null, null]);
+  is('number of an exam', ['ĐỀ SỐ 1', 'ĐỀ THI THỬ CUỐI KÌ I – ĐỀ SỐ 2', 'LỜI GIẢI CHI TIẾT ĐỀ 03', 'Đáp án đề số 4:', 'Đề số 1 gồm 4 trang', 'Câu 1. Đề 2'].map(examNumber), [1, 2, 3, 4, null, null]);
+  const many = textLines('Đáp án\nĐỀ SỐ 1\n1.A\nĐỀ SỐ 2\n1.B\nLỜI GIẢI ĐỀ 1\nVì A');
+  is('one exam of a shared key', [1, 2, null].map((n) => many.filter(examFilter(n)).length), [5, 3, 7]);
+  is('a title on top of every page is not a new exam', splitExams([long(1), long(2), long(3), long(4)]).exams.length, 1);
+  is('one exam with solutions stays one', splitExams([exam('ĐỀ SỐ 1'), textLines('HƯỚNG DẪN GIẢI\nCâu 1. A\nCâu 2. B')]).exams, [{ from: 1, to: Infinity, count: 18 }]);
 }
 
 // Photos
@@ -346,6 +363,7 @@ is('streak of study days', (() => { const d = studyDays([{ on: '2027-01-01', kin
   is('two kinds', [fit([...row(1, 18, 0), ...row(19, 28, 1)], [...mc(18), ...tf(10)]), fit([...row(1, 12, 0), ...row(1, 3, 1)], [...mc(12), ...sh(3)]), fit([...row(1, 20, 0), ...row(1, 8, 1)], [...mc(20), ...sh(8)])], ['18 10 0', '12 0 3', '20 0 8']);
   is('a usual paper stays as it is', [fit(full, [...mc(18), ...tf(4), ...sh(6)]), fit(full, [...mc(15), ...sh(3), ...tf(2), ...sh(8)]), fit(plain(without(27)), [...mc(18), ...tf(4), ...sh(5)]), fit(Array(28).fill({}), Array(28).fill(null))], ['18 4 6', '18 4 6', '18 4 5', '18 4 6']);
   is('options that are pictures do not make a new part', fit(plain(row(1, 40)), [...mc(20), ...sh(2), ...mc(18)]), '40 0 0');
+  is('a school exam with more choices than usual', Object.values(fitParts([...row(1, 20, 0), ...row(1, 4, 1), ...row(1, 2, 2)], [...mc(20), ...tf(4), ...sh(2)], parts)).map((p) => p.count), [20, 4, 2]);
   is('a missing question leaves its place', planParts(row(1, 40).filter((m) => m.n !== 7), fitParts(row(1, 40).filter((m) => m.n !== 7), mc(39), parts)).gaps, [{ part: 'choice', n: 7 }]);
   is('kind by words', ['Chọn câu đúng. A. Một B. Hai C. Ba D. Bốn', 'Đúng hay sai? a) Một b) Hai c) Ba d) Bốn', 'Có bao nhiêu cá thể trong quần thể?', 'Câu 5'].map(partByWords), ['choice', 'truefalse', 'short', null]);
   is('kind by heading', ['PHẦN II. Câu trắc nghiệm đúng sai', 'PHẦN I. TRẢ LỜI NGẮN', 'PHẦN I. Câu trắc nghiệm nhiều phương án lựa chọn', 'PHẦN II'].map(partByHeading), ['truefalse', 'short', 'choice', null]);

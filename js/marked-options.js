@@ -90,8 +90,7 @@ const QUESTION = /^c[âa]u/i;
 // The mark of each question under its name in the exam, such as truefalse-2.
 export function byName(marks, parts) {
   const questions = marks.filter((m) => m.kind === 'question');
-  const { numbers } = planParts(questions, parts);
-  return new Map(PART_ORDER.flatMap((part) => numbers[part].map((n) => `${part}-${n}`)).map((name, i) => [name, questions[i]]));
+  return new Map(planParts(questions, parts).places.map(({ part, n }, i) => [`${PART_ORDER[part]}-${n}`, questions[i]]));
 }
 
 // A key filled in by hand on the printed exam: the exam itself knows where the letters are, also when a ring or an unusual font makes them hard to read.
@@ -180,8 +179,9 @@ export function takeMarkedOptions(pages, marks, parts, isPicture = false, sheet 
   const count = parts.choice.count;
   const questions = marks.filter((m) => m.kind === 'question');
   // A question that was not found leaves its place empty, so the answers after it stay with their own numbers.
-  const { numbers } = planParts(questions, parts);
-  const second = takeMarkedStatements(pages, marks, questions.slice(numbers.choice.length, numbers.choice.length + numbers.truefalse.length));
+  const { numbers, places } = planParts(questions, parts);
+  const inPart = (part) => questions.filter((_, i) => places[i].part === part);
+  const second = takeMarkedStatements(pages, marks, inPart(1));
   const truefalse = Array(parts.truefalse.count).fill(null);
   numbers.truefalse.forEach((n, i) => { truefalse[n - 1] = second.answers[i]; });
   const answers = Array(count).fill(null);
@@ -192,7 +192,7 @@ export function takeMarkedOptions(pages, marks, parts, isPicture = false, sheet 
   const columns = isPicture ? columnsOf(pages) : null;
   const byHand = rings.length >= Math.max(3, count / 3);
   let colored = false;
-  questions.slice(0, numbers.choice.length).forEach((mark, i) => {
+  inPart(0).forEach((mark, i) => {
     const n = numbers.choice[i] - 1;
     let known = placed(n + 1);
     const read = lettersOf(pages, marks, mark, false, isPicture);

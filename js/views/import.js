@@ -17,7 +17,7 @@ import { takeMarkedOptions } from '../marked-options.js';
 import { checkPack, PACK_FORMAT } from '../pack.js';
 import { sortFiles } from '../paper-files.js';
 import { cutQuestions, cutSolutions, drawStrips, freePages, kindOf, partsOf, readKeyFile, readPaper, sortMarks } from '../paper-pages.js';
-import { planParts, wholeParts } from '../paper-parts.js';
+import { partByWords, planParts, wholeParts } from '../paper-parts.js';
 import { gradeWaiting, getRun } from '../runs.js';
 import { readImageWords, stopReading } from '../photo-text.js';
 import { guessSubject } from '../subject-guess.js';
@@ -212,7 +212,7 @@ export async function importView(root, params, refresh) {
       const i = Number(box.dataset.answer);
       const slot = list[i];
       const picture = slot && (written.get(slot.name) || (!slot.done && keyPictureOf(slot, i)));
-      box.innerHTML = slot ? `${picture ? `<img class="written" src="${picture}" alt="Câu này trong file đáp án">` : ''}${answerPad(slot, i)}` : '';
+      box.innerHTML = slot ? `${picture ? `<img class="written" src="${picture}" alt="Đáp án trong file">` : ''}${answerPad(slot, i)}` : '';
       box.classList.toggle('has-written', !!picture);
       if (!slot) return;
       const guess = Math.max(...[guessOf(pieces[i], slot)].flat());
@@ -232,7 +232,7 @@ export async function importView(root, params, refresh) {
   // What the user typed and chose, for the case that the phone closes the app before the exam is saved.
   function keepEdits() {
     if (saved || jobs.length !== 1) return;
-    addUnfinished({ edits: { title: form.title.value, subject, shape, answers: [...answers].filter(([, a]) => !a.by) } });
+    addUnfinished({ edits: { title: form.title.value, subject, shape, kinds: questionMarks().some((m) => m.isSet) ? questionMarks().map((m) => [m.part, !!m.isMoved]) : null, answers: [...answers].filter(([, a]) => !a.by) } });
   }
 
   function drawQuestions() {
@@ -241,6 +241,7 @@ export async function importView(root, params, refresh) {
     $('#questions').innerHTML = pieces.map((p, i) => `${list[i] && list[i].part !== list[i - 1]?.part ? `<h3 class="part">${PARTS[list[i].part]} <small data-for="${list[i].part}"></small></h3>` : ''}
       <div class="answer-row ${list[i]?.part || ''}"><details class="qa"><summary><b>Câu ${i + 1}</b><span data-label="${i}"></span></summary>
       <div class="body"><div data-image="${i}"></div><div class="filters">
+        ${saved ? '' : `<label class="field">Dạng câu<select data-kind="${i}">${options(Object.entries(PARTS), list[i]?.part)}</select></label>`}
         <label class="field">Độ khó<select data-level="${i}"></select></label>
         <label class="field">Chuyên đề<select data-topic="${i}">${options(topics, p.topic)}</select></label></div></div></details><div data-answer="${i}"></div></div>`).join('');
     root.querySelectorAll('#questions details').forEach((d) => d.addEventListener('toggle', () => {
@@ -275,6 +276,7 @@ export async function importView(root, params, refresh) {
   async function reshape(next, before = slots()) {
     const kept = before.map((s) => (!s.by && [s.answer].flat().some((v) => v !== null && v !== '') ? s : null));
     shape = next;
+    marks.forEach((m) => { if ('heading' in m) m.part = m.heading; ['isFixed', 'isSet', 'isMoved'].forEach((k) => delete m[k]); });
     if (ownMarked) await openJob(job, '', next);
     else {
       setParts();
@@ -293,6 +295,33 @@ export async function importView(root, params, refresh) {
     showSolutions();
     drawControls();
     keepEdits();
+  }
+
+  // The user says what kind one question is. All others stay what they are, and the answers move along with their questions.
+  async function setKind(i, part) {
+    const before = slots();
+    const kept = new Map(pieces.map((p, k) => [p.mark, before[k]]));
+    const { mark } = pieces[i];
+    pieces.forEach((p, k) => { p.mark.heading = 'heading' in p.mark ? p.mark.heading : p.mark.part; p.mark.part = PART_ORDER.indexOf(before[k].part); p.mark.isFixed = p.mark.isSet = true; });
+    Object.assign(mark, { part: PART_ORDER.indexOf(part), isMoved: true });
+    shape = null;
+    setParts();
+    answers.clear();
+    doubts.clear();
+    written = new Map();
+    keyPieces = new Map();
+    solutions = ownSolutions = ownSolutionsOf();
+    recut();
+    const put = () => slots().forEach((s, k) => { const old = kept.get(pieces[k].mark); if (old?.part === s.part && old.done && !(job.key && old.by)) { answers.set(s.name, { value: old.answer, by: old.by }); doubts.delete(s.name); } });
+    put();
+    if (job.key) await openKey(job.key);
+    if (gone) return;
+    put();
+    showSolutions();
+    drawControls();
+    keepEdits();
+    const row = root.querySelectorAll('#questions details')[pieces.findIndex((p) => p.mark === mark)];
+    if (row) { row.open = true; row.scrollIntoView({ block: 'center' }); }
   }
 
   function ownSolutionsOf() {
@@ -362,12 +391,12 @@ export async function importView(root, params, refresh) {
   async function openKey(files, status = '#found') {
     const isPhoto = await kindOf(files[0]) === 'photo';
     if (isPhoto) showKeyPhotos(files);
-    const key = await readKeyFile(isPhoto ? files : files[0], parts, (n, total) => say(status, `Đang đọc đáp án, trang ${n}/${total}…`), pages.length && marks.length ? { pages, marks } : null);
+    const key = await readKeyFile(isPhoto ? files : files[0], parts, (n, total) => say(status, `Đang đọc đáp án, trang ${n}/${total}…`), pages.length && marks.length ? { pages, marks } : null, job ? (code?.startsWith('#') ? Number(code.slice(1)) : job.number || null) : null);
     if (gone) { key.close(); return; }
     if (!key.text.length) say('#found', key.blind && !navigator.onLine ? 'Lần đầu đọc chữ trong ảnh cần có mạng. Bạn nhìn ảnh rồi bấm đáp án ở dưới.' : 'App không đọc được chữ trong ảnh này. Bạn nhìn ảnh rồi bấm đáp án ở dưới.');
     else takeAnswers({ ...key, by: key.isPicture ? 'photo' : 'file' });
     solutions = key.solutions.size ? key.solutions : ownSolutions;
-    keyPieces = new Map(slots().filter((s, i) => !s.done && !solutionOf(s, i)).map((s) => [s.name, key.pictureOf(s.name)]).filter(([, picture]) => picture));
+    keyPieces = new Map(slots().filter((s, i) => !s.done && !solutionOf(s, i)).map((s) => [s.name, key.pictureOf(s.name) || key.areaOf(s.name)]).filter(([, picture]) => picture));
     key.close();
     showSolutions();
     drawControls();
@@ -379,16 +408,22 @@ export async function importView(root, params, refresh) {
     if (shape && !wholeOf(shape) && PART_ORDER.reduce((n, p) => n + shape[p], 0) !== questionMarks().length) shape = null;
     setParts();
     const chosen = new Map(pieces.map((p) => [p.mark, p]));
-    const starts = sortMarks(marks).filter((m) => m.kind === 'question');
+    const starts = questionMarks();
+    const { places } = planParts(starts, parts);
     pieces = cutQuestions(pages, marks).map((p, i) => {
       const old = chosen.get(starts[i]);
       return { ...p, mark: starts[i], topic: old?.byHand ? old.topic : guessTopic(subject, p.words), byHand: old?.byHand, hand: old?.hand || null, guess: null };
     });
+    // An exam in the app always goes choice, true/false, short, whatever the order on paper.
+    const partOf = new Map(starts.map((m, i) => [m, places[i].part]));
+    pieces.sort((a, b) => partOf.get(a.mark) - partOf.get(b.mark));
     const gaps = planRows();
-    const want = PART_ORDER.reduce((sum, p) => sum + parts[p].count, 0);
-    neat = pieces.length === want && !gaps.length;
+    const want = starts.some((m) => m.isSet) ? pieces.length : PART_ORDER.reduce((sum, p) => sum + parts[p].count, 0);
+    // A question that does not look like its part: options in a short question, none in multiple choice.
+    const odd = isPicture ? [] : slots().flatMap((s, i) => { const kind = partByWords(pieces[i]?.words || ''); return kind && kind !== s.part && !pieces[i].mark.isSet && (kind === 'choice' || s.part === 'choice') ? [i + 1] : []; });
+    neat = pieces.length === want && !gaps.length && !odd.length;
     const list = PART_ORDER.filter((part) => numbers[part].length).map((part) => `${numbers[part].length} ${PARTS[part]}`).join(', ');
-    $('#count').textContent = `Đang có ${pieces.length} câu${list ? `: ${list}` : ''}.${pieces.length === want ? '' : ` Đề này đủ thì có ${want} câu.`}${gaps.length ? ` Có thể sót: ${gaps.map((g) => `câu ${g.n} phần ${PARTS[g.part]}`).join(', ')}. Mở phần sửa chỗ tách, bấm vào chỗ đó trên trang để thêm vạch.` : ''}`;
+    $('#count').textContent = `Đang có ${pieces.length} câu${list ? `: ${list}` : ''}.${pieces.length === want ? '' : ` Đề này đủ thì có ${want} câu.`}${gaps.length ? ` Có thể sót: ${gaps.map((g) => `câu ${g.n} phần ${PARTS[g.part]}`).join(', ')}. Mở phần sửa chỗ tách, bấm vào chỗ đó trên trang để thêm vạch.` : ''}${odd.length ? ` Câu ${odd.join(', ')} nhìn không giống dạng của phần đó, nếu sai bạn bấm vào tên câu rồi chọn lại ô Dạng câu.` : ''}`;
     drawQuestions();
   }
 
@@ -455,6 +490,7 @@ export async function importView(root, params, refresh) {
     say('#subject-note', job.subject ? '' : `App chưa rõ đề này môn gì nên tạm xếp vào ${SUBJECTS[subject].name}. Bạn xem lại ô Môn nhé.`);
     ({ pages, marks, text, printed, isPicture } = read);
     shape = counts;
+    if (job.kinds?.length === questionMarks().length) questionMarks().forEach((m, i) => { const [part, isMoved] = job.kinds[i]; Object.assign(m, { heading: m.part, part, isMoved, isFixed: true, isSet: true }); });
     setParts();
     answers.clear();
     written = new Map();
@@ -567,7 +603,7 @@ export async function importView(root, params, refresh) {
       if (!list.length) { clearUnfinished(); toast(spare.length ? 'Đây là file đáp án. Hãy chọn kèm file đề, hoặc mở đề đã lưu rồi đưa đáp án vào.' : 'Không thấy đề nào trong các file này.', true); return; }
       jobs = list;
       if (list.length === 1) {
-        if (again?.edits) list[0].subject = again.edits.subject;
+        if (again?.edits) Object.assign(list[0], { subject: again.edits.subject, kinds: again.edits.kinds });
         const counts = again?.edits?.shape || null;
         if (again?.key.length) list[0].key = again.key;
         await openJob(list[0], '', counts);
@@ -734,7 +770,8 @@ export async function importView(root, params, refresh) {
       if (showSum()) quietly(async () => { const before = unshaped; unshaped = null; await reshape(Object.fromEntries(PART_ORDER.map((p) => [p, numbers[p].length])), before); }, 'Chưa đổi được, bạn thử lại nhé.');
       else drawQuestions();
     }
-    const { topic, level } = e.target.dataset;
+    const { topic, level, kind } = e.target.dataset;
+    if (kind) quietly(() => setKind(Number(kind), e.target.value), 'Chưa đổi được, bạn thử lại nhé.');
     if (topic) Object.assign(pieces[Number(topic)], { topic: e.target.value, byHand: true });
     if (level) { pieces[Number(level)].hand = Number(e.target.value) || null; drawKey(); }
     const picked = /^q(\d+)-(choice|s([0-3]))$/.exec(e.target.name);

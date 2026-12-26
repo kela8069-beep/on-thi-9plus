@@ -4,7 +4,7 @@
 
 import { readChoices, readTrueFalse } from './answer-key.js';
 import { PART_ORDER } from './exam-format.js';
-import { partOfHeading } from './paper-parts.js';
+import { examNumber, partOfHeading } from './paper-parts.js';
 
 const NUMBER = /^[-−–]?\d+(?:[.,]\d+)?$/;
 const LEAD = /^(câu|hỏi|số|stt|tt|đáp|án|đ\/a|đa|chọn|trả|lời|kết|quả|mã|đề|thi|phần|:|\|)$/i;
@@ -32,7 +32,7 @@ export function paperCode(lines) {
   const first = lines.findIndex((l) => /^câu\s*1\s*[.:)]/i.test(l.text));
   const code = lines.slice(0, 60).map((l) => PAPER_CODE.exec(l.text)?.[1]).find(Boolean);
   if (code) return String(Number(code));
-  const number = lines.slice(0, Math.max(0, first)).map((l) => PAPER_NUMBER.exec(l.text)?.[1]).find(Boolean);
+  const number = lines.slice(0, Math.max(0, first)).map((l) => PAPER_NUMBER.exec(l.text)?.[1] || examNumber(l.text)).find(Boolean);
   return number ? `#${Number(number)}` : null;
 }
 
