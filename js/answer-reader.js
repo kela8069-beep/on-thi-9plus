@@ -3,6 +3,8 @@
 // lines: [{ text, items: [{ x, w, str }] }] in reading order.
 
 import { readChoices, readTrueFalse } from './answer-key.js';
+import { PART_ORDER } from './exam-format.js';
+import { partOfHeading } from './paper-parts.js';
 
 const NUMBER = /^[-−–]?\d+(?:[.,]\d+)?$/;
 const LEAD = /^(câu|hỏi|số|stt|tt|đáp|án|đ\/a|đa|chọn|trả|lời|kết|quả|mã|đề|thi|phần|:|\|)$/i;
@@ -65,7 +67,9 @@ export function findAnswers(lines, parts, code = null) {
 
   let inKey = false;       // past a heading such as "ĐÁP ÁN"
   let otherPaper = false;  // inside the answers of another paper code
-  let part = null;
+  const used = PART_ORDER.filter((p) => parts[p].count);
+  const single = used.length === 1 ? used[0] : null;     // a paper with one kind of question needs no headings
+  let part = single;
   let table = null;
   let current = null;      // question whose solution is being read
 
@@ -133,7 +137,7 @@ export function findAnswers(lines, parts, code = null) {
       table = { byCode: true, columns: rest, misses: 0 };
       return true;
     }
-    if (/^(đáp|đ\/a|đa|chọn|trả|kết)$/i.test(words[0].text) || !values.every((v, i) => !i || v === values[i - 1] + 1) || values.at(-1) > 40) return false;
+    if (/^(đáp|đ\/a|đa|chọn|trả|kết)$/i.test(words[0].text) || !values.every((v, i) => !i || v === values[i - 1] + 1) || values.at(-1) > 99) return false;
     table = { columns: rest.map((w, i) => ({ n: values[i], x: w.x })), named, misses: 0 };
     return true;
   }
@@ -145,7 +149,7 @@ export function findAnswers(lines, parts, code = null) {
       [/(?:câu\s*)?(\d{1,2})\s*[.:)\-–]?\s*([ABCD])(?![\p{L}\d])/giu, (v) => (/[ABCD]/.test(v) ? v : null)],
       [/(?:câu\s*)?(\d{1,2})\s*[.:)\-–]?\s*((?:[ĐDS][\s,;\-–]*){4})(?!\p{L})/giu, (v) => v],
       [/câu\s*(\d{1,2})\s*[.:)\-–]?\s*([-−–]?\d+(?:[.,]\d+)?)(?![\d,.]*\d)/giu, (v) => v],
-      ...(part === 'short' && inKey ? [[/^(\d{1,2})\s*[.:)\-–]?\s+([-−–]?\d+(?:[.,]\d+)?)$/gu, (v) => v]] : []),
+      ...(part === 'short' && inKey ? [[/(?:câu\s*)?(\d{1,2})\s*(?:[:)]|\.(?=\s))\s*([-−–]?\d+(?:[.,]\d+)?)(?=$|[\s;])/giu, (v) => v], [/^(\d{1,2})\s*[.:)\-–]?\s+([-−–]?\d+(?:[.,]\d+)?)$/gu, (v) => v]] : []),
     ];
     for (const [pattern, keep] of tries) {
       const pairs = [...t.matchAll(pattern)].map((m) => [Number(m[1]), keep(m[2])]).filter(([, v]) => v);
@@ -181,7 +185,7 @@ export function findAnswers(lines, parts, code = null) {
     if (KEY_HEADING.test(text) && text.length < 70 && !(current && IN_QUESTION.test(text))) inKey = true;
     const heading = text.length < 160 && /^phần\s*(i{1,3}|[123])(?![\p{L}\d])/iu.exec(text);
     if (heading) {
-      part = { i: 'choice', 1: 'choice', ii: 'truefalse', 2: 'truefalse', iii: 'short', 3: 'short' }[heading[1].toLowerCase()];
+      part = PART_ORDER[partOfHeading((Number(heading[1]) || heading[1].length) - 1, parts)];
       table = null;
       current = null;
       // "PHẦN I. 1.B 2.A 3.C": the answers can follow on the same line.

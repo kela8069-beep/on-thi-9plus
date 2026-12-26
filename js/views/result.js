@@ -4,7 +4,7 @@ import { ask, esc, num, options, typeset } from '../html.js';
 import { showDate } from '../dates.js';
 import { LEVELS, getLevels, isSlow, showTime } from '../level.js';
 import { bindLevelFields, levelField } from '../level-field.js';
-import { answerKept, answerReview, pointsText, questionBody } from '../question.js';
+import { answerKept, answerReview, keyPicture, pointsText, questionBody } from '../question.js';
 import { bareQuestion } from '../paper-work.js';
 import { hasExtraTime } from '../exam-time.js';
 import { outOfTen } from '../scoring.js';
@@ -56,7 +56,7 @@ export async function result(root, params) {
   const waitingRow = (a) => {
     const q = questionOf.get(`${a.packId}/${a.questionId}`);
     return `<details class="qa"><summary><b>Câu ${a.place}</b><span>${PARTS[a.part]}<small>${esc(topicName(attempt.subject, a.topic))}</small></span><em>Chờ đáp án</em></summary>
-      <div class="body">${q ? `${questionBody(q)}${answerKept(q, a.answer)}<div class="row"><a class="btn quiet small" href="#/nhap-de?id=${encodeURIComponent(a.packId)}">Điền đáp án</a></div>` : '<p>Đề này đã bị xóa.</p>'}</div></details>`;
+      <div class="body">${q ? `${questionBody(q)}${answerKept(q, a.answer)}${keyPicture(q)}<div class="row"><a class="btn quiet small" href="#/nhap-de?id=${encodeURIComponent(a.packId)}">Điền đáp án</a></div>` : '<p>Đề này đã bị xóa.</p>'}</div></details>`;
   };
 
   root.innerHTML = `<main class="inner">

@@ -1,5 +1,5 @@
 // Own files: newest first, saved copy when offline. Libraries and fonts are pinned, so the saved copy is used first.
-const CACHE = 'on-thi-9plus-24';
+const CACHE = 'on-thi-9plus-25';
 const KATEX = 'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/';
 const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/';
 const FONT_CSS = 'https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;800&display=swap';

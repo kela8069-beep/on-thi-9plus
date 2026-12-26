@@ -217,7 +217,7 @@ export function takeMarkedOptions(pages, marks, parts, isPicture = false, sheet 
     if (byLine >= 0 && seen[byLine].line >= 0) { answers[n] ??= four[byLine].letter; lines.push({ ...four[byLine], line: seen[byLine].line }); }
   });
   // A few hits by chance are not an answer key.
-  if (answers.filter(Boolean).length < Math.max(3, count / 3)) return { choice: Array(count).fill(null), truefalse: [] };
+  if (count && answers.filter(Boolean).length < Math.max(3, count / 3)) return { choice: Array(count).fill(null), truefalse: [] };
   second.marked.forEach((s) => { if (s.line >= 0) lines.push(s); else colored = true; });
   lines.forEach((l) => eraseLine(pages[l.page].canvas, l.x, l.line));
   pages.forEach((p, page) => eraseRings(p.canvas, rings.filter((r) => r.page === page && used.some((u) => u.color === r.color))));

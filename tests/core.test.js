@@ -22,7 +22,7 @@ import { SHOW, readChoices, readShorts, readTrueFalse, showTrueFalse } from '../
 import { paperKind } from '../js/news.js';
 import { DEFAULT_PLACES, byInterest, isTestSeason, isTrusted, joinCopies, placeOf } from '../js/paper-source.js';
 import { dailyQuestions } from '../js/daily.js';
-import { findMissed, planParts } from '../js/paper-parts.js';
+import { findMissed, fitParts, partByHeading, partByWords, partOfHeading, planParts, wholeParts } from '../js/paper-parts.js';
 import { guessTopic } from '../js/topic-guess.js';
 import { checkPack, isSolved } from '../js/pack.js';
 import { expectedMs, isSlow, ownLevel, rateExam, showTime, splitByLevel } from '../js/level.js';
@@ -335,6 +335,20 @@ is('streak of study days', (() => { const d = studyDays([{ on: '2027-01-01', kin
   is('two missed, one added by hand', show(full.filter((_, k) => k !== 2).map((m, k) => (k === 18 ? {} : m)).slice(0, 26)), [17, 4, 5, 'choice-3']);
   is('photos and multiple choice only', [show(Array(20).fill({})), show(row(1, 40))], [[18, 2, 0, ''], [40, 0, 0, '']]);
   const hit = (i, text) => findMissed(without(i), parts, (a, b) => (a === full[i - 1] && b === full[i + 1] ? [{ text }] : []));
+  const mc = (n) => Array(n).fill('choice');
+  const [tf, sh] = [(n) => Array(n).fill('truefalse'), (n) => Array(n).fill('short')];
+  const fit = (marks, kinds, more) => { const own = marks.map((m) => ({ ...m })); const p = fitParts(own, kinds, parts, more); const { numbers } = planParts(own, p); return [numbers.choice.length, numbers.truefalse.length, numbers.short.length].join(' '); };
+  is('one kind of question', [fit(plain(row(1, 40)), mc(40)), fit(plain(row(1, 25)), mc(25)), fit(plain(row(1, 28)), mc(28)), fit(plain(row(1, 10)), sh(10)), fit(plain(row(1, 10)), tf(10))], ['40 0 0', '25 0 0', '28 0 0', '0 0 10', '0 10 0']);
+  is('two kinds', [fit([...row(1, 18, 0), ...row(19, 28, 1)], [...mc(18), ...tf(10)]), fit([...row(1, 12, 0), ...row(1, 3, 1)], [...mc(12), ...sh(3)]), fit([...row(1, 20, 0), ...row(1, 8, 1)], [...mc(20), ...sh(8)])], ['18 10 0', '12 0 3', '20 0 8']);
+  is('a usual paper stays as it is', [fit(full, [...mc(18), ...tf(4), ...sh(6)]), fit(full, [...mc(15), ...sh(3), ...tf(2), ...sh(8)]), fit(plain(without(27)), [...mc(18), ...tf(4), ...sh(5)]), fit(Array(28).fill({}), Array(28).fill(null))], ['18 4 6', '18 4 6', '18 4 5', '18 4 6']);
+  is('options that are pictures do not make a new part', fit(plain(row(1, 40)), [...mc(20), ...sh(2), ...mc(18)]), '40 0 0');
+  is('a missing question leaves its place', planParts(row(1, 40).filter((m) => m.n !== 7), fitParts(row(1, 40).filter((m) => m.n !== 7), mc(39), parts)).gaps, [{ part: 'choice', n: 7 }]);
+  is('kind by words', ['Chọn câu đúng. A. Một B. Hai C. Ba D. Bốn', 'Đúng hay sai? a) Một b) Hai c) Ba d) Bốn', 'Có bao nhiêu cá thể trong quần thể?', 'Câu 5'].map(partByWords), ['choice', 'truefalse', 'short', null]);
+  is('kind by heading', ['PHẦN II. Câu trắc nghiệm đúng sai', 'PHẦN I. TRẢ LỜI NGẮN', 'PHẦN I. Câu trắc nghiệm nhiều phương án lựa chọn', 'PHẦN II'].map(partByHeading), ['truefalse', 'short', 'choice', null]);
+  const two = fitParts([...row(1, 12, 0), ...row(1, 3, 1)], [...mc(12), ...sh(3)], parts);
+  is('PHẦN II without true/false questions', [partOfHeading(1, two), partOfHeading(1, parts), partOfHeading(0, wholeParts(row(1, 10), parts, 'short'))], [2, 1, 2]);
+  const key = (text, p) => findAnswers(textLines(text), p);
+  is('key of a paper with one kind', [key(`ĐÁP ÁN\n${Array.from({ length: 40 }, (_, i) => `${i + 1}.${'ABCD'[i % 4]}`).join(' ')}`, wholeParts(row(1, 40), parts, 'choice')).choice.filter(Boolean).length, key('ĐÁP ÁN\n1. 45  2. 30  3. 0,5', wholeParts(row(1, 3), parts, 'short')).short, key('PHẦN II\nCâu 1: 45; Câu 2: 7', two).short], [40, ['45', '30', '0,5'], ['45', '7', null]]);
   is('missed line found again', [hit(19, 'Câu 2 Cho các phát biểu')?.n, hit(19, 'Mã đề 101 Câu 2. Cho')?.part, hit(27, 'Câu 6: Tính')?.n, hit(19, 'như ở câu 2.'), hit(19, 'Câu 21. Cho')], [2, 1, 6, null, null]);
 }
 

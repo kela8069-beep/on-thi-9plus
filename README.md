@@ -41,6 +41,8 @@ Người dùng tự nhập đề từ PDF, Word (.docx) hoặc ảnh ở `#/nhap
 
 Chuyển mục không mất chỗ đang làm: `js/places.js` giữ nguyên màn hình của từng mục. Màn hình có việc dở (nhập đề, thêm câu sai, ôn lại…) phải gọi `leaveTo` khi lưu xong, nút Hủy có `data-cancel`.
 
+Đề không theo cấu trúc 764 (chỉ một dạng câu, hoặc số câu khác): `fitParts` trong `js/paper-parts.js` xem từng câu có A–D, có a–d hay không có lựa chọn, cùng dòng chữ sau "PHẦN I, II, III", rồi chia lại các phần. Đề đúng cấu trúc thì giữ nguyên. Người dùng đổi được bằng nút "Dạng câu của đề". Câu nào không đọc được đáp án thì ảnh câu đó trong file đáp án được lưu vào `explainImage`, xem được khi luyện, trong kết quả và khi điền đáp án.
+
 Nhập đề khi app bị ẩn: `js/keep-going.js` cho PDF.js vẽ tiếp lúc app chạy nền và giữ màn hình sáng khi đang đọc. `js/unfinished.js` giữ file đang nhập trong một IndexedDB riêng (không vào sao lưu, đồng bộ) đến khi lưu hoặc hủy, mở lại app thì đọc tiếp; quá hai lần không xong thì bỏ.
 
 Trong app, mỗi đề là một gói JSON theo định dạng dưới đây. Đề thật để trong `de/`, thư mục này không đưa lên GitHub.

@@ -65,6 +65,9 @@ export function answerReview(q, answer) {
   return `${body}${hard}${q.explain ? `<div class="explain"><h3>Lời giải</h3><p>${rich(q.explain)}</p></div>` : ''}${q.explainImage ? `<div class="explain"><h3>Lời giải trong file đáp án</h3>${figure(q.explainImage, `Lời giải câu ${q.id}`)}</div>` : ''}${ai}`;
 }
 
+// The question in the answer file, for one whose answer the app could not read.
+export const keyPicture = (q) => (q.unsolved && q.explainImage ? `<details class="answer"><summary>Xem ảnh đáp án</summary>${figure(q.explainImage, `Câu ${q.id} trong file đáp án`)}</details>` : '');
+
 // What the user answered, in a few words.
 export function saidText(q, answer) {
   if (isBlank(q, answer)) return 'bỏ trống';

@@ -15,8 +15,8 @@ import { guessLevel } from '../level-guess.js';
 import { takeMarkedOptions } from '../marked-options.js';
 import { checkPack, PACK_FORMAT } from '../pack.js';
 import { sortFiles } from '../paper-files.js';
-import { cutQuestions, cutSolutions, drawStrips, freePages, kindOf, readKeyFile, readPaper, sortMarks } from '../paper-pages.js';
-import { planParts } from '../paper-parts.js';
+import { cutQuestions, cutSolutions, drawStrips, freePages, kindOf, partsOf, readKeyFile, readPaper, sortMarks } from '../paper-pages.js';
+import { planParts, wholeParts } from '../paper-parts.js';
 import { gradeWaiting } from '../runs.js';
 import { keepGoing } from '../keep-going.js';
 import { addUnfinished, clearUnfinished, loadUnfinished, setTries, startUnfinished } from '../unfinished.js';
@@ -54,7 +54,8 @@ export async function importView(root, params, refresh) {
   if (params.get('id') && !saved?.questions.every((q) => q.inImage)) { location.replace('#/luyen'); return undefined; }
   const overrides = saved ? await getLevels() : {};
   let subject = saved?.subject || subjectOf(params);
-  let parts = SUBJECTS[subject].parts;     // the counts printed on this paper, or the official ones
+  // How many questions of each part this paper has. A new paper starts with the official counts.
+  let parts = Object.fromEntries(PART_ORDER.map((p) => [p, { ...SUBJECTS[subject].parts[p], ...(saved && { count: saved.questions.filter((q) => q.part === p).length }) }]));
   let pages = [];
   let marks = [];
   let text = [];                  // text of the paper itself
@@ -69,6 +70,7 @@ export async function importView(root, params, refresh) {
   let gone = false;               // the user left this page
   let neat = false;               // every question of the exam was found
   let code = null;                // "Mã đề" of this paper
+  let typedKey = null;            // answers pasted for this exam
   let lastKey = null;             // what the answers were read from, to read it again for another code
   let doubts = new Set();
   let keyPhotos = [];
@@ -78,8 +80,13 @@ export async function importView(root, params, refresh) {
   let solutions = new Map();      // name -> picture of the solution, from the key or from the exam file itself
   let ownSolutions = solutions;
   let written = new Map();        // name -> picture of what is written by hand in the key
+  let keyPieces = new Map();      // name -> picture of the question in the key, when its answer could not be read
+  let printed = {};               // the counts the paper gives itself, see readPaper
+  let isPicture = false;
+  let ownMarked = false;          // answers were marked in the exam file; they are wiped off once read
+  let unshaped = null;            // the questions as they were before the user began to change the counts
+  let shape = null;               // questions per part as the user set them, or null: the app finds out
   let numbers = Object.fromEntries(PART_ORDER.map((part) => [part, upTo(saved ? saved.questions.filter((q) => q.part === part).length : 0)]));
-  let countsByHand = false;
   if (saved) PART_ORDER.forEach((part) => saved.questions.filter((q) => q.part === part).forEach((q, i) => answers.set(`${part}-${i + 1}`, { value: part === 'truefalse' ? q.statements.map((s) => s.answer ?? null) : q.answer || null, by: q.answerBy || null })));
 
   root.innerHTML = `<main class="inner">
@@ -99,6 +106,7 @@ export async function importView(root, params, refresh) {
       </div>
       ${saved ? '' : `<section id="cut"><h2>1. Tách câu</h2>
         <p id="count" class="note" aria-live="polite"></p>
+        <fieldset id="shape"><legend>Dạng câu của đề</legend><div class="row">${[['', 'App tự nhận'], ...PART_ORDER.map((part) => [part, `Cả đề ${PARTS[part] === 'Đúng/Sai' ? PARTS[part] : PARTS[part].toLowerCase()}`])].map(([part, name]) => `<button type="button" class="btn quiet small" data-shape="${part}" aria-pressed="false">${name}</button>`).join('')}</div></fieldset>
         <div class="row" id="more" hidden><label class="btn quiet touch" for="camera-more">Chụp thêm trang</label><input class="sr" id="camera-more" type="file" accept="image/*" capture="environment"><label class="btn quiet" for="photos">Thêm ảnh</label><input class="sr" id="photos" type="file" accept="image/*" multiple></div>
         <details class="answer" id="sheets"><summary>Xem và sửa chỗ tách</summary>
         <p class="hint">Mỗi vạch là chỗ bắt đầu một câu. Bấm vào trang để thêm vạch ngay phía trên câu hỏi, bấm vào nhãn để xóa vạch.</p>
@@ -140,7 +148,7 @@ export async function importView(root, params, refresh) {
       // The id stays, scores and mistakes point to it. So does what the solved exams of the store explain.
       const old = saved?.questions[i];
       if (old) Object.assign(base, { id: old.id, explain: old.explain, hard: old.hard, origin: old.origin });
-      const solution = form.solutions.checked && solutionOf(slot, i);
+      const solution = (form.solutions.checked && solutionOf(slot, i)) || (!slot.done && keyPictureOf(slot, i));
       if (solution) base.explainImage = solution;
       if (slot.part !== 'truefalse') return { ...base, level: piece.hand || guess, answer: slot.answer ?? '' };
       return { ...base, level: null, statements: slot.answer.map((answer, k) => ({ text: old?.statements?.[k]?.text || '', answer, level: shiftLevel(guess[k], Math.max(...guess), piece.hand) })) };
@@ -148,6 +156,9 @@ export async function importView(root, params, refresh) {
   }
 
   const solutionOf = (slot, i) => (slot && solutions.get(slot.name)) || saved?.questions[i]?.explainImage || null;
+
+  // What the key shows for a question whose answer the app could not read.
+  const keyPictureOf = (slot, i) => solutionOf(slot, i) || keyPieces.get(slot.name) || written.get(slot.name) || null;
 
   // Solutions found in the key: how many there are and what they weigh, so the user can leave them out.
   function showSolutions() {
@@ -179,7 +190,7 @@ export async function importView(root, params, refresh) {
     root.querySelectorAll('[data-label]').forEach((el) => {
       const i = Number(el.dataset.label);
       const slot = list[i];
-      const note = !slot ? 'chưa rõ phần thi' : doubts.has(slot.name) ? 'Cần xem lại, file ghi hai đáp án khác nhau' : slot.done ? { file: 'Đọc từ file', photo: 'Đọc từ ảnh, nên dò lại', hand: 'App đoán chữ viết tay, nên dò lại' }[slot.by] || '' : written.has(slot.name) ? 'Chưa đọc chắc, bạn nhìn ảnh rồi điền' : 'Chưa có đáp án';
+      const note = !slot ? 'chưa rõ phần thi' : doubts.has(slot.name) ? 'Cần xem lại, file ghi hai đáp án khác nhau' : slot.done ? { file: 'Đọc từ file', photo: 'Đọc từ ảnh, nên dò lại', hand: 'App đoán chữ viết tay, nên dò lại' }[slot.by] || '' : keyPictureOf(slot, i) ? 'Chưa đọc chắc, bạn nhìn ảnh rồi điền' : 'Chưa có đáp án';
       el.innerHTML = `<small${slot && (doubts.has(slot.name) || !slot.done) ? ' class="open"' : ''}>${esc([slot && LEVELS[wholeLevel(pieces[i], slot)], note].filter(Boolean).join('. '))}</small>`;
     });
     const open = list.filter((s) => !s.done).length;
@@ -195,8 +206,8 @@ export async function importView(root, params, refresh) {
     root.querySelectorAll('[data-answer]').forEach((box) => {
       const i = Number(box.dataset.answer);
       const slot = list[i];
-      const picture = slot && written.get(slot.name);
-      box.innerHTML = slot ? `${picture ? `<img class="written" src="${picture}" alt="Chỗ viết tay trong file đáp án">` : ''}${answerPad(slot, i)}` : '';
+      const picture = slot && (written.get(slot.name) || (!slot.done && keyPictureOf(slot, i)));
+      box.innerHTML = slot ? `${picture ? `<img class="written" src="${picture}" alt="Câu này trong file đáp án">` : ''}${answerPad(slot, i)}` : '';
       box.classList.toggle('has-written', !!picture);
       if (!slot) return;
       const guess = Math.max(...[guessOf(pieces[i], slot)].flat());
@@ -216,7 +227,7 @@ export async function importView(root, params, refresh) {
   // What the user typed and chose, for the case that the phone closes the app before the exam is saved.
   function keepEdits() {
     if (saved || jobs.length !== 1) return;
-    addUnfinished({ edits: { title: form.title.value, subject, answers: [...answers].filter(([, a]) => !a.by) } });
+    addUnfinished({ edits: { title: form.title.value, subject, shape, answers: [...answers].filter(([, a]) => !a.by) } });
   }
 
   function drawQuestions() {
@@ -235,15 +246,53 @@ export async function importView(root, params, refresh) {
   }
 
   function planRows() {
-    const sum = PART_ORDER.reduce((n, part) => n + numbers[part].length, 0);
-    let gaps = [];
-    if (!countsByHand || sum !== pieces.length) {
-      countsByHand = false;
-      ({ numbers, gaps } = planParts(pieces.map((p) => p.mark), parts));
-    }
+    let gaps;
+    ({ numbers, gaps } = planParts(pieces.map((p) => p.mark), parts));
     PART_ORDER.forEach((part) => { form[`count-${part}`].value = numbers[part].length; });
     showSum();
     return gaps;
+  }
+
+  const questionMarks = () => sortMarks(marks).filter((m) => m.kind === 'question');
+  // One kind of question in the whole paper, or null.
+  const wholeOf = (counts) => { const used = PART_ORDER.filter((p) => counts?.[p]); return used.length === 1 ? used[0] : null; };
+
+  // The parts this paper has: as the user set them, or as its questions look.
+  function setParts() {
+    const official = Object.fromEntries(PART_ORDER.map((p, i) => [p, { ...SUBJECTS[subject].parts[p], count: printed[i] ?? SUBJECTS[subject].parts[p].count }]));
+    if (!shape) parts = partsOf(pages, marks, official, printed, isPicture);
+    else if (wholeOf(shape)) parts = wholeParts(questionMarks(), official, wholeOf(shape));
+    else parts = Object.fromEntries(PART_ORDER.map((p) => [p, { ...official[p], count: shape[p] }]));
+    root.querySelectorAll('[data-shape]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.shape === (shape ? wholeOf(shape) : ''))));
+  }
+
+  // The user says what kind of questions these are. Answers were read for the old parts, so they are read again; those given by hand stay where the part is the same.
+  async function reshape(next, before = slots()) {
+    const kept = before.map((s) => (!s.by && [s.answer].flat().some((v) => v !== null && v !== '') ? s : null));
+    shape = next;
+    if (ownMarked) await openJob(job, '', next);
+    else {
+      setParts();
+      answers.clear();
+      written = new Map();
+      keyPieces = new Map();
+      solutions = ownSolutions = ownSolutionsOf();
+      recut();
+      takeAnswers({ text, by: isPicture ? 'photo' : 'file' }, true);
+      if (typedKey) takeAnswers(typedKey);
+    }
+    if (gone) return;
+    if (job.key) await openKey(job.key);
+    if (gone) return;
+    slots().forEach((s, i) => { if (kept[i]?.part === s.part) { answers.set(s.name, { value: kept[i].answer, by: null }); doubts.delete(s.name); } });
+    showSolutions();
+    drawControls();
+    keepEdits();
+  }
+
+  function ownSolutionsOf() {
+    if (!isPicture && marks.some((m) => m.isSolution)) try { return cutSolutions(pages, sortMarks(marks), parts, false); } catch (error) { console.warn('Solutions not cut:', error); }
+    return new Map();
   }
 
   function showSum() {
@@ -258,6 +307,7 @@ export async function importView(root, params, refresh) {
   // key: { text, marked, by } from a file or a photo, or { typed } from the paste box. own: read from the exam itself, only the message differs.
   function takeAnswers(key, own = false) {
     lastKey = key;
+    if (key.typed !== undefined) typedKey = key;
     const result = key.typed === undefined ? findAnswers(key.text, parts, code) : readTyped(key.typed, parts, code);
     const has = new Set(slots().map((s) => s.name));
     let total = 0;
@@ -308,15 +358,21 @@ export async function importView(root, params, refresh) {
     const isPhoto = await kindOf(files[0]) === 'photo';
     if (isPhoto) showKeyPhotos(files);
     const key = await readKeyFile(isPhoto ? files : files[0], parts, (n, total) => say(status, `Đang đọc đáp án, trang ${n}/${total}…`), pages.length && marks.length ? { pages, marks } : null);
-    if (gone) return;
+    if (gone) { key.close(); return; }
     if (!key.text.length) say('#found', key.blind && !navigator.onLine ? 'Lần đầu đọc chữ trong ảnh cần có mạng. Bạn nhìn ảnh rồi bấm đáp án ở dưới.' : 'App không đọc được chữ trong ảnh này. Bạn nhìn ảnh rồi bấm đáp án ở dưới.');
     else takeAnswers({ ...key, by: key.isPicture ? 'photo' : 'file' });
     solutions = key.solutions.size ? key.solutions : ownSolutions;
+    keyPieces = new Map(slots().filter((s, i) => !s.done && !solutionOf(s, i)).map((s) => [s.name, key.pictureOf(s.name)]).filter(([, picture]) => picture));
+    key.close();
     showSolutions();
+    drawControls();
   }
 
   // Choices made by hand stay with the question that starts at the same mark.
   function recut() {
+    unshaped = null;
+    if (shape && !wholeOf(shape) && PART_ORDER.reduce((n, p) => n + shape[p], 0) !== questionMarks().length) shape = null;
+    setParts();
     const chosen = new Map(pieces.map((p) => [p.mark, p]));
     const starts = sortMarks(marks).filter((m) => m.kind === 'question');
     pieces = cutQuestions(pages, marks).map((p, i) => {
@@ -326,7 +382,8 @@ export async function importView(root, params, refresh) {
     const gaps = planRows();
     const want = PART_ORDER.reduce((sum, p) => sum + parts[p].count, 0);
     neat = pieces.length === want && !gaps.length;
-    $('#count').textContent = `Đang có ${pieces.length} câu${pieces.length === want ? ', đủ một đề.' : `. Đề này đủ thì có ${want} câu.`}${gaps.length ? ` Có thể sót: ${gaps.map((g) => `câu ${g.n} phần ${PARTS[g.part]}`).join(', ')}. Mở phần sửa chỗ tách, bấm vào chỗ đó trên trang để thêm vạch.` : ''}`;
+    const list = PART_ORDER.filter((part) => numbers[part].length).map((part) => `${numbers[part].length} ${PARTS[part]}`).join(', ');
+    $('#count').textContent = `Đang có ${pieces.length} câu${list ? `: ${list}` : ''}.${pieces.length === want ? '' : ` Đề này đủ thì có ${want} câu.`}${gaps.length ? ` Có thể sót: ${gaps.map((g) => `câu ${g.n} phần ${PARTS[g.part]}`).join(', ')}. Mở phần sửa chỗ tách, bấm vào chỗ đó trên trang để thêm vạch.` : ''}`;
     drawQuestions();
   }
 
@@ -374,7 +431,7 @@ export async function importView(root, params, refresh) {
   }
 
   // Reads one exam and its key into the form.
-  async function openJob(next, label = '') {
+  async function openJob(next, label = '', counts = null) {
     closeJob();
     job = next;
     subject = job.subject || subject;
@@ -382,17 +439,20 @@ export async function importView(root, params, refresh) {
     const isPhoto = job.files[0].type.startsWith('image/') || await kindOf(job.files[0]) === 'photo';
     const read = await readPaper(isPhoto ? job.files : job.files[0], SUBJECTS[subject].parts, (n, total) => say('#reading', `${label}${isPhoto ? 'Đang đọc chữ trong ảnh' : 'Đang đọc trang'} ${n}/${total}…`), job.range);
     if (gone) { freePages(read.pages); return; }
-    ({ pages, marks, text, parts } = read);
+    ({ pages, marks, text, printed, isPicture } = read);
+    shape = counts;
+    setParts();
     answers.clear();
-    ownSolutions = new Map();
-    if (!read.isPicture && marks.some((m) => m.isSolution)) try { ownSolutions = cutSolutions(pages, sortMarks(marks), parts, false); } catch (error) { console.warn('Solutions not cut:', error); }
-    solutions = ownSolutions;
+    written = new Map();
+    keyPieces = new Map();
+    typedKey = null;
+    solutions = ownSolutions = ownSolutionsOf();
     doubts = new Set();
-    countsByHand = false;
     code = paperCode(text);
     showKeyPhotos([]);
     form.title.value = job.title || '';
     const marked = takeMarkedOptions(pages, sortMarks(marks), parts, read.isPicture);
+    ownMarked = [...marked.choice, ...marked.truefalse].some(Boolean);
     showPages();
     takeAnswers({ text, marked, by: read.isPicture ? 'photo' : 'file' }, true);
     showSolutions();
@@ -407,11 +467,13 @@ export async function importView(root, params, refresh) {
   // More pages of an exam on photos. Marks and answers stay.
   async function addPhotos(files) {
     const last = sortMarks(marks).filter((m) => m.kind === 'question');
-    const read = await readPaper(files, parts, (n, total) => say('#count', `Đang đọc chữ trong ảnh ${n}/${total}…`), { after: { part: last.at(-1)?.part, found: last.length } });
+    const official = SUBJECTS[subject].parts;
+    const read = await readPaper(files, Object.fromEntries(PART_ORDER.map((p, i) => [p, { ...official[p], count: printed[i] ?? official[p].count }])), (n, total) => say('#count', `Đang đọc chữ trong ảnh ${n}/${total}…`), { after: { part: last.at(-1)?.heading ?? last.at(-1)?.part, found: last.length, n: last.at(-1)?.n } });
     const first = pages.length;
     pages.push(...read.pages);
     marks.push(...read.marks.map((m) => ({ ...m, page: m.page + first })));
-    parts = read.parts;
+    Object.assign(printed, read.printed);
+    setParts();
     text.push(...read.text);
     job.files.push(...files);
     showPages();
@@ -490,8 +552,9 @@ export async function importView(root, params, refresh) {
       jobs = list;
       if (list.length === 1) {
         if (again?.edits) list[0].subject = again.edits.subject;
+        const counts = again?.edits?.shape || null;
         if (again?.key.length) list[0].key = again.key;
-        await openJob(list[0]);
+        await openJob(list[0], '', counts);
         if (gone) return;
         showForm(true);
         if (again?.edits) form.title.value = again.edits.title;
@@ -558,6 +621,11 @@ export async function importView(root, params, refresh) {
       keepEdits();
     });
     form.title.addEventListener('input', keepEdits);
+    $('#shape').addEventListener('click', (e) => {
+      const part = e.target.dataset.shape;
+      if (part === undefined || e.target.getAttribute('aria-pressed') === 'true') return;
+      quietly(async () => { const before = unshaped || slots(); unshaped = null; await reshape(part ? { [part]: pieces.length } : null, before); }, 'Chưa đổi được, bạn thử lại nhé.');
+    });
     $('#start-over').addEventListener('click', async () => { await clearUnfinished(); refresh(); });
     $('#batch-list').addEventListener('click', (e) => {
       const { open, skip } = e.target.dataset;
@@ -580,7 +648,7 @@ export async function importView(root, params, refresh) {
     const doc = files[kinds.findIndex((k) => k !== 'photo')];
     const chosen = doc ? [doc] : await cropPhotos(files);
     if (!chosen) return;
-    if (!saved && jobs.length === 1) addUnfinished({ key: chosen });
+    if (!saved) { job.key = chosen; if (jobs.length === 1) addUnfinished({ key: chosen }); }
     say('#found', 'Đang mở đáp án…');
     try { await openKey(chosen); } catch (error) { say('#found', whyNot(error, 'Không đọc được file đáp án này. Bạn thử file khác, dán, hoặc bấm từng câu ở dưới.')); throw error; }
     $('#found').scrollIntoView({ block: 'center' });
@@ -621,10 +689,10 @@ export async function importView(root, params, refresh) {
       const part = e.target.name.slice(6);
       const count = Math.min(99, Math.max(0, Math.round(Number(e.target.value)) || 0));
       e.target.value = count;
+      unshaped ||= slots();
       numbers = Object.fromEntries(PART_ORDER.map((p) => [p, upTo(p === part ? count : numbers[p].length)]));
-      countsByHand = true;
-      showSum();
-      drawQuestions();
+      if (showSum()) quietly(async () => { const before = unshaped; unshaped = null; await reshape(Object.fromEntries(PART_ORDER.map((p) => [p, numbers[p].length])), before); }, 'Chưa đổi được, bạn thử lại nhé.');
+      else drawQuestions();
     }
     const { topic, level } = e.target.dataset;
     if (topic) Object.assign(pieces[Number(topic)], { topic: e.target.value, byHand: true });

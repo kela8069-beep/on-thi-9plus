@@ -1,6 +1,6 @@
 import { PARTS, SUBJECTS, topicName } from '../exam-format.js';
 import { ask, esc, toast, typeset } from '../html.js';
-import { answerInputs, answerReview, pointsText, questionBody, readAnswer } from '../question.js';
+import { answerInputs, answerReview, keyPicture, pointsText, questionBody, readAnswer } from '../question.js';
 import { LEVELS, levelOf, showTime } from '../level.js';
 import { cross, tick } from '../effects.js';
 import { dropRun, finishRun, freshen, getRun, saveRun } from '../runs.js';
@@ -73,6 +73,7 @@ export async function runView(root) {
             : answerInputs(q, item.answer)}
             <label class="check"><input type="checkbox" id="unsure"${item.unsure ? ' checked' : ''}><span>${q.unsolved ? 'Chưa chắc chắn, có đáp án thì đưa vào sổ lỗi sai' : 'Chưa chắc chắn, đưa vào sổ lỗi sai'}</span></label>
           </form>
+          ${isExam ? '' : keyPicture(q)}
           <div class="row between"><button class="btn quiet" id="prev"${run.pos ? '' : ' disabled'}>Câu trước</button>
             <div class="row">${isExam || item.checked || q.unsolved ? '' : '<button class="btn" id="check">Kiểm tra</button>'}
             ${last ? '' : '<button class="btn quiet" id="next">Câu sau</button>'}</div></div>

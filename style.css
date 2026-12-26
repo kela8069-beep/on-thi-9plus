@@ -350,6 +350,9 @@ dialog::backdrop { background: #1d1730a6; }
 #after > #show { margin-top: 16px; }
 
 /* Marking a paper exam */
+#shape { margin-top: 14px; }
+#shape legend { margin-bottom: 6px; font-weight: 600; }
+#shape .btn[aria-pressed="true"] { background: var(--violet); color: var(--on-violet); }
 .pair legend { padding: 0; margin-bottom: 6px; font-weight: 600; }
 .pair .filters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
 #rows .stack { margin-top: 12px; }
