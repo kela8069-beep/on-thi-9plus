@@ -1,5 +1,5 @@
-import { shownSubjects, subjectOf } from '../chosen.js';
-import { SUBJECTS } from '../exam-format.js';
+import { mainIds, shownSubjects, subjectOf } from '../chosen.js';
+import { SUBJECTS, isSchool } from '../exam-format.js';
 import { KINDS, titleMatches } from '../exam-kind.js';
 import { localDate, showDate } from '../dates.js';
 import { esc, options, pageHead, pickSubject, toast } from '../html.js';
@@ -21,10 +21,12 @@ const showTime = (at) => {
 };
 
 export async function newsView(root, params) {
-  const subject = subjectOf(params);
+  const asked = subjectOf(params);
+  const subject = isSchool(asked) ? mainIds()[0] : asked;
+  const subjects = Object.fromEntries(Object.entries(shownSubjects(subject)).filter(([id]) => !isSchool(id)));
   let places = await placeList();
   root.innerHTML = `<main class="inner">${pageHead('Đề mới trên mạng', [`#/luyen?mon=${subject}`, 'Luyện đề'])}
-    ${pickSubject(shownSubjects(subject), subject, (id) => `#/de-moi?mon=${id}`)}
+    ${pickSubject(subjects, subject, (id) => `#/de-moi?mon=${id}`)}
     <div class="head when"><p class="hint" id="when" role="status"></p><button class="btn text small" id="again">${icon('again')}Cập nhật ngay</button></div>
     <section class="panel"><form id="look" class="filters" role="search">
       <label class="field">Tìm đề<input type="search" name="find" placeholder="VD: Hà Tĩnh" autocomplete="off" enterkeyhint="search"></label>

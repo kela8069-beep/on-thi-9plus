@@ -19,6 +19,10 @@ const science = {
   },
 };
 
+// Studied only for the tests at school, in the middle and at the end of a term: no part of the total, no official paper to compare with.
+const recall = { minutes: 45, isSchool: true, parts: { choice: { count: 24, points: 0.25 }, truefalse: { count: 4, points: 1 }, short: { count: 0, points: 0.25 } } };
+const FULL_AT_SCHOOL = 12;      // questions; every school makes its own papers, so a shorter one counts as practice
+
 export const SUBJECTS = {
   toan: {
     name: 'Toán',
@@ -105,8 +109,88 @@ export const SUBJECTS = {
       khac: 'Chuyên đề khác',
     },
   },
+  su: {
+    name: 'Sử',
+    ...recall,
+    topics: {
+      'chien-tranh-lanh': 'Thế giới trong và sau Chiến tranh lạnh',
+      asean: 'ASEAN',
+      'cach-mang-thang-tam': 'Cách mạng tháng Tám 1945',
+      'khang-chien-phap': 'Kháng chiến chống Pháp 1945-1954',
+      'khang-chien-my': 'Kháng chiến chống Mỹ 1954-1975',
+      'bao-ve-to-quoc': 'Bảo vệ Tổ quốc sau tháng 4/1975',
+      'doi-moi': 'Công cuộc Đổi mới từ 1986',
+      'doi-ngoai': 'Lịch sử đối ngoại Việt Nam',
+      'ho-chi-minh': 'Hồ Chí Minh trong lịch sử Việt Nam',
+      khac: 'Chuyên đề khác',
+    },
+  },
+  dia: {
+    name: 'Địa',
+    ...recall,
+    parts: { choice: { count: 18, points: 0.25 }, truefalse: { count: 4, points: 1 }, short: { count: 6, points: 0.25 } },
+    topics: {
+      'tu-nhien': 'Vị trí địa lí, thiên nhiên Việt Nam',
+      'dan-cu': 'Dân số, lao động, đô thị hóa',
+      'chuyen-dich': 'Chuyển dịch cơ cấu kinh tế',
+      'nong-nghiep': 'Nông, lâm nghiệp, thủy sản',
+      'cong-nghiep': 'Công nghiệp',
+      'dich-vu': 'Dịch vụ, giao thông, du lịch',
+      'vung-kinh-te': 'Các vùng kinh tế',
+      'bien-dao': 'Biển đảo, Biển Đông',
+      'so-lieu': 'Tính toán, bảng số liệu, biểu đồ',
+      khac: 'Chuyên đề khác',
+    },
+  },
+  ktpl: {
+    name: 'KTPL',
+    ...recall,
+    topics: {
+      'tang-truong': 'Tăng trưởng và phát triển kinh tế',
+      'hoi-nhap': 'Hội nhập kinh tế quốc tế',
+      'bao-hiem': 'Bảo hiểm và an sinh xã hội',
+      'kinh-doanh': 'Lập kế hoạch kinh doanh',
+      'doanh-nghiep': 'Trách nhiệm xã hội của doanh nghiệp',
+      'thu-chi': 'Quản lí thu chi trong gia đình',
+      'quyen-kinh-te': 'Quyền, nghĩa vụ công dân về kinh tế',
+      'quyen-xa-hoi': 'Quyền, nghĩa vụ công dân về văn hóa, xã hội',
+      'luat-quoc-te': 'Luật quốc tế',
+      khac: 'Chuyên đề khác',
+    },
+  },
+  tin: {
+    name: 'Tin',
+    ...recall,
+    topics: {
+      'tri-tue-nhan-tao': 'Trí tuệ nhân tạo, học máy',
+      mang: 'Mạng máy tính và Internet',
+      'dao-duc-so': 'Ứng xử trong không gian số',
+      'trang-web': 'HTML, CSS, tạo trang web',
+      'du-lieu': 'Dữ liệu, cơ sở dữ liệu',
+      'lap-trinh': 'Thuật toán, lập trình',
+      'huong-nghiep': 'Hướng nghiệp với tin học',
+      khac: 'Chuyên đề khác',
+    },
+  },
+  cn: {
+    name: 'Công nghệ',
+    ...recall,
+    topics: {
+      'he-thong-dien': 'Hệ thống điện quốc gia, sản xuất điện',
+      'dien-gia-dinh': 'Điện trong gia đình, an toàn điện',
+      'linh-kien': 'Linh kiện điện tử',
+      'dien-tu-tuong-tu': 'Điện tử tương tự',
+      'dien-tu-so': 'Điện tử số, vi điều khiển',
+      'lam-nghiep': 'Lâm nghiệp',
+      'thuy-san': 'Thủy sản',
+      khac: 'Chuyên đề khác',
+    },
+  },
 };
 export const SUBJECT_IDS = Object.keys(SUBJECTS);
+export const isSchool = (id) => !!SUBJECTS[id]?.isSchool;
+export const MAIN_IDS = SUBJECT_IDS.filter((id) => !isSchool(id));
+export const SCHOOL_IDS = SUBJECT_IDS.filter(isSchool);
 
 // Shown until the user picks subjects in Cài đặt.
 export const DEFAULT_SUBJECTS = ['toan', 'hoa', 'sinh'];
@@ -123,12 +207,13 @@ export const REASONS = {
 export const topicName = (subject, topic) => SUBJECTS[subject].topics[topic] || SUBJECTS[subject].topics.khac;
 
 export function isFullExam(subject, questions) {
+  if (isSchool(subject)) return questions.length >= FULL_AT_SCHOOL;
   return PART_ORDER.every((part) => questions.filter((q) => q.part === part).length === SUBJECTS[subject].parts[part].count);
 }
 
-// Official time for a full exam, a proportional share of it otherwise.
+// Official time for a full exam, a proportional share of it otherwise. A school exam often has essay questions too, which are not in the app.
 export function minutesFor(subject, questions) {
-  if (isFullExam(subject, questions)) return SUBJECTS[subject].minutes;
+  if (!isSchool(subject) && isFullExam(subject, questions)) return SUBJECTS[subject].minutes;
   const points = questions.reduce((sum, q) => sum + SUBJECTS[subject].parts[q.part].points, 0);
-  return Math.max(5, Math.ceil((points / 10) * SUBJECTS[subject].minutes));
+  return Math.max(5, Math.ceil((isSchool(subject) ? Math.min(1, points / 10) : points / 10) * SUBJECTS[subject].minutes));
 }

@@ -1,5 +1,5 @@
 import * as db from '../db.js';
-import { PARTS, PART_ORDER, REASONS, SUBJECTS, topicName } from '../exam-format.js';
+import { PARTS, PART_ORDER, REASONS, SUBJECTS, isSchool, topicName } from '../exam-format.js';
 import { ask, esc, num, options, pageHead, toast, typeset } from '../html.js';
 import { isOnlyStar, starCard } from '../card.js';
 import { localDate, showDate } from '../dates.js';
@@ -48,7 +48,7 @@ export async function result(root, params) {
   const extraTime = hasExtraTime(attempt);
   const counts = attempt.full && !attempt.sample && !extraTime;
   const time = !minutes || attempt.kind === 'paper' ? '' : !attempt.minutes ? `, làm trong ${minutes} phút`
-    : `, làm trong ${minutes}/${attempt.minutes} phút${attempt.standard && attempt.standard !== attempt.minutes ? `, giờ chuẩn ${attempt.standard} phút` : ''}`;
+    : `, làm trong ${minutes}/${attempt.minutes} phút${attempt.standard && !isSchool(attempt.subject) && attempt.standard !== attempt.minutes ? `, giờ chuẩn ${attempt.standard} phút` : ''}`;
   const before = counts ? wholeExams(attempts, attempt.subject).filter((a) => a.finishedAt < attempt.finishedAt).map(outOfTen) : [];
   const best = before.length ? Math.max(...before) : null;
   const praise = !counts ? '' : [

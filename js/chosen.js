@@ -1,6 +1,6 @@
 // The subjects the user studies, ticked in Cài đặt. The others keep their data but are not shown.
 import * as db from './db.js';
-import { DEFAULT_SUBJECTS, SUBJECTS, SUBJECT_IDS } from './exam-format.js';
+import { DEFAULT_SUBJECTS, SUBJECTS, SUBJECT_IDS, isSchool } from './exam-format.js';
 
 let ids = DEFAULT_SUBJECTS;
 let byUser = false;
@@ -15,6 +15,9 @@ export async function loadChosen() {
 }
 
 export const chosenIds = () => ids;
+// Those of the final exam make the total and have news. The others are only for the tests at school.
+export const mainIds = () => { const main = ids.filter((s) => !isSchool(s)); return main.length ? main : DEFAULT_SUBJECTS; };
+export const schoolIds = () => ids.filter(isSchool);
 export const isChosenByUser = () => byUser;
 export const isChosen = (record) => ids.includes(record.subject);
 

@@ -7,7 +7,7 @@ Web app ôn thi tốt nghiệp THPT bốn môn Toán, Lý, Hóa, Sinh. HTML, CSS
 - `js/level.js`: mức độ khó, thời gian dự kiến, cách xếp hạng đề
 - `js/rank.js`: độ khó của từng câu với riêng người dùng, từ 0 đến 1, tính từ chuyên đề, dạng câu và mức hay sai, các lần làm câu đó, thời gian làm và dấu sao. Dùng cho danh sách câu khó, thứ tự ôn lại và cách chọn câu luyện
 - `js/star.js`: dấu sao người dùng gắn cho câu khó, mỗi sao là một dòng cài đặt `star/<mã câu>` nên đồng bộ và sao lưu được
-- `js/views/`: mỗi màn hình một tệp. Sổ lỗi sai (`mistakes.js`, `#/loi-sai`) chia theo dạng câu (`dang`), trong mỗi dạng chia câu chưa ghi và đã ghi lý do (`xem`)
+- `js/views/`: mỗi màn hình một tệp. Sổ lỗi sai (`mistakes.js`, `#/loi-sai`) chia theo dạng câu (`dang`), trong mỗi dạng chia câu chưa ghi và đã ghi lý do (`xem`). Nút "Xóa nhiều câu" xóa theo từng đợt đã thêm: cùng ngày, cùng môn, cùng đề hoặc file (`lotsOf` trong `js/card.js`)
 - `de-tu-soan/`: đề do Claude soạn, tự thêm vào app một lần (`js/built-in.js`). Mỗi đề có tệp `tests/*.check.js` tính lại đáp án
 - `de-chung/`: đề chủ app chia sẻ công khai, ai mở app cũng tự có. Chép tệp từ nút Chia sẻ vào đây (đổi đuôi thành .json), thêm dòng `{ "id", "path" }` vào `danh-sach.json` rồi đẩy lên
 - `kho-de/`: kho đề công khai ở `#/kho-de`, chỉ tải khi người dùng bấm Thêm (`js/store.js`). Tệp đặt tên `<id>.json`, mỗi đề một dòng trong `danh-sach.json`. Đáp án do Claude giải, riêng `hoa-tinh-hoa-01` lấy từ bản viết tay của thầy
@@ -25,6 +25,8 @@ Web app ôn thi tốt nghiệp THPT bốn môn Toán, Lý, Hóa, Sinh. HTML, CSS
 - `js/chosen.js`: các môn người dùng chọn ở Cài đặt, mặc định Toán, Hóa, Sinh. Môn không chọn bị ẩn, dữ liệu vẫn giữ
 - `js/exam-time.js`: đặt giờ cho thi thử và luyện đề. Thi thử quá giờ chuẩn vẫn chấm nhưng không tính vào tổng điểm
 - `js/views/grade.js`, `js/paper-work.js`: chấm bài làm trên giấy ở `#/cham-bai`. App chỉ đọc chữ viết tay trong file đáp án khi nhập đề (xem `js/hand-marks.js`): ở đây người dùng gõ đáp án, hoặc gửi ảnh cho Claude rồi dán câu trả lời. Đề có trong app thì câu sai vào sổ lỗi sai như thi thử; đề ngoài app thì mỗi câu giữ `place`, `right`, thêm vào sổ bằng ảnh qua `#/them-loi?bai=&cau=`
+- `js/exam-format.js`: các môn. Môn có `isSchool` (Sử, Địa, KTPL, Tin, Công nghệ) chỉ để ôn giữa kì, cuối kì: không vào tổng điểm, không có câu khó mỗi ngày và đề mới trên mạng
+- `js/publish.js`: chủ app đưa đề lên `de-chung/` hoặc `kho-de/` ngay từ nút Chia sẻ, và gỡ xuống ở `#/dua-de`. Cần mã truy cập ghi được kho này, mã chỉ nằm trên máy đó
 - `js/share.js`: gửi một đề cho người khác bằng tệp, không kèm điểm. Điện thoại dùng đuôi .txt vì bảng chia sẻ không nhận .json. Nhập tệp không ghi đè đề đã có
 - `js/effects.js`: khoanh đỏ, dấu tick, pháo giấy; `js/day-grid.js`: mỗi ô một ngày đến kỳ thi, tô mực ngày có học. Máy bật giảm chuyển động thì tắt hết hiệu ứng
 - Đề mới: `foundAt` là lúc app tìm thấy, `newsSeen` là lần xem gần nhất của từng môn
@@ -55,7 +57,7 @@ Nhập đề khi app bị ẩn: `js/keep-going.js` cho PDF.js vẽ tiếp lúc a
 
 Trong app, mỗi đề là một gói JSON theo định dạng dưới đây. Đề thật để trong `de/`, thư mục này không đưa lên GitHub.
 
-- Đề: `format` (`on-thi-9plus/1`), `id`, `subject` (`toan`, `ly`, `hoa`, `sinh`), `title`, `source`, `questions`
+- Đề: `format` (`on-thi-9plus/1`), `id`, `subject` (`toan`, `ly`, `hoa`, `sinh`, `su`, `dia`, `ktpl`, `tin`, `cn`), `title`, `source`, `questions`
 - Mọi câu: `id`, `part`, `topic` (mã trong `exam-format.js`), `stem`, và nếu có `explain`, `table`, `image` (data URL), `origin` (`goc` hoặc `ai`)
 - Độ khó: `level` từ 1 đến 4, app hiện là Cơ bản, 7+, 8+, 9+ (nhận biết, thông hiểu, vận dụng, vận dụng cao), `hard` là một dòng nói khó ở đâu. Câu `truefalse` đặt `level` ở từng ý. Đề chỉ được xếp hạng khi mọi câu đều có mức
 - `choice`: `options` gồm 4 phương án, `answer` là `A` đến `D`

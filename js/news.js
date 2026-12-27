@@ -1,6 +1,6 @@
 // New exam papers from other sites: titles and links only. The app reads each site's own public listing.
 import * as db from './db.js';
-import { chosenIds, isChosen } from './chosen.js';
+import { isChosen, mainIds } from './chosen.js';
 import { addDays, localDate } from './dates.js';
 import { kindOf } from './exam-kind.js';
 import { DEFAULT_PLACES, joinCopies } from './paper-source.js';
@@ -121,7 +121,7 @@ export function refreshNews({ force = false } = {}) {
 
 async function load(force) {
   const old = await savedNews();
-  const subjects = chosenIds();
+  const subjects = mainIds();
   const read = old.subjects || [];     // a subject chosen since then is read at once, and its first listing is not news either
   const isKnown = (subject) => (read.length ? read.includes(subject) : old.items.some((i) => i.subject === subject));
   if (!navigator.onLine || (!force && Date.now() - old.at < FRESH_MS && subjects.every((s) => read.includes(s)))) return old;

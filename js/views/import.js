@@ -11,7 +11,7 @@ import { subjectEntries, subjectOf } from '../chosen.js';
 import { cropPhotos } from '../crop.js';
 import { localDate } from '../dates.js';
 import * as db from '../db.js';
-import { PARTS, PART_ORDER, SUBJECTS } from '../exam-format.js';
+import { PARTS, PART_ORDER, SUBJECTS, isSchool } from '../exam-format.js';
 
 import { ask, esc, figure, num, options, pageHead, toast } from '../html.js';
 import { chip, icon } from '../icons.js';
@@ -307,7 +307,7 @@ export async function importView(root, params, refresh, toBook = null) {
     const told = isPicture || shape ? [] : linesUnder(pages, marks, text).map((own, i) => kindByAnswer(own.map((l) => l.text).join('\n'), kinds[i]));
     isCollected = !shape && kinds.length > 0 && (toBook ? areCollected(questionMarks(), kinds) : !isPicture && areMixed(questionMarks(), kinds, told));
     if (isCollected) parts = collectedParts(questionMarks(), kinds.map((kind, i) => told[i] || kind), official);
-    else if (!shape) parts = partsOf(pages, marks, official, printed, isPicture);
+    else if (!shape) parts = partsOf(pages, marks, official, printed, isPicture, isSchool(subject));
     else if (wholeOf(shape)) parts = wholeParts(questionMarks(), official, wholeOf(shape));
     else parts = Object.fromEntries(PART_ORDER.map((p) => [p, { ...official[p], count: shape[p] }]));
     root.querySelectorAll('[data-shape]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.shape === (shape ? wholeOf(shape) : ''))));
@@ -608,7 +608,9 @@ export async function importView(root, params, refresh, toBook = null) {
     const readAs = (id) => readPaper(isPhoto ? job.files : job.files[0], SUBJECTS[id].parts, (n, total) => say(form.hidden ? telling : '#count', `${label}${isPhoto ? 'Đang đọc chữ trong ảnh' : 'Đang đọc trang'} ${n}/${total}…`), { ...job.range, seen: job.seen });
     let read = await readAs(subject);
     // Photos and scans show their words only now.
-    const told = job.subject ? null : guessSubject(read.text.map((l) => l.text), toBook && read.marks.length < 16 ? 1 : undefined);
+    const isFew = toBook && read.marks.length < 16;
+    // The words of a few questions only tell the main subjects apart, so a school subject the user is in stays.
+    const told = job.subject || (isFew && isSchool(asked)) ? null : guessSubject(read.text.map((l) => l.text), isFew ? 1 : undefined);
     if (told) {
       const isOther = SUBJECTS[told].parts.choice.count !== SUBJECTS[subject].parts.choice.count;
       job.subject = subject = told;

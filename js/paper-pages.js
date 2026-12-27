@@ -28,7 +28,8 @@ const PROOF_ZOOM = 2;       // pictures of single answers are small, so they are
 const MAX_PAGES = 24;       // drawn as pictures
 const MAX_TEXT_PAGES = 90;  // read for the answer key
 
-const QUESTION = /^c[âa]u\s*(\d{1,2})(?!\d)\s*[.:)\]([]/i;
+// "… từ câu 1 đến / câu 24. Mỗi câu hỏi chỉ chọn một phương án" is no question.
+const QUESTION = /^c[âa]u\s*(\d{1,2})(?!\d)\s*[.:)\]([](?!\s*mỗi câu)/i;
 const END = /^(lời giải|hướng dẫn giải|bảng đáp án|đáp án|đáp số|<?\s*key\s*=|phần\s+(?:i{1,3}|iv|[1-4])\b|[-–—_.\s]*hết[-–—_.\s]*$)/i;
 
 const PART = /^ph[ầa]n\s+(i{1,3}|[123])(?![\p{L}\d])/iu;
@@ -539,9 +540,9 @@ function restOf(pages, marks, text, { from, to, tail, stop, number, count, isPic
 }
 
 // The parts this paper really has, from what stands in each question. official: the parts of the subject. printed: as readPaper gives it.
-export function partsOf(pages, marks, official, printed, isPicture) {
+export function partsOf(pages, marks, official, printed, isPicture, isFree) {
   const questions = sortMarks(marks).filter((m) => m.kind === 'question');
-  return questions.length ? fitParts(questions, cutQuestions(pages, marks).map((q) => partByWords(q.words)), official, { printed, unsure: isPicture }) : official;
+  return questions.length ? fitParts(questions, cutQuestions(pages, marks).map((q) => partByWords(q.words)), official, { printed, unsure: isPicture, isFree }) : official;
 }
 
 // Single questions as they stand in the key, for answers that could not be read. A question whose start was not found is shown with its neighbors.

@@ -34,15 +34,25 @@ export function titleOf(name) {
 }
 
 const SUBJECT_WORDS = { hoa: /\bhoa( hoc)?\b/, ly: /\bvat l[iy]\b/, sinh: /\bsinh hoc\b/, toan: /\btoan\b/ };
+// The subjects only studied for school tests: behind the word "Môn", and in the name of a file.
+const LAW = '(?:gd ?)?kt[ &-]*(?:va )?pl|giao duc kinh te|kinh te (?:va|&) phap luat|gdcd|giao duc cong dan';
+const SCHOOL_HEADS = { su: 'lich su|su(?! dung)', dia: 'dia(?: l[iy])?', ktpl: LAW, tin: 'tin(?: hoc)?', cn: 'cong nghe' };
+const SCHOOL_NAMES = { su: 'lich su|su 1[0-2]', dia: 'dia l[iy]|dia 1[0-2]', ktpl: LAW, tin: 'tin hoc|tin 1[0-2]', cn: 'cong nghe' };
+const schoolBy = (words, text, before = '') => Object.keys(words).find((s) => new RegExp(`${before}\\b(?:${words[s]})\\b`).test(text));
+const FIRST = /^cau\s*(?:hoi\s*)?1\s*[.:)]/;
 // The questions themselves say it best: "Khánh Hòa" and "toàn trường" are no subjects, and many papers name none.
 export function subjectIn(name, lines) {
+  const head = lines.slice(0, 40).map((l) => plainText(l.text));
+  // Only above the first question: one in a maths paper can be about pupils who take "môn Lịch sử".
+  const first = head.findIndex((t) => FIRST.test(t));
+  const school = head.slice(0, first < 0 ? 15 : first).map((t) => schoolBy(SCHOOL_HEADS, t, '\\bmon(?: thi| hoc)?(?: thanh phan)?\\s*:?\\s*')).find(Boolean);
+  if (school) return school;
   const told = guessSubject(lines.map((l) => l.text));
   if (told) return told;
-  const head = lines.slice(0, 40).map((l) => plainText(l.text));
   const named = head.map((t) => /\bmon(?: thi)?\s*:?\s*(toan|hoa|vat l[iy]|sinh)/.exec(t)?.[1]).find(Boolean);
   if (named) return named === 'toan' || named === 'hoa' || named === 'sinh' ? named : 'ly';
   const inName = Object.keys(SUBJECT_WORDS).find((s) => SUBJECT_WORDS[s].test(plainText(cleanName(name))));
-  return inName || Object.keys(SUBJECT_WORDS).find((s) => head.slice(0, 15).some((t) => SUBJECT_WORDS[s].test(t))) || null;
+  return inName || Object.keys(SUBJECT_WORDS).find((s) => head.slice(0, 15).some((t) => SUBJECT_WORDS[s].test(t))) || schoolBy(SCHOOL_NAMES, plainText(cleanName(name))) || null;
 }
 
 const startsOf = (pages) => new Set(pages.flat().filter((l) => QUESTION.test(l.text) && l.text.length > 25).map((l) => startOf(l.text)));

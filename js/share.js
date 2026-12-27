@@ -15,7 +15,7 @@ export async function sharePack(pack) {
   const name = fileNameOf(pack.title);
   if (isPhone() && navigator.canShare) {
     const files = [new File([text], `${name}.txt`, { type: 'text/plain' })];
-    const data = { files, title: pack.title, text: `Đề "${pack.title}" của app Ôn thi 9+. Lưu tệp này, mở ${new URL('./', location.href.split('#')[0])} rồi bấm Luyện đề, Nhập đề, "Tôi có tệp đề của app".` };
+    const data = { files, title: pack.title, text: `Đề "${pack.title}" của app Ôn thi 9+. Lưu tệp này, mở ${new URL('./', location.href.split('#')[0])} rồi vào Luyện đề, Nhập đề và chọn tệp này.` };
     if (navigator.canShare(data)) {
       try { await navigator.share(data); return 'shared'; } catch (error) {
         if (error.name === 'AbortError') return 'cancelled';

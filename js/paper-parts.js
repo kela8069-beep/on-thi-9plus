@@ -211,7 +211,8 @@ const LEFT_OUT = 0.5;       // a heading that starts no new part
 // marks: question marks in reading order, says: what the heading above them says. kinds: partByWords of each.
 // official: the parts of the subject, printed: { 0: 18 } the counts printed under the headings, which come first. unsure: the words were read from a picture.
 // Returns the parts for this paper. Marks get the part they now belong to; what was printed stays in "heading".
-export function fitParts(marks, kinds, official, { printed = {}, unsure = false } = {}) {
+// isFree: the subject has no official paper, so a school exam has as many questions as there are.
+export function fitParts(marks, kinds, official, { printed = {}, unsure = false, isFree = false } = {}) {
   const parts = Object.fromEntries(PART_ORDER.map((name, p) => [name, { ...official[name], count: printed[p] ?? official[name].count }]));
   // A paper with other counts than usual: a part without a printed count has as many questions as there are.
   const isOther = PART_ORDER.some((name) => parts[name].count !== official[name].count);
@@ -248,7 +249,7 @@ export function fitParts(marks, kinds, official, { printed = {}, unsure = false 
   const places = isNew ? best.places : plan;
   // A school exam with 20 choices instead of 18: more questions than the official count, numbered without a gap.
   const isLonger = PART_ORDER.some((name, p) => { const own = marks.filter((m, i) => plan[i] === p && m.n); return own.length > parts[name].count && own.every((m, i) => !i || m.n === own[i - 1].n + 1); });
-  if (!isNew && !isLonger && !isOther && new Set(plan).size === PART_ORDER.length) return parts;
+  if (!isFree && !isNew && !isLonger && !isOther && new Set(plan).size === PART_ORDER.length) return parts;
 
   // The number of the last question of each part, so one that was not found still leaves its place.
   const counts = [0, 0, 0];

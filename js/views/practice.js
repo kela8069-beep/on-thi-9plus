@@ -1,7 +1,7 @@
-import { chosenIds, shownSubjects, subjectOf } from '../chosen.js';
+import { mainIds, shownSubjects, subjectOf } from '../chosen.js';
 import * as db from '../db.js';
 import { localDate } from '../dates.js';
-import { PARTS, PART_ORDER, SUBJECTS, isFullExam, minutesFor } from '../exam-format.js';
+import { PARTS, PART_ORDER, SUBJECTS, isFullExam, isSchool, minutesFor } from '../exam-format.js';
 import { ask, esc, num, openWork, options, pageHead, pickSubject, toast } from '../html.js';
 import { chip, icon } from '../icons.js';
 import { TIME_ERROR, askExamTime, limitField, readLimit } from '../exam-time.js';
@@ -16,7 +16,7 @@ import { looksMisfiled } from '../move-exam.js';
 import { savedNews, unseenPapers } from '../news.js';
 import { isSolved } from '../pack.js';
 import { hasScore } from '../history.js';
-import { sharePack } from '../share.js';
+import { shareExam } from './publish.js';
 import { getStars } from '../star.js';
 
 const PAIRS = PART_ORDER.flatMap((a, i) => PART_ORDER.slice(i + 1).map((b) => [`${a} ${b}`, `${PARTS[a]} + ${PARTS[b]}`]));
@@ -74,7 +74,7 @@ export async function practice(root, params, refresh) {
     ${exams.length ? `<section><h2>Thi thử bấm giờ</h2>${allExams.length > 1 ? `<div class="filters">
         <label class="field">Loại đề<select id="kind">${options(kinds, kind[0])}</select></label>
         <label class="field">Xếp theo<select id="sort">${options(Object.entries(SORTS), sort)}</select></label>
-        <label class="field">Tìm theo tên<input type="search" id="find" placeholder="VD: Bắc Ninh" autocomplete="off"></label></div>` : ''}<p class="hint" id="no-exam" aria-live="polite"></p><p class="hint">Đề 8+ khó ngang đề thi thật, 7+ dễ hơn, 9+ khó hơn. Mức của đề và câu là ước tính.</p><ul class="cards" id="exams">${exams.map((p) => {
+        <label class="field">Tìm theo tên<input type="search" id="find" placeholder="VD: Bắc Ninh" autocomplete="off"></label></div>` : ''}<p class="hint" id="no-exam" aria-live="polite"></p><p class="hint">${isSchool(subject) ? '' : 'Đề 8+ khó ngang đề thi thật, 7+ dễ hơn, 9+ khó hơn. '}Mức của đề và câu là ước tính.</p><ul class="cards" id="exams">${exams.map((p) => {
         const tries = attempts.filter((a) => a.packId === p.id && a.kind !== 'practice');
         const best = tries.filter(hasScore).map(outOfTen).sort((a, b) => b - a)[0];
         const rated = rating.get(p.id);
@@ -84,18 +84,20 @@ export async function practice(root, params, refresh) {
           <div class="row">${isSolved(p) ? `<button class="btn quiet small" data-exam="${esc(p.id)}">Vào thi</button>` : `<a class="btn quiet small" href="#/nhap-de?id=${encodeURIComponent(p.id)}">Điền đáp án</a>`}<a class="btn text small" href="#/chon-cau?id=${encodeURIComponent(p.id)}">Chọn câu</a>${isSolved(p) && p.questions.every((q) => q.inImage) ? `<a class="btn text small" href="#/nhap-de?id=${encodeURIComponent(p.id)}">Sửa</a>` : ''}
             <span class="tools"><button class="btn text small" data-share="${esc(p.id)}" aria-label="Chia sẻ" title="Chia sẻ">${icon('share')}</button><button class="btn text small" data-remove="${esc(p.id)}" aria-label="Xóa" title="Xóa">${icon('trash')}</button></span></div></li>`;
       }).join('')}</ul></section>`
+      : isSchool(subject) ? `<div class="blank"><h3>Chưa có đề ${SUBJECTS[subject].name}</h3><p>Nhập đề giữa kì, cuối kì từ file PDF, Word hoặc ảnh. App tách câu, chấm và đưa câu sai vào sổ như các môn khác. Điểm môn này không tính vào tổng điểm thi tốt nghiệp.</p>
+        <div class="row"><a class="btn" href="#/nhap-de?mon=${subject}">Nhập đề</a></div></div>`
       : `<div class="blank"><h3>Chưa có đề ${SUBJECTS[subject].name}</h3><p>Mở <a href="#/kho-de?mon=${subject}">Kho đề</a> để lấy đề có sẵn, hoặc bấm Nhập đề để thêm đề từ file PDF, Word hoặc ảnh. Bạn cũng có thể nạp đề mẫu 4 câu mỗi môn để xem cách app chạy.</p>
         <div class="row"><button class="btn quiet" id="samples">Nạp đề mẫu</button></div></div>`}
   </main>`;
 
   root.querySelector('#samples')?.addEventListener('click', async () => {
     try {
-      for (const path of chosenIds().map((s) => `mau/${s}.json`)) {
+      for (const path of mainIds().map((s) => `mau/${s}.json`)) {
         const blob = await (await fetch(path)).blob();
         const result = await importFile(new File([blob], path));
         if (!result.ok) throw new Error(result.message);
       }
-      toast(`Đã nạp ${chosenIds().length} đề mẫu. Điểm đề mẫu không tính vào thống kê.`);
+      toast(`Đã nạp ${mainIds().length} đề mẫu. Điểm đề mẫu không tính vào thống kê.`);
     } catch (error) { toast(`Chưa nạp được đề mẫu. ${error.message}`, true); }
     refresh();
   });
@@ -147,7 +149,16 @@ export async function practice(root, params, refresh) {
 
   root.querySelectorAll('[data-share]').forEach((b) => b.addEventListener('click', async () => {
     const pack = packs.find((p) => p.id === b.dataset.share);
-    if (await sharePack(pack) === 'saved') toast('Đã tải tệp đề, không kèm điểm của bạn. Gửi tệp cho bạn bè, họ vào Nhập đề và chọn "Tôi có tệp đề của app".');
+    const row = b.closest('li');
+    b.disabled = true;
+    try {
+      await shareExam(pack, (text, isBad = false) => {
+        const line = row.querySelector('.sent') || row.querySelector(':scope > div').appendChild(Object.assign(document.createElement('p'), { className: 'sent' }));
+        line.setAttribute('role', 'status');
+        line.classList.toggle('bad', isBad);
+        line.textContent = text;
+      });
+    } finally { b.disabled = false; }
   }));
 
   root.querySelectorAll('[data-remove]').forEach((b) => b.addEventListener('click', async () => {

@@ -49,6 +49,9 @@ export async function findRepo(token, name) {
   return { owner: repo.owner.login, repo: repo.name, branch: repo.default_branch || 'main' };
 }
 
+// Whether the token may write. Only trying tells: this file belongs to no commit, so nothing changes.
+export const checkWriting = ({ token, owner, repo }) => call(token, `/repos/${owner}/${repo}/git/blobs`, { method: 'POST', body: { content: 'on-thi-9plus', encoding: 'utf-8' } });
+
 export function gitHub({ token, owner, repo, branch }) {
   const base = `/repos/${owner}/${repo}`;
   const git = (path, options) => call(token, `${base}/git/${path}`, options);
@@ -78,14 +81,14 @@ export function gitHub({ token, owner, repo, branch }) {
       return text.length > INLINE ? { ...blob, sha: (await git('blobs', { method: 'POST', body: { content: text, encoding: 'utf-8' } })).sha } : { ...blob, content: text };
     },
     // Writes all entries as one commit on top of head. Fails with "moved" when the other device was faster, and then nothing is changed.
-    async write(head, tree, entries) {
+    async write(head, tree, entries, message = 'Dong bo') {
       let next = tree;
       for (let i = 0; i < entries.length;) {
         const part = [];
         for (let size = 0; i < entries.length && (!part.length || size + (entries[i].content?.length || 0) < BATCH); i += 1) { size += entries[i].content?.length || 100; part.push(entries[i]); }
         next = (await git('trees', { method: 'POST', body: { base_tree: next, tree: part } })).sha;
       }
-      const { sha } = await git('commits', { method: 'POST', body: { message: 'Dong bo', tree: next, parents: [head] } });
+      const { sha } = await git('commits', { method: 'POST', body: { message, tree: next, parents: [head] } });
       try { await git(`refs/heads/${branch}`, { method: 'PATCH', body: { sha, force: false } }); } catch (error) {
         if (error.code === 'refused' || error.code === 'conflict') throw new SyncError('moved', error.message);
         throw error;

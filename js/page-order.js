@@ -1,5 +1,5 @@
 // Some PDFs are put together in the wrong order: the last pages of the solutions stand after the first page of the exam. The numbers of the questions tell where they belong.
-const QUESTION = /^c[âa]u\s*(\d{1,2})(?!\d)\s*[.:)\]([]/i;
+const QUESTION = /^c[âa]u\s*(\d{1,2})(?!\d)\s*[.:)\]([](?!\s*mỗi câu)/i;
 const PAPER_END = /^[-–—_.\s]*hết[-–—_.\s]*$/i;
 const MOST_PAGES = 24;
 

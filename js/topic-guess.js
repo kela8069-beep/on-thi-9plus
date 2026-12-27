@@ -1,4 +1,6 @@
 // A first guess at the topic from the words of a question. The user can change it. More specific patterns come first.
+import { isSchool } from './exam-format.js';
+
 const RULES = {
   toan: [
     ['xac-suat-co-dieu-kien', /p\s*\(\s*\w\s*[|∣]|biết rằng.*xác suất|xác suất.*biết rằng|dương tính|xác suất có điều kiện/],
@@ -62,7 +64,63 @@ const RULES = {
   ],
 };
 
+Object.assign(RULES, {
+  su: [
+    ['bao-ve-to-quoc', /biên giới (?:tây nam|phía bắc)|sau (?:tháng 4|30-4)[-/ ]?1975|khơ-?me đỏ|pôn pốt|hoàng sa|trường sa|sau năm 1975/],
+    ['khang-chien-my', /chống mĩ|chống mỹ|đồng khởi|ấp chiến lược|mậu thân|pa-?ri|điện biên phủ trên không|chiến tranh (?:đặc biệt|cục bộ|phá hoại)|việt nam hóa|chiến dịch hồ chí minh|chiến dịch tây nguyên|năm 1975|1954\s*[-–]\s*1975|ngô đình diệm|miền nam/],
+    ['khang-chien-phap', /chống (?:thực dân )?pháp|toàn quốc kháng chiến|việt bắc|biên giới thu|điện biên phủ|na-?va|giơ-?ne-?vơ|sơ bộ|tạm ước|1945\s*[-–]\s*1954|bình dân học vụ|giặc đói|ngân sách/],
+    ['cach-mang-thang-tam', /tháng tám|tổng khởi nghĩa|việt minh|nhật đảo chính|tuyên ngôn độc lập|tân trào|nhật đầu hàng|quốc dân đại hội/],
+    ['doi-moi', /đổi mới|1986|đại hội (?:đại biểu toàn quốc )?(?:lần thứ )?vi\b|công nghiệp h[oó][áa]|kinh tế thị trường/],
+    ['asean', /asean|đông nam á|băng cốc/],
+    ['chien-tranh-lanh', /chiến tranh lạnh|liên hợp quốc|i-?an-?ta|ianta|đa cực|hai cực|trật tự thế giới|liên xô|xô viết/],
+    ['ho-chi-minh', /hồ chí minh|nguyễn ái quốc|nguyễn tất thành|bác hồ|bến nhà rồng/],
+    ['doi-ngoai', /đối ngoại|ngoại giao|phan bội châu|phan châu trinh|quan hệ quốc tế/],
+  ],
+  dia: [
+    ['so-lieu', /bảng số liệu|biểu đồ|làm tròn|tính (?:tỉ|tốc|mật|năng|sản|biên|cự|cán)|số liệu/],
+    ['bien-dao', /biển đông|biển đảo|huyện đảo|quần đảo|vùng đặc quyền|thềm lục địa|chủ quyền biển/],
+    ['vung-kinh-te', /trung du và miền núi|đồng bằng sông (?:hồng|cửu long)|bắc trung bộ|duyên hải|tây nguyên|đông nam bộ|vùng kinh tế trọng điểm/],
+    ['chuyen-dich', /chuyển dịch cơ cấu|cơ cấu (?:kinh tế|ngành kinh tế)|thành phần kinh tế/],
+    ['dan-cu', /dân số|dân cư|lao động|việc làm|đô thị|mật độ|gia tăng tự nhiên/],
+    ['dich-vu', /dịch vụ|giao thông|du lịch|thương mại|xuất khẩu|nhập khẩu|bưu chính|đường (?:sắt|bộ|biển|hàng không)/],
+    ['cong-nghiep', /công nghiệp (?!lâu năm|hàng năm|hằng năm)|điện lực|khai thác (?:than|dầu)|khu công nghiệp/],
+    ['nong-nghiep', /nông nghiệp|lâm nghiệp|th[ủu][ỷy]? sản|cây (?:công nghiệp|lương thực|ăn quả)|chăn nuôi|lúa|trang trại/],
+    ['tu-nhien', /địa hình|khí hậu|gió mùa|sông|đất|rừng|nhiệt độ|lượng mưa|thiên nhiên|vị trí địa l[íý]|nội chí tuyến|thiên tai|bão/],
+  ],
+  ktpl: [
+    ['luat-quoc-te', /luật quốc tế|công pháp|điều ước|lãnh thổ|biên giới quốc gia|wto|tổ chức thương mại thế giới/],
+    ['bao-hiem', /bảo hiểm|an sinh xã hội|trợ giúp xã hội/],
+    ['hoi-nhap', /hội nhập/],
+    ['doanh-nghiep', /trách nhiệm xã hội|trách nhiệm (?:pháp lí|đạo đức|nhân văn|kinh tế)/],
+    ['thu-chi', /thu chi|thu,? chi|chi tiêu|thu nhập (?:của )?gia đình|tiết kiệm/],
+    ['quyen-kinh-te', /quyền (?:tự do )?kinh doanh|nộp thuế|sở hữu|tài sản/],
+    ['quyen-xa-hoi', /hôn nhân|gia đình|học tập|sức kh[oỏ][ẻe]|di sản|môi trường|vợ chồng/],
+    ['kinh-doanh', /kế hoạch kinh doanh|ý tưởng kinh doanh|khách hàng|kinh doanh/],
+    ['tang-truong', /tăng trưởng|phát triển kinh tế|gdp|gni|hdi|gini|phát triển bền vững/],
+  ],
+  tin: [
+    ['trang-web', /html|css|thẻ|trang web|website|siêu liên kết|bộ chọn/],
+    ['tri-tue-nhan-tao', /trí tuệ nhân tạo|\bai\b|học máy|robot|nhận dạng/],
+    ['du-lieu', /cơ sở dữ liệu|\bsql\b|khoa học dữ liệu|dữ liệu lớn|mô phỏng/],
+    ['mang', /giao thức|router|switch|\bip\b|tcp|mạng (?:lan|máy tính|cục bộ)|wi-?fi|internet|modem|access point/],
+    ['lap-trinh', /thuật toán|lập trình|python|c\+\+|chương trình|biến|vòng lặp|mảng/],
+    ['dao-duc-so', /không gian mạng|mạng xã hội|ứng xử|giao tiếp|bản quyền|nhân văn/],
+    ['huong-nghiep', /nghề|việc làm|tuyển dụng|quản trị/],
+  ],
+  cn: [
+    ['lam-nghiep', /rừng|lâm nghiệp|cây gỗ/],
+    ['thuy-san', /th[ủu][ỷy]? sản|nuôi (?:cá|tôm)|ao nuôi|nước nuôi/],
+    ['dien-tu-so', /cổng logic|vi điều khiển|arduino|mạch (?:tổ hợp|dãy|đếm)|tín hiệu số|flip|điện tử số|\band\b|\bnand\b/],
+    ['dien-tu-tuong-tu', /khuếch đại|điều chế|giải điều chế|opamp|tín hiệu tương tự|điện tử tương tự/],
+    ['linh-kien', /điện trở|tụ điện|cuộn cảm|diode|đi[- ]?ốt|transistor|linh kiện|mạch tích hợp|\bic\b/],
+    ['dien-gia-dinh', /gia đình|an toàn điện|tiết kiệm điện|công tơ|aptomat|cầu chì|tủ điện/],
+    ['he-thong-dien', /lưới điện|nhà máy điện|hệ thống điện|ba pha|máy biến áp|truyền tải|kĩ thuật điện/],
+  ],
+});
+
 export function guessTopic(subject, words) {
-  const text = words.toLowerCase();
-  return RULES[subject].find(([, pattern]) => pattern.test(text))?.[0] || 'khac';
+  const text = words.normalize('NFC').toLowerCase();
+  const find = (part) => RULES[subject].find(([, pattern]) => pattern.test(part))?.[0];
+  // The wrong options name other topics, so in these subjects the question itself comes first.
+  return (isSchool(subject) && find(text.split(/\sa\s?[.)]\s/)[0])) || find(text) || 'khac';
 }

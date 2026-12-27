@@ -178,6 +178,8 @@ export function tableReader({ book, parts, used, code, where, onCode }) {
   function list({ signs, shape, labels }) {
     const { part, inKey } = where();
     if (/^(N[abcd]t)+$/.test(shape) && signs.length > 3) { for (let i = 0; i < signs.length; i += 3) book.state(signs[i].n, signs[i + 1].form, signs[i + 2].value, signs.slice(i, i + 3).map((s) => s.box)); last = signs.at(-3).n; return true; }
+    // "1a | Đúng | Biết | Vì …": the level and the reason can stand beside each statement.
+    if (inKey && /^N[abcd]t[wP]/.test(shape)) return pile(signs[1].form, [signs[2]], signs[0], [signs[1]]);
     if (/^N?[abcd][tP]$/.test(shape)) return (inKey || signs[0].isNamed || !!stack) && pile(signs.at(-2).form, [signs.at(-1)], signs[0].form === 'N' ? signs[0] : null, [signs.at(-2)]);
     if (shape === 'N' && stack && (!last || signs[0].n === last + 1)) { stack.n = signs[0].n; stack.boxes.push(signs[0].box); return true; }
     // "1 B Vì …" under "Câu | Đáp án | Giải thích".

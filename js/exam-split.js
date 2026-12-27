@@ -5,7 +5,7 @@ import { plainText } from './exam-kind.js';
 import { examNumber, partByWords, sectionOf } from './paper-parts.js';
 
 export const KEY_START = /^(bảng\s+)?(đáp án|hướng dẫn giải|hướng dẫn chấm|lời giải)/i;
-export const QUESTION = /^c[âa]u\s*(\d{1,2})(?!\d)\s*[.:)\]([]/i;
+export const QUESTION = /^c[âa]u\s*(\d{1,2})(?!\d)\s*[.:)\]([](?!\s*mỗi câu)/i;
 const PAPER_HEAD = /^đề\s+(số|thi|ôn|kiểm|\d)|thời gian làm bài|^sở\s+(gd|giáo dục)/i;
 const TOP_LINE = /^\(?(trường|phòng|tổ|cụm|bộ|mã đề|họ (và|,)|số báo danh|đề (thi )?(có|gồm)|môn|năm học|k[ìỳ] thi|trang)/i;      // may stand above the head of an exam
 const ANSWER_LINE = /^(đáp án|đáp số|trả lời|kq|kết quả|đs|hết)\s*[:.]?/i;

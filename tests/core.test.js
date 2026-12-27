@@ -1,5 +1,5 @@
 // Open /tests/ in the preview. Pure functions only; nothing here touches saved data.
-import { SUBJECTS, isFullExam, minutesFor } from '../js/exam-format.js';
+import { MAIN_IDS, SCHOOL_IDS, SUBJECTS, isFullExam, minutesFor } from '../js/exam-format.js';
 import { normalizeShort, scoreQuestion } from '../js/scoring.js';
 import { scoreDays, streakOf, studyDays, totalNow, workDays } from '../js/progress.js';
 import { reminderTimes } from '../js/reminder.js';
@@ -10,7 +10,7 @@ import { compare } from './toan-01.check.js';
 import { circled, findRings, ringed } from '../js/pen-marks.js';
 import * as hand from '../js/hand-marks.js';
 import { cleanText } from '../js/clean-text.js';
-import { cardFrom, hasReason, isWaiting, wrongAnswers, wrongOf } from '../js/card.js';
+import { cardFrom, hasReason, isWaiting, lotsOf, wrongAnswers, wrongOf } from '../js/card.js';
 import { planSync } from '../js/sync-plan.js';
 import { blobSha } from '../js/git-hub.js';
 import { byMonth, examScores, pickRows, withTries } from '../js/history.js';
@@ -417,6 +417,7 @@ is('streak of study days', (() => { const d = studyDays([{ on: '2027-01-01', kin
   is('options that are pictures do not make a new part', fit(plain(row(1, 40)), [...mc(20), ...sh(2), ...mc(18)]), '40 0 0');
   is('a school exam with more choices than usual', Object.values(fitParts([...row(1, 20, 0), ...row(1, 4, 1), ...row(1, 2, 2)], [...mc(20), ...tf(4), ...sh(2)], parts)).map((p) => p.count), [20, 4, 2]);
   is('a school exam that prints the count of one part only', Object.values(fitParts([...row(1, 20, 0), ...row(1, 4, 1), ...row(1, 2, 2)], [...mc(20), ...tf(4), ...sh(2)], parts, { printed: { 0: 20 } })).map((p) => p.count), [20, 4, 2]);
+  is('a school subject has as many questions as there are', Object.values(fitParts([...row(1, 16, 0), ...row(1, 4, 1), ...row(1, 4, 2)], [...mc(16), ...tf(4), ...sh(4)], parts, { isFree: true })).map((p) => p.count), [16, 4, 4]);
   is('a printed count that is not reached', Object.values(fitParts([...row(1, 18, 0), ...row(1, 4, 1), ...row(1, 5, 2)], [...mc(18), ...tf(4), ...sh(5)], parts, { printed: { 0: 18, 1: 4, 2: 6 } })).map((p) => p.count), [18, 4, 6]);
   is('a missing question leaves its place', planParts(row(1, 40).filter((m) => m.n !== 7), fitParts(row(1, 40).filter((m) => m.n !== 7), mc(39), parts)).gaps, [{ part: 'choice', n: 7 }]);
   is('kind by words', ['Chọn câu đúng. A. Một B. Hai C. Ba D. Bốn', 'Đúng hay sai? a) Một b) Hai c) Ba d) Bốn', 'Có bao nhiêu cá thể trong quần thể?', 'Câu 5'].map(partByWords), ['choice', 'truefalse', 'short', null]);
@@ -582,6 +583,20 @@ is('"phản ứng" is not pH', [guessTopic('hoa', 'Phản ứng của glucose v�
   const hoa = ['Cho dung dịch HCl vào NaOH', 'Ester nào sau đây', 'Kim loại dẫn điện tốt nhất', 'Công thức của glycerol, một alcohol', 'Phản ứng thủy phân saccharose', 'Polymer dùng làm chất dẻo'];
   is('subject from the questions', [guessSubject(hoa), guessSubject(hoa.slice(0, 5)), guessSubject([...hoa, ...['Cho hàm số y = x', 'Nguyên hàm của', 'Mặt phẳng Oxyz', 'Xác suất để']])], ['hoa', null, null]);
   is('a place or "toàn" is no subject', subjectIn('de-khanh-hoa.pdf', [...Array(6)].map((_, i) => ({ text: `Câu ${i}. Cho hàm số y = f(x)` }))), 'toan');
+
+  // Subjects only studied for school tests
+  const texts = (...lines) => lines.map((text) => ({ text }));
+  const su = ['Hội nghị toàn quốc của Đảng quyết định Tổng khởi nghĩa', 'Chiến dịch Điện Biên Phủ năm 1954', 'Hiệp định Giơ-ne-vơ được kí', 'Việt Nam gia nhập ASEAN', 'Mặt trận Việt Minh ra đời', 'Kháng chiến chống thực dân Pháp'];
+  const maths = [...Array(7)].map((_, i) => `Câu ${i + 2}. Cho hàm số y = f(x) có đạo hàm`);
+  is('main and school subjects', [MAIN_IDS.join(' '), SCHOOL_IDS.join(' ')], ['toan ly hoa sinh', 'su dia ktpl tin cn']);
+  is('a school subject from the questions', [guessSubject(su), guessSubject(su.slice(0, 5)), guessSubject([...su, ...hoa]), guessSubject(su, 1)], ['su', null, 'hoa', null]);
+  is('a school subject from the heading or the name', [subjectIn('a.pdf', texts('MÔN: ĐỊA LÍ 12')), subjectIn('a.pdf', texts('Môn thi thành phần: Giáo dục kinh tế và pháp luật')), subjectIn('a.pdf', texts('Môn: Công nghệ - Lớp 12', 'Câu 1. Điện trở', 'dòng điện')), subjectIn('Sử 12 CK1.pdf', []), subjectIn('a.pdf', texts('Môn sử dụng'))], ['dia', 'ktpl', 'cn', 'su', null]);
+  is('pupils who take history are no history exam', subjectIn('a.pdf', texts('Câu 1. Có 20 học sinh giỏi môn Lịch sử, tính xác suất để', ...maths)), 'toan');
+  is('a topic from the question before its options', [guessTopic('su', 'Câu 7. Tổng khởi nghĩa tháng Tám giành chính quyền sớm ở\nA. Điện Biên Phủ. B. Huế.'), guessTopic('su', 'Nơi nào sau đây đúng?\nA. Điện Biên Phủ. B. Huế.'), guessTopic('tin', 'Thẻ nào của HTML tạo liên kết?'), guessTopic('cn', 'x')], ['cach-mang-thang-tam', 'khang-chien-phap', 'trang-web', 'khac']);
+  is('a school exam is whole from 12 questions on', [isFullExam('su', Array(12).fill({ part: 'choice' })), isFullExam('su', Array(11).fill({ part: 'choice' })), minutesFor('su', Array(28).fill({ part: 'choice' })), minutesFor('su', Array(50).fill({ part: 'choice' }))], [true, false, 32, 45]);
+  const card = (id, packId, createdOn, subject, text) => ({ id, packId, createdOn, subject, text, updatedAt: 1 });
+  is('the mistake book in lots', lotsOf([card('a/1', 'a', '2026-12-27', 'toan'), card('m1-x', null, '2026-12-26', 'hoa', 'Câu gõ tay'), card('m3-x', null, '2026-12-27', 'hoa', 'Trắc nghiệm câu 3, câu sai, đợt 2'), card('m2-x', null, '2026-12-27', 'hoa', 'Đúng/Sai câu 1, câu sai, đợt 2'), card('b/1', 'b', '2026-12-26', 'hoa')], new Map([['a', 'Đề A']])).map((l) => [l.on.slice(-2), l.subject, l.from, l.ids.length].join(' ')), ['27 hoa câu sai, đợt 2 2', '27 toan Đề A 1', '26 hoa Tự thêm từng câu 1', '26 hoa Đề đã xóa 1']);
+  for (const id of SCHOOL_IDS) is(`levels of ${id}`, [guessLevel(id, 'choice', 0, 24, ''), guessLevel(id, 'truefalse', 3, 4, '').length, guessLevelAlone(id, 'short', 'Tính tỉ lệ')].every(Boolean), true);
 
   const q = (id, part, topic, more) => ({ id, part, topic, inImage: true, guessed: true, level: 2, ...more });
   const list = [...Array(12)].map((_, i) => q(String(i + 1), i < 10 ? 'choice' : 'short', i < 8 ? 'khac' : 'luong-giac', { answer: i < 10 ? 'A' : '4' }));

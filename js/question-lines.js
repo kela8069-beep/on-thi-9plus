@@ -1,6 +1,6 @@
 // How a paper marks its questions: "Câu 5.", "Câu 5 (NB):", "Câu hỏi 5", "Câu 5 Cho …", "Câu 5" alone on its line, "Bài 5." or only "5.".
 // All of them are written as "Câu 5. …" in the text of the line, so the rest of the app has one form to look for.
-const PLAIN = /^c[âa]u\s*(\d{1,2})(?!\d)\s*[.:)\]([]/i;
+const PLAIN = /^c[âa]u\s*(\d{1,2})(?!\d)\s*[.:)\]([](?!\s*mỗi câu)/i;
 const LOOSE = /^c[âaăầấã]u\s*(?:hỏi\s*)?(?:số\s*)?(?:[.:]\s*)?(\d{1,2})(?!\d)\s*([^\p{L}\p{N}\s]*)\s*/iu;
 const EARLY = /^c\S?u\s*[.:]/i;        // "Câu . 5 cho …": the sign stands before the number
 const EXERCISE = /^bài\s*(?:số\s*)?(\d{1,2})(?!\d)\s*([.:)([–—-])\s*/iu;

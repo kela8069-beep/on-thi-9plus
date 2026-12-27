@@ -1,5 +1,5 @@
 // Moves a saved exam to another subject, together with everything that was done on it.
-import { SUBJECTS, isFullExam, minutesFor } from './exam-format.js';
+import { SUBJECTS, isFullExam, isSchool, minutesFor } from './exam-format.js';
 import { expectedMs } from './level.js';
 import { round2 } from './scoring.js';
 
@@ -7,7 +7,9 @@ const LOST = 0.55;       // share of questions without a topic; 0 to 25% in exam
 const MIN = 10;
 
 // Questions cut from a file get their topic from its words. When most of them fit no topic of the subject, the subject is probably wrong.
+// The words of the school subjects were not tried on enough exams to say that.
 export function looksMisfiled(pack) {
+  if (isSchool(pack.subject)) return false;
   const own = pack.questions.filter((q) => q.inImage && !q.topicByHand);
   return own.length >= MIN && own.filter((q) => q.topic === 'khac').length / own.length >= LOST;
 }

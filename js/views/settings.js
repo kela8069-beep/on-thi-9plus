@@ -1,8 +1,9 @@
 import * as db from '../db.js';
 import { chosenIds } from '../chosen.js';
-import { SUBJECTS } from '../exam-format.js';
+import { MAIN_IDS, SCHOOL_IDS, SUBJECTS, isSchool } from '../exam-format.js';
 import { exportBackup, importFile } from '../backup.js';
 import { showDate } from '../dates.js';
+import { publisher } from '../publish.js';
 import { syncSummary } from './sync.js';
 import { calendarFile, googleLink, reminderTimes } from '../reminder.js';
 import { ask, download, esc, num, pageHead, toast } from '../html.js';
@@ -11,10 +12,11 @@ import { chip } from '../icons.js';
 export async function settings(root, params, refresh) {
   const [examDate, target, lastBackup, limit, reminder] = await Promise.all(['examDate', 'target', 'lastBackup', 'dailyLimit', 'reminder'].map(db.getSetting));
   const syncLine = await syncSummary();
+  const canPublish = !!(await publisher());
   root.innerHTML = `<main class="inner narrow">${pageHead('Cài đặt')}
     <form id="goal" class="panel stack">
-      <fieldset class="subjects"><legend>Môn học</legend>${Object.entries(SUBJECTS).map(([id, s]) => `<label class="pick"><input type="checkbox" name="subject" value="${id}"${chosenIds().includes(id) ? ' checked' : ''}><span>${s.name}${chip(id)}</span></label>`).join('')}</fieldset>
-      <p class="hint">App chỉ hiện các môn được chọn và cộng tổng điểm theo các môn này. Môn bỏ chọn được ẩn đi, đề và điểm vẫn còn.</p>
+      ${[['Môn thi tốt nghiệp', MAIN_IDS], ['Môn chỉ ôn giữa kì, cuối kì', SCHOOL_IDS]].map(([title, ids]) => `<fieldset class="subjects"><legend>${title}</legend>${ids.map((id) => `<label class="pick"><input type="checkbox" name="subject" value="${id}"${chosenIds().includes(id) ? ' checked' : ''}><span>${SUBJECTS[id].name}${chip(id)}</span></label>`).join('')}</fieldset>`).join('')}
+      <p class="hint">Tổng điểm chỉ cộng các môn thi tốt nghiệp. Môn bỏ chọn được ẩn đi, đề và điểm vẫn còn.</p>
       <label class="field">Ngày thi<input type="date" name="examDate" value="${examDate}" required></label>
       <label class="field">Điểm mục tiêu mỗi môn<input name="target" inputmode="decimal" value="${num(target)}" required></label>
       <label class="field">Số câu sai ôn mỗi ngày<input name="limit" inputmode="numeric" value="${limit}" required></label>
@@ -25,6 +27,7 @@ export async function settings(root, params, refresh) {
       <div class="row"><a class="btn" id="google" target="_blank" rel="noopener noreferrer">Thêm vào Google Lịch</a><button class="btn quiet" id="ics">Tải tệp lịch cho iPhone</button></div>
       <p class="hint">Google Lịch có thể báo sớm hơn giờ đã chọn, hãy chỉnh mục Thông báo của sự kiện. Muốn đổi giờ hoặc bỏ nhắc thì sửa trong ứng dụng Lịch.</p></section>
     <section class="panel about"><div class="head">${chip('cloud')}<h2>Đồng bộ máy tính và điện thoại</h2></div><p>${esc(syncLine)}</p><div class="row"><a class="btn quiet" href="#/dong-bo">Mở phần đồng bộ</a></div></section>
+    <section class="panel about"><div class="head">${chip('share')}<h2>Đưa đề lên mạng</h2></div><p>${canPublish ? 'Máy này đưa đề lên được. Bấm nút Chia sẻ ở đề trong Luyện đề.' : 'Dành cho chủ app: đưa đề của bạn lên để ai mở app cũng có.'}</p><div class="row"><a class="btn quiet" href="#/dua-de">${canPublish ? 'Xem đề trên mạng' : 'Mở phần đưa đề'}</a></div></section>
     <section class="panel about"><div class="head">${chip('save')}<h2>Sao lưu</h2></div><p>Khi chưa bật đồng bộ, dữ liệu chỉ nằm trong trình duyệt này. Xóa dữ liệu trình duyệt là mất hết, nên hãy tải tệp sao lưu thường xuyên. Mở tệp đó trên máy khác để chuyển dữ liệu sang.</p>
       <p class="hint">${lastBackup ? `Lần gần nhất: ${showDate(lastBackup)}` : 'Chưa sao lưu lần nào.'}</p>
       <div class="row"><button class="btn" id="export">Tải tệp sao lưu</button><label class="btn quiet" for="restore">Khôi phục từ tệp</label><input class="sr" type="file" id="restore" accept=".json,application/json"></div></section>
@@ -34,7 +37,7 @@ export async function settings(root, params, refresh) {
     e.preventDefault();
     const f = e.currentTarget;
     const subjects = [...f.querySelectorAll('[name=subject]:checked')].map((c) => c.value);
-    if (!subjects.length) { toast('Hãy chọn ít nhất một môn.', true); return; }
+    if (subjects.every(isSchool)) { toast('Hãy chọn ít nhất một môn thi tốt nghiệp.', true); return; }
     const goal = Number(f.target.value.trim().replace(',', '.'));
     if (!(goal > 0 && goal <= 10)) { toast('Điểm mục tiêu phải lớn hơn 0 và không quá 10.', true); return; }
     const perDay = Number(f.limit.value);

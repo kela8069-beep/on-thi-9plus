@@ -27,6 +27,22 @@ export const packCard = ({ packId, sample, subject, question }, day) => ({
 export const starCard = (from, day) => ({ ...packCard(from, day), reason: 'chua-chac', byStar: true });
 export const isOnlyStar = (card) => !!card.byStar && card.reason === 'chua-chac' && !card.note && !card.noteImages?.length && !card.history?.length;
 
+// The questions of the book in lots: what came in on one day, in one subject, from one exam or file. Newest first, so a whole lot can be deleted at once.
+// titles: Map of exam id to its title.
+const FROM_FILE = new RegExp(`^(?:${Object.values(PARTS).join('|')}) câu \\d+, (.+)$`);
+export function lotsOf(cards, titles = new Map()) {
+  const lots = new Map();
+  for (const c of cards) {
+    const from = c.packId ? titles.get(c.packId) || 'Đề đã xóa' : FROM_FILE.exec(c.text || '')?.[1] || 'Tự thêm từng câu';
+    const key = [c.createdOn, c.subject, c.packId || '', from].join('|');
+    const lot = lots.get(key) || { on: c.createdOn, subject: c.subject, from, ids: [], last: 0 };
+    lot.ids.push(c.id);
+    lot.last = Math.max(lot.last, c.packId ? 0 : parseInt(c.id, 36) || 0, c.updatedAt || 0);
+    lots.set(key, lot);
+  }
+  return [...lots.values()].sort((a, b) => (b.on || '').localeCompare(a.on || '') || b.last - a.last);
+}
+
 // Added by the user and still without an answer.
 export const isWaiting = (card) => !card.question && !card.answer && !card.answerImage;
 export const hasReason = (card) => !!(card.reason || card.note || card.noteImages?.length);

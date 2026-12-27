@@ -1,5 +1,5 @@
 import * as db from '../db.js';
-import { chosenIds, isChosen, isChosenByUser } from '../chosen.js';
+import { chosenIds, isChosen, isChosenByUser, mainIds, schoolIds } from '../chosen.js';
 import { SUBJECTS, subjectNames, topicName } from '../exam-format.js';
 import { addDays, daysBetween, localDate, showDate } from '../dates.js';
 import { ask, esc, num } from '../html.js';
@@ -27,7 +27,7 @@ export async function today(root) {
     db.all('packs'), db.all('attempts'), db.all('cards'), getRun(), db.getSetting('examDate'), db.getSetting('target'), db.getSetting('lastBackup'), getLevels(), db.getSetting('dailyLimit'), db.getSetting('reminder'), db.getSetting('inkedOn'), getStars(),
   ]);
   const [packs, attempts, cards] = [allPacks, allAttempts, allCards].map((list) => list.filter(isChosen));
-  const subjects = chosenIds();
+  const subjects = mainIds();
   const { now: due, later, done, final } = reviewQueue({ cards, attempts, today: day, examDate, limit, stars, levels });
   const { weak, exam } = planToday({ packs, attempts, today: day, levels });
   const scored = scoreDays(attempts, subjects);
@@ -51,7 +51,7 @@ export async function today(root) {
   if (adding) tasks.push(line('file', 'Đề đang nhập dở', `${esc(adding.name)}${adding.count > 1 ? ` và ${adding.count - 1} file nữa` : ''}`, '<a class="btn quiet small" href="#/nhap-de">Nhập tiếp</a>'));
   if (run) tasks.push(line('play', run.kind === 'exam' ? 'Bài thi đang làm dở' : 'Bài luyện đang làm dở', `${esc(SUBJECTS[run.subject].name)}: ${esc(run.title)}`, '<a class="btn small" href="#/lam">Làm tiếp</a>'));
   if (due.length) {
-    const bySubject = subjects.map((s) => [s, due.filter((c) => c.subject === s).length]).filter(([, n]) => n).map(([s, n]) => `${n} câu ${SUBJECTS[s].name}`);
+    const bySubject = chosenIds().map((s) => [s, due.filter((c) => c.subject === s).length]).filter(([, n]) => n).map(([s, n]) => `${n} câu ${SUBJECTS[s].name}`);
     tasks.push(line('again', `Làm lại ${due.length} câu sai hôm nay`, `${bySubject.join(', ')}${later.length ? `. Còn ${later.length} câu để các ngày sau` : ''}${final ? '. Lượt ôn cuối trước ngày thi, gồm cả câu đã thuộc' : ''}`, '<a class="btn small" href="#/on-lai">Ôn ngay</a>'));
   } else if (later.length) {
     tasks.push(line('check', 'Đã ôn đủ phần hôm nay', `Đã làm lại ${done} câu. Còn ${later.length} câu để các ngày sau`, '<a class="btn quiet small" href="#/on-lai?them=1">Ôn thêm</a>'));
@@ -66,7 +66,7 @@ export async function today(root) {
   // Small things that keep the app useful, after the work of the day.
   const extras = [];
   if (reasonsMissing) extras.push(line('pencil', `${reasonsMissing} câu sai chưa ghi lý do`, 'Ghi rồi thì lần sau dễ tránh lỗi cũ', '<a class="btn quiet small" href="#/loi-sai?xem=chua">Ghi lý do</a>'));
-  if (!isChosenByUser()) extras.push(line('gear', 'Chọn môn bạn học', `App đang hiện môn ${subjectNames(subjects)}, có thêm môn Lý`, '<a class="btn quiet small" href="#/cai-dat">Chọn</a>'));
+  if (!isChosenByUser()) extras.push(line('gear', 'Chọn môn bạn học', `App đang hiện môn ${subjectNames(subjects)}. Có thêm Lý và các môn chỉ ôn giữa kì, cuối kì`, '<a class="btn quiet small" href="#/cai-dat">Chọn</a>'));
   if (cards.length && !reminder && left > 1) extras.push(line('bell', 'Đặt giờ nhắc ôn', 'Bạn chưa đặt nhắc ôn mỗi ngày', '<a class="btn quiet small" href="#/cai-dat">Đặt giờ</a>'));
   if (backupOld) extras.push(line('save', 'Sao lưu dữ liệu', 'Dữ liệu chỉ nằm trên máy này, đã hơn hai tuần chưa sao lưu', '<a class="btn quiet small" href="#/cai-dat">Sao lưu</a>'));
   const work = [...tasks, ...extras];
@@ -94,6 +94,11 @@ export async function today(root) {
           <div class="row"><a class="btn" href="#/them-loi">Thêm câu sai</a><a class="btn quiet" href="#/cham-bai">Chấm bài làm giấy</a><a class="btn quiet" href="#/nhap-de">Nhập đề</a></div>`
         : '<h3>Xong việc hôm nay</h3><p>Không còn câu nào đến hạn. Bạn có thể luyện thêm một chuyên đề.</p><div class="row"><a class="btn quiet" href="#/luyen">Luyện đề</a></div>'}
         ${work.length ? `<ul class="tasks">${work.join('')}</ul>` : ''}</section>
+      ${schoolIds().length ? `<section class="panel" id="school"><h2>Ôn giữa kì, cuối kì</h2><ul class="tasks">${schoolIds().map((s) => {
+        const avg = averageScore(attempts, s);
+        const exams = packs.filter((p) => p.subject === s).length;
+        return line(s, SUBJECTS[s].name, `${avg ? `Trung bình ${num(avg.value)} điểm, ${avg.count} đề gần nhất` : exams ? `${exams} đề, chưa có điểm` : 'Chưa có đề'}`, `<a class="btn quiet small" href="#/${exams ? 'luyen' : 'nhap-de'}?mon=${s}">${exams ? 'Luyện đề' : 'Nhập đề'}</a>`);
+      }).join('')}</ul></section>` : ''}
     </div>
     <div class="side">
       ${daily.length ? `<section class="panel"><h2>Câu khó mỗi ngày</h2><ul class="tasks">${daily.map((d) => line(d.subject, `${SUBJECTS[d.subject].name}: ${esc(topicName(d.subject, d.question.topic))}`,

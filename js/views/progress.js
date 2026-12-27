@@ -1,6 +1,6 @@
 import * as db from '../db.js';
 import { localDate, showDate } from '../dates.js';
-import { chosenIds } from '../chosen.js';
+import { mainIds } from '../chosen.js';
 import { SUBJECTS, subjectNames } from '../exam-format.js';
 import { num, pageHead, signed } from '../html.js';
 import { countUp } from '../effects.js';
@@ -14,7 +14,7 @@ const ROWS = 30;
 export async function progress(root) {
   const today = localDate();
   const [attempts, cards, target] = await Promise.all([db.all('attempts'), db.all('cards'), db.getSetting('target')]);
-  const subjects = chosenIds();
+  const subjects = mainIds();
   const outOf = subjects.length * 10;
   const days = scoreDays(attempts, subjects);
   const now = totalNow(days, today, subjects);

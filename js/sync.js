@@ -1,10 +1,11 @@
 // Keeps this device and the user's other devices the same, through a private repository only the user can open (js/git-hub.js).
 // Files there: cai-dat.json (settings), cau-sai.json (mistake cards), bai-lam/<month>.json (results), de.json (list of exams),
 // de/<id>.json (one exam, unless it is an unchanged one of the exam store), anh/<sha>.txt (pictures of the cards).
+// mon-truong/: the same for the subjects only studied for school tests.
 // Not shared: the set being answered right now, exams every device gets by itself (update time 0), and the token.
 import * as db from './db.js';
 import { isDaily } from './daily.js';
-import { SUBJECTS } from './exam-format.js';
+import { SUBJECTS, isSchool } from './exam-format.js';
 import { SyncError, blobSha, findRepo, gitHub } from './git-hub.js';
 import { checkPack } from './pack.js';
 import { gradeWaiting } from './runs.js';
@@ -24,7 +25,12 @@ const TRIES = 4;
 const isShareable = (s) => SETTINGS.includes(s?.id) || isStar(s);
 const stampOf = { packs: (p) => p.updatedAt || 0, attempts: (a) => a.updatedAt || a.finishedAt || 0, cards: (c) => c.updatedAt || 0, settings: (s) => s.at || 0 };
 const isShared = { packs: (p) => p.updatedAt > 0 && !isDaily(p), attempts: () => true, cards: () => true, settings: (s) => isShareable(s) && s.at > 0 };
-const pathOf = { packs: () => PACK_LIST, attempts: (a) => `bai-lam/${/^\d{4}-\d\d/.exec(a.on || '')?.[0] || 'khac'}.json`, cards: () => 'cau-sai.json', settings: () => 'cai-dat.json' };
+// The subjects for school tests have files of their own. A device with an older app does not know them, and would write the shared files without their records.
+const AT_SCHOOL = 'mon-truong/';
+const folderOf = (r) => (isSchool(r.subject) ? AT_SCHOOL : '');
+const isCardFile = (path) => path.endsWith('cau-sai.json');
+const KNOWS = 2;      // which files this version reads: after an update from a version that knew fewer, all of them are read again
+const pathOf = { packs: () => PACK_LIST, attempts: (a) => `${folderOf(a)}bai-lam/${/^\d{4}-\d\d/.exec(a.on || '')?.[0] || 'khac'}.json`, cards: (c) => `${folderOf(c)}cau-sai.json`, settings: () => 'cai-dat.json' };
 const storeOf = (key) => key.slice(0, key.indexOf('/'));
 const idOf = (key) => key.slice(key.indexOf('/') + 1);
 const fits = { attempts: (a) => Object.hasOwn(SUBJECTS, a?.subject) && Array.isArray(a.answers), cards: (c) => Object.hasOwn(SUBJECTS, c?.subject), settings: isShareable, packs: (p) => p?.at > 0 };
@@ -43,7 +49,7 @@ const flag = {
 export const lastSync = () => Number(localStorage.getItem('syncAt')) || null;
 export const connection = () => db.getSetting('sync');
 
-const saveBase = (base) => ({ id: 'syncBase', value: base });
+const saveBase = (base) => ({ id: 'syncBase', value: { ...base, knows: KNOWS } });
 const textOf = (items) => JSON.stringify({ format: FORMAT, items });
 function itemsIn(text, path) {
   let data;
@@ -84,14 +90,15 @@ async function exchange(git, isDirty) {
   // items: { key: [time, path, from the store?] } as in the repository. missing: exams listed there that this device does not have yet.
   const base = (await db.getSetting('syncBase')) || { head: null, tree: null, files: {}, items: {}, missing: [] };
   const head = await git.head();
-  if (head === base.head && !isDirty && !base.missing.length) return false;
+  const isKnown = base.knows === KNOWS;
+  if (isKnown && head === base.head && !isDirty && !base.missing.length) return false;
   const { tree, files } = head === base.head ? base : await git.files(head);
 
-  const shared = new Map(Object.entries(base.items).filter(([, [, path]]) => files[path] && files[path] === base.files[path]));
+  const shared = new Map(Object.entries(base.items).filter(([, [, path]]) => isKnown && files[path] && files[path] === base.files[path]));
   const bodies = new Map();
-  const isGroup = (path) => /^(cai-dat|cau-sai|de|bai-lam\/[\w-]+)\.json$/.test(path);
-  await eachOf(Object.keys(files).filter((p) => isGroup(p) && files[p] !== base.files[p]), async (path) => {
-    const store = path === PACK_LIST ? 'packs' : path === 'cai-dat.json' ? 'settings' : path === 'cau-sai.json' ? 'cards' : 'attempts';
+  const isGroup = (path) => /^(cai-dat|de|(mon-truong\/)?(cau-sai|bai-lam\/[\w-]+))\.json$/.test(path);
+  await eachOf(Object.keys(files).filter((p) => isGroup(p) && (!isKnown || files[p] !== base.files[p])), async (path) => {
+    const store = path === PACK_LIST ? 'packs' : path === 'cai-dat.json' ? 'settings' : isCardFile(path) ? 'cards' : 'attempts';
     for (const item of itemsIn(await git.read(path, head), path)) {
       if (typeof item?.id !== 'string' || !fits[store](item)) continue;
       const key = `${store}/${item.id}`;
@@ -168,26 +175,28 @@ async function exchange(git, isDirty) {
   const items = new Map(shared);
   const sendSmall = [...new Set([...plan.send, ...plan.both.filter((k) => k === 'settings/levels')])].filter((key) => here.has(key));
   const eraseSmall = plan.erase.filter((key) => !here.has(key));
-  const touched = new Set([...sendSmall.map((key) => pathOf[storeOf(key)](here.get(key))), ...eraseSmall.map((key) => shared.get(key)[1])]);
+  // An exam moved to another subject can take its records to another file, so the one they were in is written too.
+  const touched = new Set([...sendSmall.flatMap((key) => [pathOf[storeOf(key)](here.get(key)), shared.get(key)?.[1] || []].flat()), ...eraseSmall.map((key) => shared.get(key)[1])]);
   eraseSmall.forEach((key) => items.delete(key));
   if (touched.size) {
     // A changed file is written whole. Records changed here since the plan was made go with it, with their own time.
     for (const path of touched) {
       const records = [...here].filter(([key, r]) => pathOf[storeOf(key)](r) === path).sort(([a], [b]) => (a < b ? -1 : 1));
       records.forEach(([key, r]) => items.set(key, [stampOf[storeOf(key)](r), path]));
-      if (path !== 'cau-sai.json') { await add(path, records.length ? textOf(records.map(([, r]) => r)) : null); continue; }
+      if (!isCardFile(path)) { await add(path, records.length ? textOf(records.map(([, r]) => r)) : null); continue; }
+      const folder = `${path.startsWith(AT_SCHOOL) ? AT_SCHOOL : ''}anh/`;
       const used = new Set();
       const cards = [];
       for (const [, card] of records) {
         cards.push(await mapPictures(card, async (image) => {
           if (!isPicture(image)) return image;
-          const at = `anh/${await blobSha(image)}.txt`;
+          const at = `${folder}${await blobSha(image)}.txt`;
           if (!used.has(at)) { used.add(at); await add(at, image); }
           return at;
         }));
       }
       await add(path, textOf(cards));
-      for (const old of Object.keys(nextFiles)) if (old.startsWith('anh/') && !used.has(old)) await add(old, null);
+      for (const old of Object.keys(nextFiles)) if (old.startsWith(folder) && !used.has(old)) await add(old, null);
     }
   }
   if (packs.send.length || packs.erase.length) {
