@@ -89,6 +89,19 @@ input[type=radio], input[type=checkbox] { accent-color: var(--violet); width: 20
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
 .tabs a { padding: 10px 18px; font-weight: 600; text-decoration: none; color: var(--soft); border-bottom: 3px solid transparent; margin-bottom: -1px; }
 .tabs a[aria-current] { color: var(--violet); border-color: var(--violet); }
+/* With numbers. On a phone the number goes under the name */
+.tabs.split span { display: inline-block; white-space: nowrap; }
+@media (max-width: 520px) { .tabs.split a { flex: auto; padding-inline: 4px; text-align: center; } }
+.views { margin: 14px 0; }
+.views .btn.quiet.small[aria-current] { background: var(--violet); color: var(--on-violet); }
+#more-filters { display: none; }
+@media (max-width: 520px) {
+  .views { gap: 6px; }
+  .views .btn.small { flex: auto; padding-inline: 6px; font-size: 13px; }
+  #filter:not(.all) .more { display: none; }
+  #filter:not(.all) #more-filters { display: inline-flex; }
+}
+@media (max-width: 380px) { .head .row .btn { padding-inline: 12px; } }
 
 /* Today */
 .cover { color: #fff; background-color: #43269a; background-image: linear-gradient(#ffffff14 1px, transparent 1px), linear-gradient(90deg, #ffffff14 1px, transparent 1px); background-size: 20px 20px; }

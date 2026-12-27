@@ -7,7 +7,7 @@ Web app ôn thi tốt nghiệp THPT bốn môn Toán, Lý, Hóa, Sinh. HTML, CSS
 - `js/level.js`: mức độ khó, thời gian dự kiến, cách xếp hạng đề
 - `js/rank.js`: độ khó của từng câu với riêng người dùng, từ 0 đến 1, tính từ chuyên đề, dạng câu và mức hay sai, các lần làm câu đó, thời gian làm và dấu sao. Dùng cho danh sách câu khó, thứ tự ôn lại và cách chọn câu luyện
 - `js/star.js`: dấu sao người dùng gắn cho câu khó, mỗi sao là một dòng cài đặt `star/<mã câu>` nên đồng bộ và sao lưu được
-- `js/views/`: mỗi màn hình một tệp
+- `js/views/`: mỗi màn hình một tệp. Sổ lỗi sai (`mistakes.js`, `#/loi-sai`) chia theo dạng câu (`dang`), trong mỗi dạng chia câu chưa ghi và đã ghi lý do (`xem`)
 - `de-tu-soan/`: đề do Claude soạn, tự thêm vào app một lần (`js/built-in.js`). Mỗi đề có tệp `tests/*.check.js` tính lại đáp án
 - `de-chung/`: đề chủ app chia sẻ công khai, ai mở app cũng tự có. Chép tệp từ nút Chia sẻ vào đây (đổi đuôi thành .json), thêm dòng `{ "id", "path" }` vào `danh-sach.json` rồi đẩy lên
 - `kho-de/`: kho đề công khai ở `#/kho-de`, chỉ tải khi người dùng bấm Thêm (`js/store.js`). Tệp đặt tên `<id>.json`, mỗi đề một dòng trong `danh-sach.json`. Đáp án do Claude giải, riêng `hoa-tinh-hoa-01` lấy từ bản viết tay của thầy

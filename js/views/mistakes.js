@@ -1,6 +1,6 @@
 import { isChosen, subjectEntries } from '../chosen.js';
 import * as db from '../db.js';
-import { REASONS, SUBJECTS, topicName } from '../exam-format.js';
+import { PARTS, PART_ORDER, REASONS, SUBJECTS, topicName } from '../exam-format.js';
 import { daysBetween, localDate } from '../dates.js';
 import { ask, esc, options, toast, typeset } from '../html.js';
 import { cardBack, cardFront, cardTitle, hasReason, isWaiting, saidLine, wrongAnswers, wrongOf } from '../card.js';
@@ -12,6 +12,7 @@ import { bindStars, getStars, starButton } from '../star.js';
 
 const PAGE = 30;
 const VIEWS = { chua: 'Chưa ghi lý do', da: 'Đã ghi', het: 'Tất cả' };
+const partOf = (c) => (Object.hasOwn(PARTS, c.part || '') ? c.part : PART_ORDER[0]);
 
 export async function mistakes(root, params, refresh) {
   const day = localDate();
@@ -25,11 +26,20 @@ export async function mistakes(root, params, refresh) {
   const inFilter = cards.filter((c) => (!subject || c.subject === subject)
     && (!level || (level === 'sao' ? stars.has(c.id) : String(levelOfCard(c)) === level))
     && (status === 'tat-ca' || (status === 'da-thuoc' ? c.mastered : status === 'thieu' ? isWaiting(c) : !c.mastered)));
-  // Questions still without a reason come first. Writing one down moves the question to the other list.
-  const inView = { chua: inFilter.filter((c) => !hasReason(c)), da: inFilter.filter(hasReason), het: inFilter };
-  const view = Object.hasOwn(VIEWS, params.get('xem') || '') ? params.get('xem') : reason ? 'da' : status === 'dang-on' && inView.chua.length ? 'chua' : 'het';
-  const here = new URLSearchParams([['mon', subject], ['ly-do', view === 'chua' ? '' : reason], ['kho', level], ['tt', status === 'dang-on' ? '' : status], ['xem', view]].filter(([, v]) => v));
-  const linkTo = (id) => { const to = new URLSearchParams(here); to.set('xem', id); if (id !== view) to.delete('ly-do'); return `#/loi-sai?${to}`; };
+  // One part of the book for each kind of question. In it the ones still without a reason come first. Writing one down moves the question to the other list.
+  const book = Object.fromEntries(PART_ORDER.map((p) => {
+    const het = inFilter.filter((c) => partOf(c) === p);
+    return [p, { chua: het.filter((c) => !hasReason(c)), da: het.filter(hasReason), het }];
+  }));
+  const asked = Object.hasOwn(VIEWS, params.get('xem') || '') ? params.get('xem') : reason ? 'da' : '';
+  const first = status === 'dang-on' ? 'chua' : 'het';
+  const partWith = (v) => PART_ORDER.find((p) => book[p][v].length);
+  const part = Object.hasOwn(PARTS, params.get('dang') || '') ? params.get('dang') : partWith(asked || first) || partWith('het') || PART_ORDER[0];
+  const inView = book[part];
+  const view = asked || (inView[first].length ? first : 'het');
+  const here = new URLSearchParams([['dang', part], ['mon', subject], ['ly-do', view === 'chua' ? '' : reason], ['kho', level], ['tt', status === 'dang-on' ? '' : status], ['xem', view]].filter(([, v]) => v));
+  const isFiltered = !!(level || reason || status !== 'dang-on');
+  const linkTo = (changes) => { const to = new URLSearchParams(here); Object.entries(changes).forEach(([name, value]) => (value ? to.set(name, value) : to.delete(name))); return `#/loi-sai?${to}`; };
   const found = wrongAnswers(attempts);
   // By the day they come back, and on the same day the hardest for this user first.
   const rank = rankCards({ cards, attempts, stars, levels, today: day });
@@ -47,14 +57,16 @@ export async function mistakes(root, params, refresh) {
   };
 
   root.innerHTML = `<main class="inner">
-    <div class="head"><h1>Sổ lỗi sai</h1><div class="row">${due ? `<a class="btn" href="#/on-lai">Ôn ${due} câu hôm nay</a>` : ''}<a class="btn quiet" href="#/them-loi${subject ? `?mon=${subject}` : ''}">Thêm câu sai</a></div></div>
-    ${cards.length ? `<nav class="tabs" aria-label="Lý do sai">${Object.entries(VIEWS).map(([id, name]) => `<a href="${esc(linkTo(id))}"${id === view ? ' aria-current="true"' : ''}>${name} (${inView[id].length})</a>`).join('')}</nav>
-    <form id="filter" class="filters"><input type="hidden" name="xem" value="${view}">
+    <div class="head"><h1>Sổ lỗi sai</h1><div class="row">${due ? `<a class="btn" href="#/on-lai">Ôn ${due} câu hôm nay</a>` : ''}<a class="btn quiet" href="${esc(`#/them-loi?${new URLSearchParams([['mon', subject], ['dang', part], ['ve', here]].filter(([, v]) => v))}`)}">Thêm câu sai</a></div></div>
+    ${cards.length ? `<nav class="tabs split" aria-label="Dạng câu">${PART_ORDER.map((p) => `<a href="${esc(linkTo({ dang: p, ...(view === 'chua' && { xem: '' }) }))}"${p === part ? ' aria-current="true"' : ''}><span>${PARTS[p]}</span> <span>(${book[p].het.length})</span></a>`).join('')}</nav>
+    <nav class="row views" aria-label="Lý do sai">${Object.entries(VIEWS).map(([id, name]) => `<a class="btn quiet small" href="${esc(linkTo({ xem: id, ...(id !== view && { 'ly-do': '' }) }))}"${id === view ? ' aria-current="true"' : ''}>${name} (${inView[id].length})</a>`).join('')}</nav>
+    <form id="filter" class="filters${isFiltered ? ' all' : ''}"><input type="hidden" name="dang" value="${part}"><input type="hidden" name="xem" value="${view}">
       <label class="field">Môn<select name="mon"><option value="">Tất cả</option>${options(subjectEntries(subject), subject)}</select></label>
-      ${view === 'chua' ? '' : `<label class="field">Lý do<select name="ly-do"><option value="">Tất cả</option>${options(Object.entries(REASONS), reason)}</select></label>`}
-      <label class="field">Độ khó<select name="kho"><option value="">Tất cả</option>${options([['sao', 'Có sao'], ...Object.entries(LEVELS)], level)}</select></label>
-      <label class="field">Trạng thái<select name="tt">${options([['dang-on', 'Đang ôn'], ['da-thuoc', 'Đã thuộc'], ['thieu', 'Chưa có đáp án'], ['tat-ca', 'Tất cả']], status)}</select></label></form>` : ''}
-    ${waiting ? `<div class="note waiting"><p>${waiting} câu bạn thêm chưa có đáp án. Mở câu, bấm Sửa để điền.</p>${status === 'thieu' ? '' : `<a class="btn quiet small" href="#/loi-sai?tt=thieu&xem=het${subject ? `&mon=${subject}` : ''}">Xem các câu này</a>`}</div>` : ''}
+      <button type="button" class="btn quiet" id="more-filters">Lọc thêm</button>
+      ${view === 'chua' ? '' : `<label class="field more">Lý do<select name="ly-do"><option value="">Tất cả</option>${options(Object.entries(REASONS), reason)}</select></label>`}
+      <label class="field more">Độ khó<select name="kho"><option value="">Tất cả</option>${options([['sao', 'Có sao'], ...Object.entries(LEVELS)], level)}</select></label>
+      <label class="field more">Trạng thái<select name="tt">${options([['dang-on', 'Đang ôn'], ['da-thuoc', 'Đã thuộc'], ['thieu', 'Chưa có đáp án'], ['tat-ca', 'Tất cả']], status)}</select></label></form>` : ''}
+    ${!waiting ? '' : status === 'thieu' ? '<p class="note">Mở câu, bấm Sửa để điền đáp án.</p>' : `<div class="note waiting"><p>${waiting} câu chưa có đáp án.</p><a class="btn quiet small" href="#/loi-sai?tt=thieu&xem=het${subject ? `&mon=${subject}` : ''}">Điền đáp án</a></div>`}
     <div id="cards"></div>
     ${cards.length ? '' : '<div class="blank"><h3>Sổ đang trống</h3><p>Câu sai trong app tự vào đây. Câu sai trên đề giấy thì chụp ảnh, hoặc chọn file Word, PDF rồi thêm vào.</p></div>'}
   </main>`;
@@ -63,8 +75,14 @@ export async function mistakes(root, params, refresh) {
   bindStars(root, stars);
   let visible = PAGE;
   const list = root.querySelector('#cards');
+  const nothing = () => {
+    const next = view === 'chua' && partWith('chua');
+    const what = !inView.het.length || (view === 'da' && reason) ? `Không có câu ${PARTS[part]} nào ${isFiltered || subject ? 'khớp bộ lọc' : 'đang ôn'}.`
+      : view === 'da' ? `Chưa có câu ${PARTS[part]} nào ghi lý do.` : `Không còn câu ${PARTS[part]} nào chưa ghi lý do.`;
+    return `${what}${next ? ` <a href="${esc(linkTo({ dang: next }))}">Còn ${book[next].chua.length} câu ${PARTS[next]}</a>` : ''}`;
+  };
   const draw = () => {
-    if (!shown.length) { list.innerHTML = cards.length ? `<p class="note">${view === 'chua' && !inView.chua.length ? 'Không còn câu nào chưa ghi lý do.' : 'Không có câu nào khớp bộ lọc.'}</p>` : ''; return; }
+    if (!shown.length) { list.innerHTML = cards.length ? `<p class="note">${nothing()}</p>` : ''; return; }
     list.innerHTML = shown.slice(0, visible).map((c) => `<details class="qa"><summary><b>${SUBJECTS[c.subject].name}</b>
       <span>${cardTitle(c)}<small>${esc(topicName(c.subject, c.topic))}<br>${levelOfCard(c) ? `${LEVELS[levelOfCard(c)]}. ` : ''}${c.reason ? esc(REASONS[c.reason] || '') : hasReason(c) ? 'Đã ghi chú' : 'Chưa ghi lý do'}${isWaiting(c) ? '. Chưa có đáp án' : ''}</small></span><em>${when(c)}</em>${starButton(c.id, stars.has(c.id))}</summary>
       <div class="body" data-card="${esc(c.id)}"></div></details>`).join('')
@@ -90,6 +108,7 @@ export async function mistakes(root, params, refresh) {
   };
   draw();
 
+  root.querySelector('#more-filters')?.addEventListener('click', () => root.querySelector('#filter').classList.add('all'));
   root.querySelector('#filter')?.addEventListener('change', (e) => {
     location.hash = `#/loi-sai?${new URLSearchParams([...new FormData(e.currentTarget)].filter(([, v]) => v))}`;
   });

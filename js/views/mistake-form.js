@@ -34,7 +34,10 @@ export async function mistakeForm(root, params, refresh, given = null) {
   let subject = start?.subject || attempt?.subject || subjectOf(params);
   let inner = null;       // stops what took the place of this form: the questions of a file, or a new form after that
 
-  const back = missed ? `#/ket-qua?id=${encodeURIComponent(attempt.id)}` : `#/loi-sai${params.get('ve') ? `?${new URLSearchParams(params.get('ve'))}` : ''}`;
+  const shown = new URLSearchParams(params.get('ve') || '');      // in the mistake book before
+  const back = missed ? `#/ket-qua?id=${encodeURIComponent(attempt.id)}` : `#/loi-sai?${shown}`.replace(/\?$/, '');
+  // A new question: where it stands in the book, without the other filters
+  const placeOf = ({ part, subject: mon }) => `#/loi-sai?${new URLSearchParams({ dang: part, ...(shown.has('mon') && { mon }) })}`;
 
   root.innerHTML = `<main class="inner narrow"><h1>${card ? 'Sửa câu sai' : 'Thêm câu sai'}</h1>${missed ? `<p class="note">${esc(attempt.title)}, ${PARTS[missed.part]} câu ${missed.place}</p>` : ''}
     <form id="form" class="stack">
@@ -46,7 +49,7 @@ export async function mistakeForm(root, params, refresh, given = null) {
         <label class="field">Đáp án và cách giải<textarea name="answer" rows="3" placeholder="Để trống nếu chưa có, điền sau cũng được">${esc(start?.answer ?? (missed ? `Đáp án: ${showAnswer(missed.part, missed.right)}` : ''))}</textarea></label>
         <div class="photo"><div id="answerImage"></div><div class="row"><label class="btn quiet" for="answerImage-file">Thêm ảnh đáp án</label><input class="sr" type="file" id="answerImage-file" accept="image/*"><button type="button" class="btn text" id="answerImage-drop">Bỏ ảnh đáp án</button></div></div>`}
       <label class="field">Chuyên đề<select name="topic"></select></label>
-      ${fromPack ? '' : `<label class="field">Dạng câu<select name="part">${options(Object.entries(PARTS), start?.part || missed?.part)}</select></label>
+      ${fromPack ? '' : `<label class="field">Dạng câu<select name="part">${options(Object.entries(PARTS), start?.part || missed?.part || params.get('dang'))}</select></label>
         <label class="field">Độ khó<select name="level"><option value=""></option>${options(Object.entries(LEVELS), start?.level && !auto.has('level') ? String(start.level) : '')}</select></label>`}
       <label class="field">Lý do sai<select name="reason"><option value="">Chọn lý do</option>${options(Object.entries(REASONS), start?.reason)}</select></label>
       <label class="field">Ghi rõ lý do, lần sau cần nhớ gì<textarea name="note" rows="3" placeholder="Ví dụ: đổi đơn vị trước khi thay số">${esc(cleanText(start?.note))}</textarea></label>
@@ -139,14 +142,15 @@ export async function mistakeForm(root, params, refresh, given = null) {
     if (!fromPack && !now.text && !now.image) { toast('Hãy thêm ảnh hoặc gõ nội dung câu hỏi.', true); return; }
     const day = localDate();
     const base = card || { id: db.newId(), packId: null, sample: false, history: [], createdOn: day, ...firstStep(day) };
+    const saved = { ...base, ...now, ...reasons(), ...(fromPack && wrong !== undefined && !card.wrong ? { wrong: { answer: wrong, on: day } } : {}), updatedAt: Date.now() };
     try {
-      const saved = { ...base, ...now, ...reasons(), ...(fromPack && wrong !== undefined && !card.wrong ? { wrong: { answer: wrong, on: day } } : {}), updatedAt: Date.now() };
       // The answer in the paper result now knows its topic and its place in the mistake book.
       const linked = missed && { ...attempt, updatedAt: Date.now(), answers: attempt.answers.map((a) => (a === missed ? { ...a, cardId: saved.id, topic: saved.topic === 'khac' ? null : saved.topic } : a)) };
       await db.commit({ put: { cards: [saved], attempts: linked ? [linked] : [] } });
     } catch { toast('Chưa lưu được, có thể máy đã hết chỗ trống.', true); return; }
-    toast(card ? (!hasReason(card) && (form.reason.value || form.note.value.trim() || pictures.length) ? 'Đã lưu. Câu này chuyển sang mục Đã ghi, vẫn được nhắc ôn.' : 'Đã lưu.') : 'Đã lưu. Câu này sẽ quay lại vào ngày mai.');
-    leaveTo(root, back);
+    toast(!card ? 'Đã lưu. Câu này sẽ quay lại vào ngày mai.' : !hasReason(card) && hasReason(saved) ? 'Đã lưu. Câu này chuyển sang mục Đã ghi, vẫn được nhắc ôn.'
+      : saved.part !== card.part ? `Đã lưu. Câu này chuyển sang phần ${PARTS[saved.part]}.` : 'Đã lưu.');
+    leaveTo(root, card || missed ? back : placeOf(saved));
   });
   return () => inner?.();
 }

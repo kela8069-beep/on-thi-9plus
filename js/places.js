@@ -9,8 +9,8 @@ const MOST = 8;
 const kept = new Map();       // address -> place
 const lastOf = new Map();     // tab -> address
 let writes = 0;
-// Only one exam is added at a time, whatever subject the link names.
-const keyOf = (hash) => (/^#\/nhap-de(\?|$)/.test(hash) && !/[?&]id=/.test(hash) ? '#/nhap-de' : hash);
+// Only one exam and one new wrong question are added at a time, whatever else the link names.
+const keyOf = (hash) => (!/[?&](id|bai)=/.test(hash) && /^#\/(nhap-de|them-loi)(?=\?|$)/.exec(hash)?.[0]) || hash;
 
 export const dataChanged = () => { writes += 1; };
 db.onWrite((store, ids) => {
