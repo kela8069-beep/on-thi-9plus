@@ -26,7 +26,7 @@ function fromVni(text) {
 }
 
 // One line at a time: a note can mix lines from several places.
-function fromOldFonts(text) {
+export function fromOldFonts(text) {
   if (!isUnicode(text)) {
     // Codes no Vietnamese or formula text has next to its letters; two of them are enough.
     if (count(text, /[a-zA-Z][¸µ¶·¹¨©ª«¬®»¾¼½]|[®§©¨ª«¬][a-zA-Zµ¸¶·¹×ÝØÜÞßãáâäåèæçéêíëìîï]/g) >= 2) return text.replace(/[\u00a1-\u00ff]/g, (c) => TCVN3[c] || c);

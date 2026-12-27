@@ -18,15 +18,17 @@ import { moveFrame } from '../js/crop.js';
 import { pageOrder } from '../js/page-order.js';
 import { isKeyName, subjectIn, titleOf } from '../js/paper-files.js';
 import { splitExams } from '../js/exam-split.js';
-import { labeller, styleOf } from '../js/question-lines.js';
+import { findHeads, withHeads } from '../js/question-lines.js';
+import { addSeen, boxLine, isPoorText, turnBoxes, unreadBoxes, withoutSeen } from '../js/closer-look.js';
 import { fixStart, tidyKey } from '../js/photo-text.js';
 import { findAnswers, findInEach, paperCode, readTyped, textLines } from '../js/answer-reader.js';
+import { answerIn, kindByAnswer } from '../js/key-solutions.js';
 import { guessLevel, guessLevelAlone } from '../js/level-guess.js';
 import { SHOW, readChoices, readShorts, readTrueFalse, showTrueFalse } from '../js/answer-key.js';
 import { paperKind } from '../js/news.js';
 import { DEFAULT_PLACES, byInterest, isTestSeason, isTrusted, joinCopies, placeOf } from '../js/paper-source.js';
 import { dailyQuestions } from '../js/daily.js';
-import { areCollected, areMixed, collectedParts, examFilter, examNumber, findMissed, fitParts, partByHeading, partByWords, partOfHeading, planParts, sectionOf, wholeParts } from '../js/paper-parts.js';
+import { areCollected, areMixed, collectedParts, examFilter, examNumber, findMissed, fitParts, lostNumbers, partByHeading, partByWords, partOfHeading, planParts, sectionOf, wholeParts } from '../js/paper-parts.js';
 import { guessTopic } from '../js/topic-guess.js';
 import { checkPack, isSolved } from '../js/pack.js';
 import { expectedMs, isSlow, ownLevel, rateExam, showTime, splitByLevel } from '../js/level.js';
@@ -235,6 +237,11 @@ is('shared key needs the code', [readKey(byCode).includes('B'), findAnswers(text
 is('answers of another code are left out', readKey('Mã đề 101\n1.B 2.A 3.C\nMã đề 102\n1.D 2.D 3.D', '101').slice(0, 12), 'BAC?????????');
 is('the letter after the number of the question counts, not the ones that are explained', findAnswers(textLines('LỜI GIẢI PHẦN I\nCâu 1. D. Phương án A là phân li độc lập, B là đồng trội.\nCâu 2. C. Đáp án D là phả hệ.\nCâu 3. A sai vì thừa một đoạn. Chọn B.\nCâu 4. Phương án C là đáp án đúng.'), TOAN).choice.slice(0, 4).join(''), 'DCBC');
 is('a heading of the solutions names the part', [...findAnswers(textLines('ĐÁP ÁN\nPHẦN III\nCâu 1: 5\nCâu 2: 8,3\nLời giải Phần II\nCâu 2.\na) Đúng.\nb) Sai.\nc) Đúng.\nd) Sai. Kết quả 0,41'), TOAN).doubts], []);
+const shortOf = (t) => answerIn(`Câu 1. Tính giá trị cần tìm.\n${t}`, 'short', true).short;
+is('the number an equation ends with', ['Đáp số: 5S = 1240.', 'Đáp số: √7 ≈ 2,65.', 'Đáp số: 2√7 ≈ 5,29.', 'Đáp số: x = 0,8 m.', 'Đáp số: arctan 0,4 ≈ 21,8.', 'Đáp số: ≈ 2,37 giờ.', 'Đáp án: 0,5 = 1/2', 'Đáp số: 3(2 + √3) ≈ 11,2'].map(shortOf), ['1240', '2,65', '5,29', '0,8', '21,8', '2,37', '0,5', '11,2']);
+is('a number with something behind it', ['Đáp số: 1 725 000 đồng.', 'Đáp án: 12 (vì x = 3)', 'Đáp án: 3 phát biểu đúng là 1, 2, 4', 'Trả lời: 45%', 'Đáp án: 0,64 (làm tròn đến hàng phần trăm)'].map(shortOf), ['1725000', '12', '3', '45', '0,64']);
+is('several numbers are no answer', ['Đáp số: 2 món loại I và 5 món loại II.', 'Đáp số: 8 giờ 15 phút; 7,2 km.', 'Đáp số: 4 7', 'Đáp số: 2√3', 'Đáp án: 2 hoặc 3', 'Đáp số: x = 5; y = 3', 'Đáp số: 5S = 2√3'].map(shortOf), Array(7).fill(null));
+is('kind by the answer', [['Lời giải\nĐáp số: 12.', 'short'], ['Lời giải\nVậy có 5 cách. Chọn D.', 'short'], ['Lời giải\na) Đúng. Vì\nb) Sai. Vì\nc) Đúng. Vì\nd) Sai. Vì', 'truefalse'], ['Lời giải\nTa có kết quả', 'short'], ['A. 1 B. 2 C. 3 D. 4\nLời giải\nChọn B.', 'choice']].map(([t, k]) => kindByAnswer(`Câu 1. Tính.\n${t}`, k)), ['short', 'choice', 'truefalse', null, 'choice']);
 is('two different answers are flagged', [...findAnswers(textLines('ĐÁP ÁN\n1.B 2.A 3.C\nCâu 2. Ta có\nChọn D'), TOAN).doubts], ['choice-2']);
 is('data tables are not answers', readKey('Câu 8. Bảng số liệu ghép nhóm\n1 2 3 4 5\n5 8 3 2 6\nĐiểm 1 2 3 4\nTần số 4 6 7 8\nA. 10 B. 40 C. 50 D. 12'), '???????????? / ???? ???? ???? ???? / ?; ?; ?; ?; ?; ?');
 is('code of the paper', [paperCode(textLines('SỞ GD\nMã đề thi 0102\nCâu 1. X')), paperCode(textLines('ĐỀ SỐ 3\nCâu 1. X')), paperCode(textLines('Câu 1. X'))], ['102', '#3', null]);
@@ -268,11 +275,18 @@ is('subject of a paper', [subjectIn('a.pdf', textLines('MÔN: Toán - Khối 12'
   const whole = (tag) => `PHẦN I\n${choice(12, tag)}\nPHẦN II\nCâu 1. Đoạn ${tag}\na) Một\nb) Hai\nc) Ba\nd) Bốn\nPHẦN III\nCâu 1. Có bao nhiêu cá thể ${tag} trong quần thể?\nĐáp án:`;
   is('exams without a title', splitExams([textLines(`${whole('một')}\n${whole('hai')}`)]).exams.map((e) => [e.from, e.count, e.head]), [[1, 14, undefined], [1, 14, 34]]);
   is('questions repeated with their solutions are no new exam', splitExams([textLines(whole('một')), textLines(whole('một'))]).exams.map((e) => e.count), [14]);
-  const marked = (lines) => { const list = textLines(lines.join('\n')); return labeller(styleOf(list))(list).map((l) => l.text.slice(0, 8)); };
+  const starts = (list) => withHeads(list, findHeads([list]).heads[0]);
+  const marked = (lines) => starts(textLines(lines.join('\n'))).map((l) => l.text.slice(0, 8));
   const body = 'Ở một loài thực vật, xét hai cặp gene?';
   is('other ways to number questions', [marked([`Câu 1 ${body}`, `Câu 2 – ${body}`, `Câu hỏi 3: ${body}`, `Cau 4, ${body}`]), marked([1, 2, 3, 4, 5].map((n) => `Bài ${n}. ${body}`)), marked([1, 2, 3, 4, 5, 6].flatMap((n) => [`${n}. ${body}`, 'A. Một B. Hai C. Ba D. Bốn'])).filter((t) => !t.startsWith('A'))],
     [['Câu 1. Ở', 'Câu 2. Ở', 'Câu 3. Ở', 'Câu 4. Ở'], [1, 2, 3, 4, 5].map((n) => `Câu ${n}. Ở`), [1, 2, 3, 4, 5, 6].map((n) => `Câu ${n}. Ở`)]);
   is('the sign stands before the number', marked([`Câu 1. ${body}`, `Câu 2. ${body}`, `Câu . 3 các cấu hình sau, có bao nhiêu cấu hình đúng?`, `Câu. 4 ${body}`]).slice(2), ['Câu 3. c', 'Câu 4. Ở']);
+  const spread = (lines) => starts(lines.map((text, i) => ({ text, y: i * 35, height: 26 }))).map((l) => l.text).filter((t) => /^Câu \d+\. ?/.test(t)).map((t) => parseInt(t.slice(4), 10));
+  is('numbers that stand alone on their line', [spread([1, 2, 3, 4, 5].flatMap((n) => (n % 2 ? [`Câu ${n} ${body}`, 'thêm một dòng của câu này'] : [`Câu ${n}`, '𝑦', body]))), spread([1, 2, 3, 4].flatMap((n) => [`Câu ${n}`, body]))], [[1, 2, 3, 4, 5], [1, 2, 3, 4]]);
+  is('cells of a table are no questions', spread([1, 2, 3, 4, 5].flatMap((n) => [`Câu ${n}`, 'ABCDA'[n - 1]])), []);
+  is('lost questions do not end the row', spread([1, 2, 7, 8, 9, 40, 10, 11].map((n) => `Câu ${n} ${body}`)), [1, 2, 7, 8, 9, 10, 11]);
+  is('a part whose first question was lost', spread([1, 2, 3, 4, 5, 6, 2, 3, 4].map((n) => `Câu ${n} ${body}`)), [1, 2, 3, 4, 5, 6, 2, 3, 4]);
+  is('the number breaks a sentence', spread([`Câu 1 ${body}`, `Câu 2 ${body}`, `Câu 3 ${body}`, 'Dùng kết quả đã tìm được ở', 'Câu 4', 'để tính tỉ lệ kiểu hình của đời con.']), [1, 2, 3]);
   is('a sentence that names a question', marked([`Câu 1. ${body}`, `Câu 2. ${body}`, `Câu 3. ${body}`, 'Câu 4 và câu 5 dùng chung các dữ kiện sau đây.'])[3], 'Câu 4 và');
   is('headings of parts', ['II. TRẮC NGHIỆM ĐÚNG SAI', 'PHẦN III', 'B. TỰ LUẬN (3 điểm)', 'A. Đúng, sai', 'Câu trắc nghiệm nào sau đây đúng?'].map(sectionOf), [{ index: null, kind: 'truefalse' }, { index: 2, kind: null }, { index: null, kind: 'essay' }, null, null]);
   is('number of an exam', ['ĐỀ SỐ 1', 'ĐỀ THI THỬ CUỐI KÌ I – ĐỀ SỐ 2', 'LỜI GIẢI CHI TIẾT ĐỀ 03', 'Đáp án đề số 4:', 'Đề số 1 gồm 4 trang', 'Câu 1. Đề 2'].map(examNumber), [1, 2, 3, 4, null, null]);
@@ -414,6 +428,8 @@ is('streak of study days', (() => { const d = studyDays([{ on: '2027-01-01', kin
   is('gathered questions', [areCollected(at(17, 3, 22), mc(3)), areCollected(at(17, 3, 22, 8, 11, 25, 6, 14, 28, 9), mc(10)), areCollected(plain(row(1, 9)), mixed)], [true, true, true]);
   is('a paper is not a gathering', [areCollected(full, [...mc(18), ...tf(4), ...sh(6)]), areCollected(plain(row(1, 40)), mc(40)), areCollected(full.filter((_, i) => i % 5), [...mc(14), ...tf(3), ...sh(5)]), areCollected([...row(1, 12, 0), ...row(1, 4, 1), ...row(1, 6, 2)], [...mc(12), ...tf(4), ...sh(6)])], [false, false, false, false]);
   is('kinds that take turns', [areMixed(plain(row(1, 9)), mixed), areMixed(full, [...mc(18), ...tf(4), ...sh(6)]), areMixed(plain(row(1, 28)), [...mc(18), ...tf(4), ...sh(6)])], [true, false, false]);
+  is('one kind comes back, told by the answers', [areMixed(plain(row(1, 9)), Array(9).fill('short'), ['short', 'short', 'truefalse', 'short', 'short', 'short', 'short', 'short', 'short']), areMixed(plain(row(1, 9)), Array(9).fill('short'), Array(9).fill('short')), areMixed(plain(row(1, 28)), [...mc(18), ...tf(4), ...sh(6)], [...mc(18), ...tf(4), ...sh(6)]), areMixed(full, [...mc(18), ...tf(4), ...sh(6)], [...mc(17), 'short', ...tf(4), ...sh(6)])], [true, false, false, false]);
+  is('numbers that are missing in a row', [lostNumbers(at(1, 2, 5, 6)), lostNumbers(at(1, 2, 3)), lostNumbers(at(1, 2, 1, 2)), lostNumbers(at(2, 3))], [[3, 4], [], [], [1]]);
   const gathered = (marks, kinds) => { const p = collectedParts(marks, kinds, parts); return [marks.map((m) => `${m.part}-${m.place}`).join(' '), Object.values(p).map((x) => x.count)]; };
   is('gathered questions keep their numbers', gathered(at(17, 3, 22), ['choice', 'truefalse', null]), ['0-17 1-3 0-22', [22, 3, 0]]);
   is('the same number twice: counted anew', gathered(at(17, 17, 8), ['choice', 'choice', 'short']), ['0-1 0-2 2-1', [2, 0, 1]]);
@@ -594,6 +610,39 @@ is('"phản ứng" is not pH', [guessTopic('hoa', 'Phản ứng của glucose v�
   is('the end of the solutions came too early', pageOrder(pages([1, 2, 3], [2, 3], [0], [4, 5, 1], [2, 3, 0], [], [1, 2, 3, 4, 5], [1])), [0, 3, 4, 5, 6, 7, 1, 2]);
   is('two pages changed places', pageOrder(pages([1, 2], [5, 6], [3, 4], [7, 0])), [0, 2, 1, 3]);
   is('a number that is missing moves nothing', pageOrder(pages([1, 2, 3], [5, 6], [7, 8, 0])), null);
+}
+
+{ // What a closer look at the picture of a page adds to its text
+  const line = (text, y, x = 100, more = {}) => ({ text, y, height: 20, items: text.split(' ').map((str, i) => ({ str, x: x + i * 60, w: 50, h: 20 })), ...more });
+  const said = (list) => list.map((l) => l.text);
+  const stem = line('Cho hàm số bậc ba có đồ thị đi qua gốc', 100, 220);
+  const both = addSeen([stem], [line('Câu 1 Cho hàm số bậc ba', 102)]);
+  is('a drawn number goes in front of its question', said(both), ['Câu 1 Cho hàm số bậc ba có đồ thị đi qua gốc']);
+  is('and is known as only seen', [both[0].isSeen, both[0].own.text], [undefined, stem.text]);
+  is('the text of the file itself stays known', withoutSeen({ ...both[0], text: 'Câu 1. Cho hàm số' }).text, `Câu 1. ${stem.text}`);
+  is('a number on a line of its own', addSeen([line('Nghiệm của phương trình đã cho là', 300)], [line('Câu 2', 260)]).map((l) => [l.text, !!l.isSeen]), [['Câu 2', true], ['Nghiệm của phương trình đã cho là', false]]);
+  is('a line that was only seen says nothing for sure', withoutSeen(line('Câu 2. Tính', 1, 1, { isSeen: true })).text, 'Câu 2.');
+  is('a number in the place of a badly read one', said(addSeen([line('L BI |', 260)], [line('Câu 6', 262)])), ['Câu 6']);
+  is('a number that is there already is not added', said(addSeen([line('Câu 3. Tính tổng', 50)], [line('Câu 8. Tính tổng', 51)])), ['Câu 3. Tính tổng']);
+  is('letters of options that are only drawn', said(addSeen([line('Đáy vuông', 80, 160)], [line('A. Đáy vuông', 80)])), ['A. Đáy vuông']);
+  const words = 'một hai ba bốn năm sáu bảy tám chín mười sông suối biển rừng đồng ruộng làng xóm phố phường đường sá cầu cống nhà cửa trường lớp thầy trò sách bút'.split(' ');
+  is('a stamp on a scan is no text', isPoorText([line('Scanned with CamScanner', 1)], [line(words.join(' '), 1)]), true);
+  is('a text that says the same is good', isPoorText([line(words.join(' '), 1)], [line(words.slice(0, 26).join(' '), 1)]), false);
+  const seen = ['Câu 1. Tính tổng các nghiệm của phương trình', 'Câu 2. Tính tích các nghiệm của phương trình', 'Câu 8. Tính hiệu các nghiệm của phương trình', 'Câu 4. Tính thương các nghiệm của phương trình'].map((text, i) => ({ text, y: i * 40, height: 20, ...(i === 2 && { isSeen: true }) }));
+  is('a misread number does not count', [...findHeads([seen]).heads[0].values()].sort(), [1, 2, 4]);
+  const box = { x0: 100, y0: 90, x1: 220, y1: 130 };
+  is('boxes without a number', [[], [line('Câu 5', 115)], [line('Tính', 115, 300)]].map((l) => unreadBoxes([box], l).length), [1, 0, 1]);
+  is('a wide box is a title', unreadBoxes([{ ...box, x1: 700 }], []).length, 0);
+  is('the line of a box', [boxLine(box, ' Câu 12 \n')?.text, boxLine(box, 'LOI GIAI')], ['Câu 12', null]);
+  const canvas = Object.assign(document.createElement('canvas'), { width: 400, height: 900 });
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 400, 900);
+  ctx.fillStyle = '#1a5fb4'; ctx.fillRect(60, 90, 120, 42);
+  ctx.fillStyle = '#fff'; [100, 120, 140].forEach((x) => ctx.fillRect(x, 102, 8, 20));
+  ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.strokeRect(220, 90, 120, 42);
+  const boxes = turnBoxes(canvas);
+  const at = (x, y) => ctx.getImageData(x, y, 1, 1).data[0];
+  is('a filled box is turned, a frame is not', [boxes.length, at(80, 110) > 240, at(103, 110) < 60, at(280, 90) < 60], [1, true, true, true]);
 }
 
 { // History

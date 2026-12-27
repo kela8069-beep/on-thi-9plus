@@ -2,6 +2,7 @@
 // With ?id= it edits the answers, topics and levels of an exam added this way. With ?nhan=1 it takes files shared from another app.
 // With toBook the questions the user ticks go to the mistake book instead, see mistake-form.js.
 import { answerPad } from '../answer-pad.js';
+import { withoutSeen } from '../closer-look.js';
 import { isAnswered } from '../answer-key.js';
 import { findAnswers, findInEach, paperCode, readTyped } from '../answer-reader.js';
 import { importFile, sumUp } from '../backup.js';
@@ -11,6 +12,7 @@ import { cropPhotos } from '../crop.js';
 import { localDate } from '../dates.js';
 import * as db from '../db.js';
 import { PARTS, PART_ORDER, SUBJECTS } from '../exam-format.js';
+
 import { ask, esc, figure, num, options, toast } from '../html.js';
 import { leaveTo } from '../places.js';
 import { LEVELS, getLevels, keyOf, rateExam, setLevel, shiftLevel } from '../level.js';
@@ -18,10 +20,11 @@ import { looksMisfiled, moveWork } from '../move-exam.js';
 import { guessAlone, guessLevel } from '../level-guess.js';
 import { takeMarkedOptions } from '../marked-options.js';
 import { checkPack, PACK_FORMAT } from '../pack.js';
-import { sortFiles, titleOf } from '../paper-files.js';
-import { cleanNumber } from '../key-solutions.js';
-import { cutQuestions, cutSolutions, drawAll, drawStrips, freePages, kindOf, linesUnder, partsOf, proofInside, readBox, readKeyFile, readPaper, sortMarks } from '../paper-pages.js';
-import { areCollected, areMixed, collectedParts, partByWords, planParts, wholeParts } from '../paper-parts.js';
+import { isKeyName, sortFiles, titleOf } from '../paper-files.js';
+import { cleanNumber, kindByAnswer } from '../key-solutions.js';
+import { cutQuestions, cutSolutions, drawAll, drawStrips, freePages, kindOf, linesUnder, lookCloser, partsOf, proofInside, readBox, readKeyFile, readPaper, readTextPages, sortMarks } from '../paper-pages.js';
+import { areCollected, areMixed, collectedParts, lostNumbers, partByWords, planParts, wholeParts } from '../paper-parts.js';
+import { findHeads } from '../question-lines.js';
 import { gradeWaiting, getRun } from '../runs.js';
 import { readImageWords, stopReading } from '../photo-text.js';
 import { guessSubject } from '../subject-guess.js';
@@ -80,11 +83,15 @@ export async function importView(root, params, refresh, toBook = null) {
     guess: q.part === 'truefalse' ? (q.statements.every((s) => s.level) ? q.statements.map((s) => s.level) : null) : q.level,
   })) : [];
   const asked = subject;          // the subject this page was opened for, used when an exam does not show its own
-  let job = null;                 // the exam on screen: { files, key, subject, title, range }
+  let job = null;                 // the exam on screen: { files, key, subject, title, range, seen, looked }. seen: what a closer look at its pages found. looked: the pages that had one
   let jobs = [];                  // all exams of this round, when there are several
   let busy = false;
   let gone = false;               // the user left this page
   let neat = false;               // every question of the exam was found
+  let faults = 0;                 // how many questions seem to be missing or wrong
+  let isRecut = false;            // the user added or took away marks
+  let round = 0;                  // goes up when the user leaves an exam of the list, so that a look at it stops
+  let telling = '#reading';       // where the user sees how far the reading is while the form is hidden
   let code = null;                // "Mã đề" of this paper
   let typedKey = null;            // answers pasted for this exam
   let lastKey = null;             // what the answers were read from, to read it again for another code
@@ -125,6 +132,7 @@ export async function importView(root, params, refresh, toBook = null) {
       <p id="subject-note" class="note" role="status"${saved && looksMisfiled(saved) ? '' : ' hidden'}>${saved ? `Phần lớn câu của đề này không khớp chuyên đề ${SUBJECTS[subject].name} nào. Nếu đề bị xếp nhầm môn, bạn chọn lại ở ô Môn.` : ''}</p>
       ${saved ? '' : `<section id="cut"><h2>${toBook ? 'Các câu trong file' : '1. Tách câu'}</h2>
         <p id="count" class="note" aria-live="polite"></p>
+        <div class="row"><button type="button" class="btn quiet" id="look">Quét lại file</button></div>
         <fieldset id="shape"${toBook ? ' hidden' : ''}><legend>Dạng câu của đề</legend><div class="row">${[['', 'App tự nhận'], ...PART_ORDER.map((part) => [part, `Cả đề ${PARTS[part] === 'Đúng/Sai' ? PARTS[part] : PARTS[part].toLowerCase()}`])].map(([part, name]) => `<button type="button" class="btn quiet small" data-shape="${part}" aria-pressed="false">${name}</button>`).join('')}</div></fieldset>
         <div class="row" id="more" hidden><label class="btn quiet touch" for="camera-more">Chụp thêm trang</label><input class="sr" id="camera-more" type="file" accept="image/*" capture="environment"><label class="btn quiet" for="photos">Thêm ảnh</label><input class="sr" id="photos" type="file" accept="image/*" multiple></div>
         <details class="answer" id="sheets"><summary>Xem và sửa chỗ tách</summary>
@@ -295,8 +303,9 @@ export async function importView(root, params, refresh, toBook = null) {
   function setParts() {
     const official = SUBJECTS[subject].parts;
     const kinds = shape ? [] : cutQuestions(pages, marks).map((q) => partByWords(q.words));
-    isCollected = !shape && kinds.length > 0 && (toBook ? areCollected(questionMarks(), kinds) : !isPicture && areMixed(questionMarks(), kinds));
-    if (isCollected) parts = collectedParts(questionMarks(), kinds, official);
+    const told = isPicture || shape ? [] : linesUnder(pages, marks, text).map((own, i) => kindByAnswer(own.map((l) => l.text).join('\n'), kinds[i]));
+    isCollected = !shape && kinds.length > 0 && (toBook ? areCollected(questionMarks(), kinds) : !isPicture && areMixed(questionMarks(), kinds, told));
+    if (isCollected) parts = collectedParts(questionMarks(), kinds.map((kind, i) => told[i] || kind), official);
     else if (!shape) parts = partsOf(pages, marks, official, printed, isPicture);
     else if (wholeOf(shape)) parts = wholeParts(questionMarks(), official, wholeOf(shape));
     else parts = Object.fromEntries(PART_ORDER.map((p) => [p, { ...official[p], count: shape[p] }]));
@@ -372,12 +381,12 @@ export async function importView(root, params, refresh, toBook = null) {
   }
 
   // Every question of a collection with what stands under it. A key at the end of the file counts for those whose number stands there.
-  function findAlone(lines) {
+  function findAlone(lines, inside = text) {
     const starts = questionMarks();
     const { places } = planParts(starts, parts);
-    const alone = findInEach(linesUnder(pages, marks, text).map((own, i) => ({ part: PART_ORDER[places[i].part], n: places[i].n, lines: own })));
+    const alone = findInEach(linesUnder(pages, marks, inside).map((own, i) => ({ part: PART_ORDER[places[i].part], n: places[i].n, lines: own })));
     const isNamed = starts.every((m) => m.n && m.n === m.place);
-    const end = lines.filter((l) => !text.includes(l));
+    const end = lines.filter((l) => !inside.includes(l));
     if (!isNamed || !end.length) return alone;
     const shared = findAnswers(end, parts, null, true);
     PART_ORDER.forEach((part) => shared[part].forEach((value, i) => { if (value !== null && (alone[part][i] ?? null) === null) { alone[part][i] = value; const name = `${part}-${i + 1}`; if (shared.places.has(name)) alone.places.set(name, shared.places.get(name)); } }));
@@ -472,6 +481,14 @@ export async function importView(root, params, refresh, toBook = null) {
     }
     const all = { text: [...text, ...(key ? key.text : rest?.lines || [])], marked: ownMarks || key?.marked, hand: key?.hand, by };
     const read = takeAnswers(all, true);
+    // What only a closer look found can be misread, so it is not sure.
+    if (by === 'file' && text.some((l) => l.isSeen || l.own)) {
+      const inside = text.map(withoutSeen);
+      const lines = [...inside, ...all.text.slice(text.length)];
+      const sure = isCollected ? findAlone(lines, inside) : findAnswers(lines, parts, code);
+      read.taken.forEach((name) => { const [part, n] = name.split('-'); const one = answers.get(name); if (one.by === by && JSON.stringify(sure[part][n - 1] ?? null) !== JSON.stringify(one.value)) one.by = 'photo'; });
+      tellAnswers(all, true, read.pickCode, read.taken);
+    }
     if (key?.solutions.size) solutions = key.solutions;
     await settle(read, by, key ? key.proofOf : proofInside(pages, marks, parts), () => tellAnswers(all, true, read.pickCode, read.taken));
     key?.close();
@@ -524,13 +541,15 @@ export async function importView(root, params, refresh, toBook = null) {
     const partOf = new Map(starts.map((m, i) => [m, places[i].part]));
     pieces.sort((a, b) => partOf.get(a.mark) - partOf.get(b.mark));
     const gaps = planRows();
-    const want = starts.some((m) => m.isSet) ? pieces.length : PART_ORDER.reduce((sum, p) => sum + parts[p].count, 0);
+    const lost = isCollected && !toBook ? lostNumbers(starts) : [];
+    const want = isCollected || starts.some((m) => m.isSet) ? pieces.length + lost.length : PART_ORDER.reduce((sum, p) => sum + parts[p].count, 0);
     // A question that does not look like its part: options in a short question, none in multiple choice.
-    const odd = isPicture ? [] : slots().flatMap((s, i) => { const kind = partByWords(pieces[i]?.words || ''); return kind && kind !== s.part && !pieces[i].mark.isSet && (kind === 'choice' || s.part === 'choice') ? [i + 1] : []; });
+    const odd = isPicture || isCollected ? [] : slots().flatMap((s, i) => { const kind = partByWords(pieces[i]?.words || ''); return kind && kind !== s.part && !pieces[i].mark.isSet && (kind === 'choice' || s.part === 'choice') ? [i + 1] : []; });
     neat = pieces.length === want && !gaps.length && !odd.length;
+    faults = toBook ? 0 : Math.max(Math.abs(want - pieces.length), gaps.length + lost.length) + odd.length;
     const list = PART_ORDER.filter((part) => numbers[part].length).map((part) => `${numbers[part].length} ${PARTS[part]}`).join(', ');
     if (toBook) { neat = pieces.length > 0; $('#count').textContent = `Đang có ${pieces.length} câu${list ? `: ${list}` : ''}. Tách chưa đúng thì mở phần dưới để sửa.`; }
-    else $('#count').textContent = `Đang có ${pieces.length} câu${list ? `: ${list}` : ''}.${pieces.length === want ? '' : ` Đề này đủ thì có ${want} câu.`}${gaps.length ? ` Có thể sót: ${gaps.map((g) => `câu ${g.n} phần ${PARTS[g.part]}`).join(', ')}. Mở phần sửa chỗ tách, bấm vào chỗ đó trên trang để thêm vạch.` : ''}${odd.length ? ` Câu ${odd.join(', ')} nhìn không giống dạng của phần đó, nếu sai bạn bấm vào tên câu rồi chọn lại ô Dạng câu.` : ''}`;
+    else $('#count').textContent = `Đang có ${pieces.length} câu${list ? `: ${list}` : ''}.${pieces.length === want ? '' : ` Đề này đủ thì có ${want} câu.`}${gaps.length || lost.length ? ` Có thể sót: ${[...gaps.map((g) => `câu ${g.n} phần ${PARTS[g.part]}`), ...lost.map((n) => `câu ${n}`)].join(', ')}. Mở phần sửa chỗ tách, bấm vào chỗ đó trên trang để thêm vạch.` : ''}${odd.length ? ` Câu ${odd.join(', ')} nhìn không giống dạng của phần đó, nếu sai bạn bấm vào tên câu rồi chọn lại ô Dạng câu.` : ''}`;
     drawQuestions();
   }
 
@@ -546,7 +565,7 @@ export async function importView(root, params, refresh, toBook = null) {
         el.style.top = `${(m.y / pages[p].canvas.height) * 100}%`;
         el.innerHTML = `<span>${labels.get(m)} ✕</span>`;
         el.setAttribute('aria-label', `Xóa vạch ${labels.get(m)}`);
-        el.addEventListener('click', (e) => { e.stopPropagation(); marks = marks.filter((x) => x !== m); drawMarks(); recut(); });
+        el.addEventListener('click', (e) => { e.stopPropagation(); marks = marks.filter((x) => x !== m); isRecut = true; drawMarks(); recut(); });
         box.append(el);
       });
     });
@@ -560,6 +579,7 @@ export async function importView(root, params, refresh, toBook = null) {
       box.addEventListener('click', (e) => {
         const area = box.getBoundingClientRect();
         marks.push({ page: p, y: Math.round(((e.clientY - area.top) / area.height) * page.canvas.height), kind: 'question' });
+        isRecut = true;
         drawMarks();
         recut();
       });
@@ -583,7 +603,7 @@ export async function importView(root, params, refresh, toBook = null) {
     job = next;
     subject = job.subject || asked;
     const isPhoto = job.files[0].type.startsWith('image/') || await kindOf(job.files[0]) === 'photo';
-    const readAs = (id) => readPaper(isPhoto ? job.files : job.files[0], SUBJECTS[id].parts, (n, total) => say('#reading', `${label}${isPhoto ? 'Đang đọc chữ trong ảnh' : 'Đang đọc trang'} ${n}/${total}…`), job.range);
+    const readAs = (id) => readPaper(isPhoto ? job.files : job.files[0], SUBJECTS[id].parts, (n, total) => say(form.hidden ? telling : '#count', `${label}${isPhoto ? 'Đang đọc chữ trong ảnh' : 'Đang đọc trang'} ${n}/${total}…`), { ...job.range, seen: job.seen });
     let read = await readAs(subject);
     // Photos and scans show their words only now.
     const told = job.subject ? null : guessSubject(read.text.map((l) => l.text), toBook && read.marks.length < 16 ? 1 : undefined);
@@ -614,8 +634,10 @@ export async function importView(root, params, refresh, toBook = null) {
     const marked = takeMarkedOptions(pages, sortMarks(marks), parts, read.isPicture);
     ownMarked = [...marked.choice, ...marked.truefalse].some(Boolean);
     ownMarks = ownMarked ? marked : null;
+    isRecut = false;
+    $('#look').textContent = isPhoto ? 'Quét lại ảnh' : 'Quét lại file';
     showPages();
-    await openOwn(!$('#choose') || $('#choose').hidden ? '#found' : '#reading', label);
+    await openOwn(form.hidden ? telling : '#found', label);
     if (gone) return;
     $('#more').hidden = !isPhoto;
     say('#reading', '');
@@ -626,12 +648,122 @@ export async function importView(root, params, refresh, toBook = null) {
     if (job.note) $('#count').textContent += ` ${job.note}`;
   }
 
+  // How good the split on screen is, to compare it with another reading.
+  const standing = () => {
+    const list = slots().filter((s) => s.done);
+    return { count: pieces.length, done: list.length, faults, score: pieces.length - faults * 2 + (0.9 * list.filter((s) => s.by).length) / Math.max(1, pieces.length) };
+  };
+
+  // The pages where something seems to be missing. When nothing does, or they had their closer look already, all others.
+  function doubtful() {
+    const starts = questionMarks();
+    const list = slots();
+    const open = job.key ? 0 : list.filter((s) => !s.done).length;
+    const found = new Set();
+    const add = (a, b) => { for (let p = a; p <= b; p++) found.add(pages[p].page); };
+    starts.forEach((m, i) => {
+      const next = starts[i + 1];
+      if (!i && m.n > 1) add(0, m.page);
+      if (next && next.n !== m.n + 1 && next.n !== 1) add(m.page, next.page);
+      const at = pieces.findIndex((p) => p.mark === m);
+      if (open < list.length / 2 && !list[at]?.done) add(m.page, next ? next.page : pages.length - 1);
+    });
+    const left = pages.map((p) => p.page).filter((n) => !job.looked?.has(n));
+    const first = left.filter((n) => found.has(n));
+    return first.length ? first : left;
+  }
+
+  // What the user set by hand, by the place of each question on the paper.
+  function handWork() {
+    const list = slots();
+    return { title: form.title.value, shape, questions: pieces.map((p, i) => ({
+      page: pages[p.mark.page].page, y: p.mark.y, part: list[i]?.part, topic: p.byHand ? p.topic : null, level: p.hand, isOff: p.isOff, isMoved: p.mark.isMoved,
+      answer: list[i] && !list[i].by && [list[i].answer].flat().some((v) => v !== null && v !== '') ? list[i].answer : null,
+    })) };
+  }
+
+  // Puts it back after another reading. A question that starts elsewhere now has nothing to get back.
+  async function putBack({ title, questions }) {
+    form.title.value = title;
+    const placeOf = ({ page, y }) => pieces.findIndex((p) => pages[p.mark.page].page === page && Math.abs(p.mark.y - y) < 30);
+    for (const q of questions) if (q.isMoved && placeOf(q) >= 0 && slots()[placeOf(q)].part !== q.part) await setKind(placeOf(q), q.part);
+    for (const q of questions) {
+      const at = placeOf(q);
+      const slot = slots()[at];
+      if (!slot) continue;
+      Object.assign(pieces[at], { isOff: q.isOff, hand: q.level }, q.topic && { topic: q.topic, byHand: true });
+      if (q.answer !== null && slot.part === q.part) { answers.set(slot.name, { value: q.answer, by: null }); doubts.delete(slot.name); }
+    }
+    drawQuestions();
+    showSolutions();
+  }
+
+  // A file is only worth a long look when the first pages show the number of a question.
+  const FIRST_PAGES = 3;
+  const hasQuestions = (lists) => findHeads(lists).heads.some((h) => h.size);
+  const showsQuestions = (seen) => hasQuestions([...seen].sort((a, b) => a[0] - b[0]).map(([, p]) => p.lines));
+  const isPromising = (seen) => seen.size < FIRST_PAGES || showsQuestions(seen);
+  const tellCloser = (where) => (n, total) => say(where, `Đang soi kỹ ${total} trang, xong ${n}/${total}…`);
+
+  // What closer looks found, kept for when the app is closed.
+  const nameOf = (j) => `${j.files[0].name} ${j.range.from || 1}`;
+  const keepSeen = (list) => addUnfinished({ seen: list.filter((j) => j.seen).map((j) => ({ of: nameOf(j), pages: [...j.seen] })) });
+
+  // Reads the exam on screen once more. Pages where something may be missing are also read as pictures, so a number that is only drawn is found. The better of both readings stays.
+  // isAuto: the app does it by itself. Returns { before, after, error }, or null when the user went on to something else.
+  async function lookAgain(isAuto = false) {
+    const mine = job;
+    const here = round;
+    const isHere = () => !gone && round === here;
+    let hand = handWork();
+    const open = async () => {
+      await openJob(mine, '', hand.shape);
+      if (isHere() && mine.key) await openKey(mine.key, form.hidden ? telling : '#found');
+      return isHere();
+    };
+    if (isRecut) { if (!(await open())) return null; await putBack(hand); }
+    const before = standing();
+    const old = mine.seen;
+    let numbers = doubtful();
+    let error = null;
+    // Nothing seems to be missing, so a long look is up to the user.
+    if (!isAuto && numbers.length > 6 && before.count && !before.faults && (!before.done || before.done === before.count) && !(await ask(`App thấy đề này đã đủ ${before.count} câu. Soi kỹ lại ${numbers.length} trang có thể mất vài phút.`, 'Soi kỹ'))) numbers = [];
+    if (numbers.length) {
+      try {
+        const isPhoto = mine.files[0].type.startsWith('image/') || await kindOf(mine.files[0]) === 'photo';
+        const more = await lookCloser(isPhoto ? mine.files : mine.files[0], numbers, tellCloser(form.hidden ? telling : '#count'), (seen) => isHere() && (!isAuto || isPromising(seen)));
+        if (!isHere()) return null;
+        mine.seen = new Map([...(old || []), ...more]);
+        mine.looked = new Set([...(mine.looked || []), ...more.keys()]);
+      } catch (e) { console.warn('No closer look:', e); error = e; }
+    }
+    if (!isHere()) return null;
+    hand = handWork();         // the user may have gone on meanwhile
+    if (!(await open())) return null;
+    if (mine.seen !== old && standing().score < before.score) { mine.seen = old; if (!(await open())) return null; }
+    await putBack(hand);
+    if (!isHere()) return null;
+    if (mine.seen !== old) keepSeen(jobs);
+    keepEdits();
+    return { before, after: standing(), error };
+  }
+
+  // last: how many questions there were the last time the user saw it.
+  function tellLook({ before, after, error }, last = before.count) {
+    if (after.count !== last) return toast(`Quét lại xong: ${after.count} câu, lần trước ${last} câu.`);
+    if (after.done > before.done) return toast(`Quét lại xong: đọc thêm được ${after.done - before.done} đáp án.`);
+    if (after.faults < before.faults) return toast('Quét lại xong, app đã sửa lại chỗ chưa đúng.');
+    if (error) return toast(whyNot(error, 'App chưa soi kỹ được các trang. Bạn thử lại nhé.'), true);
+    return toast(!after.faults && after.count ? `Đã quét lại, kết quả vẫn như trước: ${after.count} câu.` : 'Đã quét lại nhưng chưa tìm thêm được câu nào. Bạn mở phần Xem và sửa chỗ tách, bấm vào trang để thêm vạch.', !after.count);
+  }
+
   // More pages of an exam on photos. Marks and answers stay.
   async function addPhotos(files) {
     const last = sortMarks(marks).filter((m) => m.kind === 'question');
     const official = SUBJECTS[subject].parts;
     const read = await readPaper(files, Object.fromEntries(PART_ORDER.map((p, i) => [p, { ...official[p], count: printed[i] ?? official[p].count }])), (n, total) => say('#count', `Đang đọc chữ trong ảnh ${n}/${total}…`), { after: { part: last.at(-1)?.heading ?? last.at(-1)?.part, found: last.length, n: last.at(-1)?.n } });
     const first = pages.length;
+    [...read.pages, ...read.text].forEach((x) => { x.page += first; });
     pages.push(...read.pages);
     marks.push(...read.marks.map((m) => ({ ...m, page: m.page + first })));
     Object.assign(printed, read.printed);
@@ -695,17 +827,68 @@ export async function importView(root, params, refresh, toBook = null) {
       const { open, count } = j;
       const state = j.error || [`${SUBJECTS[j.raw.subject].name}, ${count} câu`, !open ? 'đủ đáp án' : open === count ? 'chưa có đáp án' : `thiếu ${open} đáp án`, ...(j.unsure ? [`${j.unsure} đáp án nên dò lại`] : [])].join(', ');
       const warn = j.saved ? 'Đã lưu.' : j.raw && !j.subject ? `Chưa rõ môn, đang tạm xếp vào ${SUBJECTS[j.raw.subject].name}. Bấm Xem lại để chọn môn.` : j.known ? `Đã có đề cùng tên trong app${j.skip ? ', sẽ không lưu.' : '.'}` : j.raw && !j.neat ? 'Nên xem lại chỗ tách câu.' : j.skip ? 'Sẽ không lưu.' : '';
-      return `<li${j.skip || j.saved ? ' class="off"' : ''}><div><h3>${esc(j.title)}</h3><p>${esc(state)}</p>${warn ? `<p class="warn">${warn}</p>` : ''}</div>
-        ${j.saved || !j.raw ? '' : `<div class="row"><button type="button" class="btn quiet small" data-open="${i}">${toBook ? 'Chọn từng câu' : 'Xem lại'}</button><button type="button" class="btn text small" data-skip="${i}">${j.skip ? 'Vẫn lưu' : toBook ? 'Bỏ file này' : 'Bỏ đề này'}</button></div>`}</li>`;
+      return `<li${j.skip || j.saved ? ' class="off"' : ''}><div><h3>${esc(j.title)}</h3><p data-state="${i}">${esc(state)}</p>${warn ? `<p class="warn">${warn}</p>` : ''}</div>
+        ${j.saved ? '' : `<div class="row">${j.raw ? `<button type="button" class="btn quiet small" data-open="${i}">${toBook ? 'Chọn từng câu' : 'Xem lại'}</button>` : ''}<button type="button" class="btn quiet small" data-look="${i}">Quét lại</button>${j.raw ? `<button type="button" class="btn text small" data-skip="${i}">${j.skip ? 'Vẫn lưu' : toBook ? 'Bỏ file này' : 'Bỏ đề này'}</button>` : ''}</div>`}</li>`;
     }).join('');
     $('#batch-save').textContent = !ready.length ? 'Xong' : toBook ? `Lưu ${ready.reduce((n, j) => n + j.count, 0)} câu` : `Lưu ${ready.length} đề`;
     $('#batch-drop').hidden = !ready.length;
+  }
+
+  // Whether a file holds answers, so it is no exam.
+  async function holdsAnswers(file) {
+    const found = findAnswers((await readTextPages(file)).flat(), SUBJECTS[asked].parts, null, true);
+    return PART_ORDER.some((part) => found[part].filter((v) => v !== null && v !== undefined).length > 2);
   }
 
   function summary() {
     job.raw = toBook ? { subject, cards: makeCards() } : makePack();
     const list = job.raw.cards || job.raw.questions;
     Object.assign(job, { neat, id: job.raw.id, count: list.length, open: list.filter((x) => (toBook ? isWaiting(x) : x.unsolved)).length, unsure: slots().filter((s) => s.done && isUnsure(s)).length });
+  }
+
+  const NO_SPLIT = 'App không tự tách được đề này. Hãy chọn riêng file này để tự đánh dấu.';
+
+  // Reads one exam of the list again.
+  async function lookInList(i) {
+    const one = jobs[i];
+    const last = one.count || 0;
+    const others = root.querySelectorAll('#batch button');
+    others.forEach((b) => { b.disabled = true; });
+    telling = `[data-state="${i}"]`;
+    let found = null;
+    try {
+      say(telling, 'Đang mở file…');
+      await openJob(one);
+      if (!gone && one.key) await openKey(one.key, telling);
+      if (!gone) found = await lookAgain();
+      if (gone) return;
+      one.error = pieces.length ? null : NO_SPLIT;
+      if (pieces.length) summary();
+    } finally {
+      telling = '#reading';
+      others.forEach((b) => { b.disabled = false; });
+      if (!gone) { closeJob(); drawBatch(); }
+    }
+    if (found) tellLook(found, last);
+  }
+
+  // Files that look like a key only because the numbers of their questions are drawn go from spare to list. Gives the names of those that hold neither questions nor answers.
+  async function findHidden(spare, list, kept) {
+    const empty = [];
+    for (const file of [...spare]) {
+      if (gone) break;
+      if (isKeyName(file.name) || await holdsAnswers(file)) continue;
+      const one = { files: [file], number: null, key: null, subject: null, title: titleOf(file.name), range: {} };
+      if (!hasQuestions(await readTextPages(file))) {
+        const pagesOf = kept.find((k) => k.of === nameOf(one))?.pages;
+        try { one.seen = pagesOf ? new Map(pagesOf) : await lookCloser(file, null, tellCloser('#reading'), (seen) => !gone && isPromising(seen)); } catch (error) { console.warn('No closer look:', error); continue; }
+        if (!showsQuestions(one.seen)) { empty.push(file.name); continue; }
+        one.looked = new Set(one.seen.keys());
+      }
+      spare.splice(spare.indexOf(file), 1);
+      list.push(one);
+    }
+    return empty;
   }
 
   // Everything picked in one go: exams, keys, photos, exam files of the app.
@@ -740,14 +923,19 @@ export async function importView(root, params, refresh, toBook = null) {
       if (toBook) list.forEach((j) => { j.range = { ...j.range, count: j.range.count || MOST }; });
       if (photos.length && list.length === 1 && !list[0].key) list[0].key = photos;     // one exam as a file, its key on photos
       else if (photos.length) list.push({ files: photos, key: null, subject: null, title: '', range: {} });
+      const empty = await findHidden(spare, list, again?.seen || []);
       if (gone) return;
-      if (!list.length) { clearUnfinished(); toast(spare.length ? 'Đây là file đáp án. Hãy chọn kèm file đề, hoặc mở đề đã lưu rồi đưa đáp án vào.' : 'Không thấy đề nào trong các file này.', true); return; }
+      if (!list.length) { clearUnfinished(); toast(spare.length > empty.length ? 'Đây là file đáp án. Hãy chọn kèm file đề, hoặc mở đề đã lưu rồi đưa đáp án vào.' : empty.length === 1 ? 'Không thấy câu hỏi nào trong file này.' : 'Không thấy đề nào trong các file này.', true); return; }
+      again?.seen.forEach(({ of: name, pages: found }) => { const one = list.find((j) => nameOf(j) === name); if (one) one.seen ||= new Map(found); });
       jobs = list;
+      if (list.some((j) => j.seen)) keepSeen(list);
       if (list.length === 1) {
         if (again?.edits) Object.assign(list[0], { subject: again.edits.subject, kinds: again.edits.kinds });
         const counts = again?.edits?.shape || null;
         if (again?.key.length) list[0].key = again.key;
         await openJob(list[0], '', counts);
+        if (gone) return;
+        if (!pieces.length) await lookAgain(true);
         if (gone) return;
         if (toBook && pieces.length === 1) {
           if (list[0].key) await openKey(list[0].key, '#reading');
@@ -766,9 +954,10 @@ export async function importView(root, params, refresh, toBook = null) {
         for (const [i, one] of list.entries()) {
           try {
             await openJob(one, `Đề ${i + 1}/${list.length}: `);
+            if (!gone && !pieces.length) await lookAgain(true);
             if (!gone && one.key) await openKey(one.key, '#reading');
             if (gone) return;
-            if (!pieces.length) one.error = 'App không tự tách được đề này. Hãy chọn riêng file này để tự đánh dấu.';
+            if (!pieces.length) one.error = NO_SPLIT;
             else { summary(); one.known = !toBook && titles.has(one.title); one.skip = one.known; }
           } catch (error) { console.error(error); one.error = whyNot(error, 'Không đọc được file này.'); }
         }
@@ -778,7 +967,7 @@ export async function importView(root, params, refresh, toBook = null) {
       }
       setTries(0);
       const left = [...spare.map((f) => f.name), ...of('old-word').map((f) => f.name)];
-      if (left.length) toast(`${left.join(', ')}: ${spare.length ? 'không rõ là đáp án của đề nào. Bạn mở đề đó rồi chọn file đáp án ở phần Đáp án.' : OLD_WORD}`, true);
+      if (left.length) toast(`${left.join(', ')}: ${left.every((name) => empty.includes(name)) ? 'không thấy câu hỏi nào.' : spare.length ? 'không rõ là đáp án của đề nào. Bạn mở đề đó rồi chọn file đáp án ở phần Đáp án.' : OLD_WORD}`, true);
     } catch (error) {
       console.error(error);
       clearUnfinished();
@@ -854,11 +1043,22 @@ export async function importView(root, params, refresh, toBook = null) {
       if (part === undefined || e.target.getAttribute('aria-pressed') === 'true') return;
       quietly(async () => { const before = unshaped || slots(); unshaped = null; await reshape(part ? { [part]: pieces.length } : null, before); }, 'Chưa đổi được, bạn thử lại nhé.');
     });
+    $('#look').addEventListener('click', (e) => quietly(async () => {
+      if (isRecut && !(await ask('Bạn đã tự sửa vài vạch. Quét lại thì app tách lại từ đầu, các vạch đó sẽ mất.', 'Quét lại'))) return;
+      e.target.disabled = true;
+      try {
+        const found = await lookAgain();
+        if (!found) return;
+        if (jobs.length > 1 && pieces.length) { job.error = null; summary(); }        // so the list has it too when the user goes back
+        tellLook(found);
+      } finally { e.target.disabled = false; }
+    }, 'Chưa quét lại được file này, bạn thử lại nhé.'));
     $('#give-up')?.addEventListener('click', toBook?.back);
     $('#start-over').addEventListener('click', async () => { await clearUnfinished(); refresh(); });
     $('#batch-list').addEventListener('click', (e) => {
-      const { open, skip } = e.target.dataset;
+      const { open, skip, look } = e.target.dataset;
       if (skip) { jobs[skip].skip = !jobs[skip].skip; drawBatch(); }
+      if (look) quietly(() => lookInList(Number(look)), 'Chưa quét lại được file này, bạn thử lại nhé.');
       if (open) quietly(async () => { e.target.disabled = true; e.target.textContent = 'Đang mở…'; await openJob(jobs[open]); showForm(true); if (jobs[open].key) await openKey(jobs[open].key); }, 'Không mở lại được file này. Hãy chọn lại file.');
     });
     $('#batch-save').addEventListener('click', () => quietly(async () => {
@@ -914,6 +1114,7 @@ export async function importView(root, params, refresh, toBook = null) {
   $('#cancel').addEventListener('click', () => {
     if (jobs.length < 2 && toBook) { toBook.back(); return; }
     if (jobs.length < 2) { if (!saved) clearUnfinished(); leaveTo(root, `#/luyen?mon=${subject}`); return; }
+    round += 1;
     closeJob();
     drawBatch();
     showForm(false);

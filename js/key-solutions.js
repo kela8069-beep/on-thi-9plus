@@ -8,10 +8,17 @@ const NOT_THIS = /^\s*[.)]?\s*(?:,|;|\/|và|hoặc|hay)\s*[A-D](?![\p{L}\d])|^\s
 const EXPLAINED = /^\s*là\s+(?!(?:đáp|phương)\s*án|đúng|chính\s+xác|câu\s|phù\s+hợp|thỏa)/iu;        // "phương án A là phép lai phân tích" tells about A
 // A formula in a PDF often has a gap after its comma: "19, 4".
 const NUMBER = '([-−–]?\\s?\\d{1,3}(?:[ .]\\d{3})+(?![\\d,.]*\\d)|[-−–]?\\s?\\d+(?:[.,]\\d+|,\\s\\d{1,3})?)(?![\\d]|[.,]\\d|\\s*[×^*/]|\\s*[.·x]\\s*10)';
-const VALUES = [
-  new RegExp(`(?:đáp\\s*án|đáp\\s*số|trả\\s*lời|đs)(?:\\s+(?:đúng|cần\\s+điền|cuối\\s+cùng|câu\\s+\\d+|là))*\\s*[:=.]?\\s*${NUMBER}`, 'giu'),
-  new RegExp(`(?:kết\\s*quả|kq|điền)(?:\\s+(?:đúng|cần\\s+điền|cuối\\s+cùng|là|số))*\\s*[:=]?\\s*${NUMBER}`, 'giu'),
+const FIRST_NUMBER = new RegExp(`^\\s*${NUMBER}`, 'u');
+const ONLY_NUMBER = new RegExp(`^\\s*${NUMBER}\\s*%?\\s*$`, 'u');
+// The words in front of the answer of a short question. The second row counts when there are none of the first.
+const SAID = [
+  /(?:đáp\s*án|đáp\s*số|trả\s*lời|đs)(?:\s+(?:đúng|cần\s+điền|cuối\s+cùng|câu\s+\d+|là))*\s*[:.]?\s*/giu,
+  /(?:kết\s*quả|kq|điền)(?:\s+(?:đúng|cần\s+điền|cuối\s+cùng|là|số))*\s*:?\s*/giu,
 ];
+const MATH_LETTER = /[\u{1D400}-\u{1D7CB}]/gu;
+const NO_WORDS = /arc(?:sin|cos|tan|cot)|sin|cos|tan|cot|log|ln|lg|max|min|[cdkm]m|kg|mol/gu;       // may stand beside a sign of equality
+// "4 7" (the root is a picture), "2 hoặc 3", "8 giờ 15 phút", "2 món loại I và 5 món loại II": no single number is the answer.
+const SEVERAL = /^\s+\d|^\s*[√π]|^\s*(?:giờ|phút|h)\s*\d|^\s*(?:và|hoặc|hay|[,;])\s*[-−–]?\d|^[^\d.;]*(?:và|hoặc|hay|,)\s*[-−–]?\d[\d.,]*\s*\p{L}|(?:và|hoặc|hay|,)\s*$/u;
 
 const VERDICT = '(Đúng|ĐÚNG|đúng|Sai|SAI|sai|Đ|S)(?![\\p{L}\\d])';
 const STATEMENT = /(?:^|[\s;,.(:+•*–-])(?:(?:ý|lệnh\s+hỏi|mệnh\s+đề|phát\s+biểu|nhận\s+định|khẳng\s+định|câu)\s+)?\(?([a-d])(?:\s*[).:]|(?=\s*[-–]\s*[ĐS](?!\p{L}))|(?=\s+(?:là\s+)?(?:đúng|sai|Đúng|Sai|ĐÚNG|SAI)(?!\p{L})))/gu;
@@ -28,6 +35,22 @@ const isTrue = (t) => /^đ/iu.test(t);
 // The comma is the decimal sign. "6.000" is six thousand, answers never have three decimals.
 export const cleanNumber = (t) => { const s = t.replace(/[\s%]/g, '').replace(/[−–]/g, '-'); return /^-?[1-9]\d{0,2}\.\d{3}$/.test(s) ? s.replace('.', '') : s.replace('.', ','); };
 const lastIn = (text, pattern) => [...text.matchAll(pattern)].at(-1);
+
+// The number at the start of these words, or the one an equation ends with: "5S = 1240", "√7 ≈ 2,65", "x = 0,8 m".
+// undefined: there is none. null: there are several.
+function valueIn(words) {
+  const line = words.split('\n')[0].replace(/\([^()]*[=≈≃][^()]*\)/g, ' ');      // "12 (vì x = 3)"
+  const cut = /[.;](?=\s|$)/.exec(line)?.index ?? line.length;
+  const sides = line.slice(0, cut).split(/[=≈≃]/);
+  const isEquation = sides.length > 1 && sides.slice(0, -1).every((s) => !/\p{Ll}{2}/u.test(s.replace(MATH_LETTER, 'X').replace(NO_WORDS, '')));
+  const own = !isEquation ? line.slice(0, cut) : FIRST_NUMBER.test(sides.at(-1)) ? sides.at(-1) : sides.findLast((s) => ONLY_NUMBER.test(s)) || '';      // "0,5 = 1/2"
+  const m = FIRST_NUMBER.exec(own);
+  if (!m) return undefined;
+  const more = line[cut] === ';' ? line.slice(cut + 1).replace(/^\s*\p{L}?[^=≈\p{Ll}]*[=≈]/u, '') : '';
+  return SEVERAL.test(own.slice(m[0].length)) || FIRST_NUMBER.test(more) || sides.slice(1, -1).some((s) => /[,;]\s*\p{L}/u.test(s)) ? null : m[1];
+}
+const valuesIn = (text, said) => [...text.matchAll(said)].map((m) => valueIn(text.slice(m.index + m[0].length))).filter((v) => v !== undefined);
+const shortIn = (text) => [...valuesIn(text, SAID[1]), ...valuesIn(text, SAID[0])].at(-1);
 
 // Whether the letter at this place opens the options of the question: "Chọn đáp án đúng. A. … B. … C. …".
 function isOption(rest, letter) {
@@ -75,7 +98,17 @@ function belowQuestion(text) {
 // Whether a solution gives two different numbers as its answer: one of them may belong to a question that was not seen.
 export function isTorn(raw, isExam = false) {
   const text = isExam ? belowQuestion(tidy(raw)) : tidy(raw);
-  return new Set([...text.matchAll(VALUES[0])].map((m) => cleanNumber(m[1]))).size > 1;
+  return new Set(valuesIn(text, SAID[0]).filter(Boolean).map(cleanNumber)).size > 1;
+}
+
+const CHOSEN_LAST = /(?:chọn|đáp\s*án)\s*(?:đáp\s*án\s*)?[:.]?\s*[A-D]\s*\.?\s*$/imu;
+// What kind of question this is by the answer under it, or null when that does not tell. kind: what the question itself looks like, see partByWords.
+export function kindByAnswer(raw, kind) {
+  const text = belowQuestion(tidy(raw));
+  if (kind === 'choice') return choiceIn(text) ? kind : null;
+  if (truthsIn(text)) return 'truefalse';
+  if (kind === 'truefalse') return null;
+  return valuesIn(text, SAID[0]).length ? 'short' : CHOSEN_LAST.test(text) ? 'choice' : null;      // the letters of the options can be pictures
 }
 
 // text: what stands after "Câu 5.", lines kept apart. part: when it is known. isExam: the question itself stands there, too.
@@ -84,7 +117,7 @@ export function answerIn(raw, part, isExam = false) {
   const whole = tidy(raw);
   const text = isExam ? belowQuestion(whole) : whole;
   const key = /<?\s*key\s*[=:]\s*([^\s>]+)/i.exec(text)?.[1];
-  const number = key ? new RegExp(`^${NUMBER}$`, 'u').exec(key)?.[1] : VALUES.map((v) => lastIn(text, v)?.[1]).find(Boolean);
+  const number = key ? new RegExp(`^${NUMBER}$`, 'u').exec(key)?.[1] : shortIn(text);
   return {
     choice: part && part !== 'choice' ? null : key && /^[A-D]$/.test(key) ? key : choiceIn(text),
     truefalse: part && part !== 'truefalse' ? null : truthsIn(key ? `Đáp án: ${key}` : text) || (isExam ? truthsIn(whole) : null),

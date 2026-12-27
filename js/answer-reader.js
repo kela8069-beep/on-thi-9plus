@@ -216,7 +216,8 @@ export function findInEach(list) {
   const all = { choice: [], truefalse: [], short: [], doubts: new Set(), codes: [], places: new Map(), gaps: new Map() };
   for (const { part, n, lines } of list) {
     if (!lines.length) continue;
-    const found = findAnswers([{ ...lines[0], text: `Câu 1. ${lines[0].text.replace(QUESTION, '')}` }, ...lines.slice(1)], Object.fromEntries(PART_ORDER.map((p) => [p, { count: Number(p === part) }])));
+    const at = Math.max(0, lines.findIndex((l) => QUESTION.test(l.text)));       // the sign of a root can stand above the first line
+    const found = findAnswers([{ ...lines[at], text: `Câu 1. ${lines[at].text.replace(QUESTION, '')}` }, ...lines.filter((_, i) => i !== at)], Object.fromEntries(PART_ORDER.map((p) => [p, { count: Number(p === part) }])));
     all[part][n - 1] = found[part][0];
     if (found.doubts.size) all.doubts.add(`${part}-${n}`);
     for (const what of ['places', 'gaps']) if (found[what].has(`${part}-1`)) all[what].set(`${part}-${n}`, found[what].get(`${part}-1`));

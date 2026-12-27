@@ -4,7 +4,7 @@ import { plainText } from './exam-kind.js';
 import { KEY_START, QUESTION, splitExams, startOf } from './exam-split.js';
 import { hasExams } from './paper-parts.js';
 import { readTextPages } from './paper-pages.js';
-import { labeller, styleOf } from './question-lines.js';
+import { findHeads, withHeads } from './question-lines.js';
 import { guessSubject } from './subject-guess.js';
 
 const KEY_NAME = /\b(dap an|loi giai|huong dan (giai|cham)|hdg|hdc|giai chi tiet|viet tay|bvt|key)\b/;      // bvt: bản viết tay
@@ -49,10 +49,10 @@ const startsOf = (pages) => new Set(pages.flat().filter((l) => QUESTION.test(l.t
 
 async function scan(file, onProgress) {
   const found = await readTextPages(file, onProgress);
-  const style = styleOf(found.flat());
-  const pages = found.map(labeller(style));
+  const { heads } = findHeads(found);
+  const pages = found.map((lines, i) => withHeads(lines, heads[i]));
   const lines = pages.flat();
-  return { file, style, pages, lines, subject: subjectIn(file.name, lines), code: paperCode(lines), starts: startsOf(pages), named: isKeyName(file.name), words: wordsOf(file.name), ...splitExams(pages) };
+  return { file, heads, pages, lines, subject: subjectIn(file.name, lines), code: paperCode(lines), starts: startsOf(pages), named: isKeyName(file.name), words: wordsOf(file.name), ...splitExams(pages) };
 }
 
 // How well a key fits an exam, 0 to 1. The same questions in both files say more than the names.
@@ -88,7 +88,7 @@ export async function sortFiles(files, onProgress = () => {}) {
     const shared = f.tail < Infinity ? f.pages.slice(f.tail - 1).flat() : [];
     const numbers = parts.map(numberOf);
     const nameOf = (i) => (new Set(numbers).size === parts.length ? numbers[i] : i + 1);
-    return parts.map((range, i) => ({ range, i, number: numbers[i] })).map(({ range, i, number }) => ({ file: f.file, number, key: keyOf.get(f)?.file || null, subject: f.subject, title: `${titleOf(f.file.name)}${parts.length > 1 ? `, đề ${nameOf(i)}` : ''}`.slice(0, 80), range: { ...range, tail: f.tail, style: f.style, ...(hasExams(shared, number) && { number }) } }));
+    return parts.map((range, i) => ({ range, i, number: numbers[i] })).map(({ range, i, number }) => ({ file: f.file, number, key: keyOf.get(f)?.file || null, subject: f.subject, title: `${titleOf(f.file.name)}${parts.length > 1 ? `, đề ${nameOf(i)}` : ''}`.slice(0, 80), range: { ...range, tail: f.tail, heads: f.heads, ...(hasExams(shared, number) && { number }) } }));
   });
   return { jobs, spare: keys.filter((k) => !alone.includes(k)).map((k) => k.file) };
 }

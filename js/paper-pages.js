@@ -1,4 +1,6 @@
 // Turns a PDF, a Word file or photos into page canvases, and finds where each question starts when the file has real text.
+import { fromOldFonts } from './clean-text.js';
+import { addSeen, boxLine, HEAD_SIGNS, isPoorText, turnBoxes, unreadBoxes } from './closer-look.js';
 import { PART_ORDER } from './exam-format.js';
 import { readHandMarks } from './hand-marks.js';
 import { gridRows } from './key-grid.js';
@@ -9,8 +11,8 @@ import { examFilter, findMissed, fitParts, hasExams, partByHeading, partByWords,
 import { findRings, isPen } from './pen-marks.js';
 import { readPrinted } from './number-reader.js';
 import { pageOrder } from './page-order.js';
-import { labeller } from './question-lines.js';
-import { READERS, readLines, stopReading, whiten } from './photo-text.js';
+import { findHeads, withHeads } from './question-lines.js';
+import { READERS, readLines, readSigns, stopReading, whiten } from './photo-text.js';
 import { openPhoto } from './photo.js';
 import { withRows } from './table-rows.js';
 import { openWord } from './word-file.js';
@@ -119,7 +121,10 @@ export function gapAbove(line, { ink, lines }) {
   return Math.max(0, best);
 }
 
-const known = new WeakMap();     // file -> { texts, order }: the text of its pages and the order they belong in, for when it is opened again
+const STAMP = 40;                // letters; a page with fewer holds only a page number or the name of the scanning app
+const known = new WeakMap();     // file -> { texts, order, isScan, isOld }: the text of its pages and the order they belong in, for when it is opened again
+const looked = new WeakMap();    // file -> what was read in the pictures of its pages, for the same reason: it takes long
+const lookedAt = (file) => { if (!looked.has(file)) looked.set(file, new Map()); return looked.get(file); };
 
 async function openPdf(file, width, onRead = () => {}) {
   const lib = await loadPdfJs();
@@ -127,16 +132,18 @@ async function openPdf(file, width, onRead = () => {}) {
     data: await file.arrayBuffer(), isEvalSupported: false,
     cMapUrl: `${PDFJS}cmaps/`, cMapPacked: true, standardFontDataUrl: `${PDFJS}standard_fonts/`,
   }).promise;
-  const own = known.get(file) || { texts: [], order: null };
+  const own = known.get(file) || { texts: [], order: null, isScan: false, isOld: false };
+  const lettersOn = (items) => items.map((i) => i.str).join('').replace(/[^\p{L}]/gu, '').length;
   // number: as in the file.
   async function read(number) {
     const page = await doc.getPage(number);
     const scale = width / page.getViewport({ scale: 1 }).width;
     const viewport = page.getViewport({ scale });
     own.texts[number] ||= (await page.getTextContent()).items.filter((i) => i.str?.trim());
-    const items = own.texts[number].map((i) => {
+    const isStamp = own.isScan && lettersOn(own.texts[number]) < STAMP;
+    const items = isStamp ? [] : own.texts[number].map((i) => {
       const [x, y] = viewport.convertToViewportPoint(i.transform[4], i.transform[5]);
-      return { x, y, str: i.str, w: i.width * scale, h: Math.hypot(i.transform[2], i.transform[3]) * scale };
+      return { x, y, str: own.isOld ? fromOldFonts(i.str) : i.str, w: i.width * scale, h: Math.hypot(i.transform[2], i.transform[3]) * scale };
     });
     return { page, scale, viewport, items };
   }
@@ -144,6 +151,10 @@ async function openPdf(file, width, onRead = () => {}) {
     const pages = [];
     const total = Math.min(doc.numPages, MAX_TEXT_PAGES);
     for (let n = 1; n <= total; n++) { onRead(n, total); pages.push(linesOf((await read(n)).items)); }
+    // A scan with a stamp on most pages, or a paper typed in an old font.
+    own.isScan = pages.length > 0 && own.texts.slice(1).filter((items) => lettersOn(items) < STAMP).length > pages.length / 2;
+    const long = pages.flat().filter((l) => l.text.length > 25);
+    own.isOld = long.filter((l) => fromOldFonts(l.text) !== l.text).length > long.length * 0.4;
     own.order = pageOrder(pages);
     known.set(file, own);
   }
@@ -152,7 +163,7 @@ async function openPdf(file, width, onRead = () => {}) {
     unread: 0,
     async page(n) {
       const { page, scale, viewport, items } = await read(own.order ? own.order[n - 1] + 1 : n);
-      return { items, width: viewport.width, height: viewport.height, draw: (ctx) => page.render({ canvasContext: ctx, viewport }).promise,
+      return { items, name: n, looked: lookedAt(file), width: viewport.width, height: viewport.height, draw: (ctx) => page.render({ canvasContext: ctx, viewport }).promise,
         async sharp() {
           const big = page.getViewport({ scale: scale * SHARP_WIDTH / width });
           const { canvas, ctx } = newCanvas(big.width, big.height);
@@ -184,26 +195,24 @@ const openPhotos = (files, width) => ({
   unread: 0,
   async page(n) {
     const photo = await openPhoto(files[n - 1], PHOTO_SIDE);
-    return { items: [], width, height: photo.height * width / photo.width, sharp: () => photo };
+    return { items: [], name: 1, looked: lookedAt(files[n - 1]), width, height: photo.height * width / photo.width, sharp: () => photo };
   },
   close() {},
 });
+// A page large enough to read the text in its picture.
+async function largeOf(page) {
+  if (page.sharp) return page.sharp();
+  const zoom = SHARP_WIDTH / page.width;
+  const { canvas, ctx } = newCanvas(SHARP_WIDTH, page.height * zoom);
+  ctx.scale(zoom, zoom);
+  await page.draw(ctx);
+  return canvas;
+}
 // A Word file with nothing but screenshots is read like a scan.
 async function openDocx(file, width) {
   const doc = await openWord(file, width);
-  if (!doc.isBare) return doc;
-  const zoom = SHARP_WIDTH / width;
-  return { ...doc,
-    page(n) {
-      const page = doc.page(n);
-      return { ...page, items: [],
-        async sharp() {
-          const { canvas, ctx } = newCanvas(SHARP_WIDTH, page.height * zoom);
-          ctx.scale(zoom, zoom);
-          await page.draw(ctx);
-          return canvas;
-        } };
-    } };
+  const page = (n) => ({ ...doc.page(n), name: n, looked: lookedAt(file) });
+  return { ...doc, page: (n) => (doc.isBare ? { ...page(n), items: [], sharp: () => largeOf(page(n)) } : page(n)) };
 }
 // onRead(n, total): called for each page while the text of a new PDF is read.
 const openPaper = async (file, width = PAGE_WIDTH, onRead = undefined) => (Array.isArray(file) ? openPhotos(file, width) : await kindOf(file) === 'word' ? openDocx(file, width) : openPdf(file, width, onRead));
@@ -232,11 +241,64 @@ function textColumns(lines, width) {
   return [Math.max(0, Math.round(from)), Math.min(width, Math.round(to))];
 }
 
-// Finds the text on a photo or a scanned page. Without the reader (no network yet) there is none.
-async function scan(page, asKey) {
-  const sharp = whiten(await page.sharp());
+// The text in the picture of a page, read only once.
+async function readPicture(page, sharp, asKey, rings) {
+  const name = `${page.name}${asKey ? ' key' : ''}`;
+  if (!page.looked.has(name)) page.looked.set(name, await readLines(sharp, asKey, rings));
+  return page.looked.get(name);
+}
+
+// Finds the text on a photo or a scanned page. Without the reader (no network yet) there is none. seen: what a closer look found there.
+async function scan(page, asKey, seen = null) {
+  const sharp = whiten(await largeOf(page));
   const rings = findRings(sharp);
-  try { return { sharp, rings, found: await readLines(sharp, asKey, rings), failed: false }; } catch (error) { console.warn('No text reader:', error); return { sharp, rings, found: { lines: [], tilt: 0 }, failed: true }; }
+  try { return { sharp, rings, found: seen || await readPicture(page, sharp, asKey, rings), failed: false }; } catch (error) { console.warn('No text reader:', error); return { sharp, rings, found: { lines: [], tilt: 0 }, failed: true }; }
+}
+
+// What is known about each page before it is opened: { lines }, what a closer look found, or what was read in its picture before.
+async function knownPages(file, seen) {
+  const isPhotos = Array.isArray(file);
+  const texts = isPhotos ? file.map(() => []) : await readTextPages(file);
+  const readBefore = (i) => { const old = isPhotos ? lookedAt(file[i]).get('1') : lookedAt(file).get(`${i + 1}`); return old && { ...old, lines: [...old.lines].sort((a, b) => a.y - b.y), isPicture: true }; };
+  return texts.map((lines, i) => seen?.get(i + 1) || (seen && !lines.length && readBefore(i)) || { lines });
+}
+
+// Looks at these pages of an exam once more, as pictures, whatever text they have. isWanted(): false when nobody waits for it any more.
+// Gives a map for readPaper: number of the page -> { lines, tilt, isPicture }. The lines of a picture have the measures of its large copy, the others those of the page.
+export async function lookCloser(file, numbers, onProgress = () => {}, isWanted = () => true) {
+  const doc = await openPaper(file);
+  const left = (numbers || Array.from({ length: MAX_PAGES }, (_, i) => i + 1)).filter((n) => n <= doc.count);
+  const total = left.length;
+  const seen = new Map();
+  let done = 0;
+  onProgress(done, total);
+  const work = async () => {
+    for (let n = left.shift(); n && isWanted(seen); n = left.shift()) {
+      const page = await doc.page(n);
+      const sharp = whiten(await largeOf(page));
+      const rings = page.items.length ? [] : findRings(sharp);
+      const first = page.items.length ? null : await readPicture(page, sharp, false, rings);
+      const boxes = turnBoxes(sharp);
+      const { lines, tilt } = await readLines(sharp, false, rings.filter((r) => !boxes.some((b) => r.x < b.x1 && r.x + r.w > b.x0 && r.y < b.y1 && r.y + r.h > b.y0)), !!first);
+      for (const box of unreadBoxes(boxes, lines)) {
+        const { canvas, ctx } = newCanvas(box.x1 - box.x0 + 40, box.y1 - box.y0 + 24);
+        ctx.drawImage(sharp, -box.x0 + 20, -box.y0 + 12);
+        const line = boxLine(box, await readSigns(canvas, HEAD_SIGNS));
+        canvas.width = 0;
+        if (line) lines.push(line);
+      }
+      const scale = page.width / sharp.width;
+      sharp.width = 0;
+      const own = linesOf(page.items);
+      if (first) seen.set(n, { lines: addSeen(first.lines, lines), tilt: first.tilt, isPicture: true });
+      else if (isPoorText(own, lines)) seen.set(n, { lines, tilt, isPicture: true });
+      else seen.set(n, { lines: addSeen(own, lines.map((l) => ({ ...l, y: l.y * scale, height: l.height * scale, items: l.items.map((i) => ({ ...i, x: i.x * scale, w: i.w * scale, h: i.h * scale })) }))), isPicture: false });
+      done += 1;
+      onProgress(done, total);
+    }
+  };
+  try { await Promise.all(Array.from({ length: READERS }, work)); } finally { doc.close(); stopReading(); }
+  return seen;
 }
 
 // Draws what scan gave on the canvas of the page and sets it straight.
@@ -309,14 +371,21 @@ export const freePages = (pages) => pages.forEach((p) => { p.canvas.width = 0; p
 // A paper with more questions than usual goes on as long as its numbers do.
 // Pages are drawn until all questions are found and closed; later pages are only read. rest: where they begin, when the file goes on with something that looks like a key.
 // from, to, tail: the pages of one exam in a file with several, and where the shared key begins. head, stop: the place, from 0, of the first line of this exam on page "from" and of the next one on page "to", when they are not at the top.
-// style: how the questions are marked, see question-lines.js. count: how many there are, when that is known already.
+// heads: the lines where a question starts, see question-lines.js. count: how many there are, when that is known already. seen: what a closer look at some pages found, see lookCloser.
 // number: which exam this is in a key for several; without tail the whole file is that key. after: { part, found, n } of the pages read before, n: the last number, when more photos are added. asKey: an answer file, only its marks matter.
 // below: with asKey, how far down page "from" the key begins, 0 to 1. The caller of a key calls close(); until then enlarge(sheet, zoom, box) draws a part of a page again.
-export async function readPaper(file, official, onProgress = () => {}, { from = 1, to = Infinity, tail = Infinity, head = null, stop = null, below = 0, number = null, after = null, asKey = false, style = 'cau', count = 0 } = {}) {
+export async function readPaper(file, official, onProgress = () => {}, { from = 1, to = Infinity, tail = Infinity, head = null, stop = null, below = 0, number = null, after = null, asKey = false, heads = null, count = 0, seen = null } = {}) {
   const parts = Object.fromEntries(PART_ORDER.map((p) => [p, { ...official[p] }]));
   const wantedNow = () => count || PART_ORDER.reduce((sum, p) => sum + parts[p].count, 0);
   let wanted = wantedNow();
   let part = after?.part;
+  const looks = new Map();          // seen, and the pages in pictures as they were read before
+  let starts = asKey || (!seen && Array.isArray(file)) ? [] : !seen && heads;
+  if (!starts) {
+    const all = await knownPages(file, seen);
+    starts = findHeads(all.map((p) => p.lines)).heads;
+    if (seen) all.forEach((p, i) => { if ('isPicture' in p) looks.set(i + 1, p.isPicture ? { ...p, lines: withHeads(p.lines, starts[i]) } : p); });
+  }
   const doc = await openPaper(file, asKey ? KEY_WIDTH : PAGE_WIDTH);
   let blind = false;       // a picture whose text could not be read
   let pictures = 0;
@@ -333,14 +402,13 @@ export async function readPaper(file, official, onProgress = () => {}, { from = 
   let closed = false;
   const passes = [];       // a key can go through all questions twice, first the answers and then the solutions
   const ahead = new Map();        // page number -> photos that are read while the ones before them are
-  const relabel = labeller(style);
   const isMine = examFilter(number);
   // Where the lines of another exam begin.
   const endAt = (line, sheet) => { if (marks.length) marks.push({ page: pages.length - 1, y: gapAbove(line, sheet), kind: 'end', isSection: true }); };
   try {
     const total = Math.min(doc.count, MAX_TEXT_PAGES);
     const numbers = Array.from({ length: total }, (_, i) => i + 1).filter((n) => (n >= from && n <= to) || n >= tail);
-    const openEarly = async (n) => { const page = await doc.page(n); return { page, scan: page.items.length || !page.sharp ? null : scan(page, asKey).catch(() => null) }; };
+    const openEarly = async (n) => { const page = await doc.page(n); return { page, scan: page.items.length || !page.sharp || looks.has(n) ? null : scan(page, asKey).catch(() => null) }; };
     for (const [i, n] of numbers.entries()) {
       onProgress(i + 1, numbers.length);
       const early = await ahead.get(n);
@@ -348,12 +416,15 @@ export async function readPaper(file, official, onProgress = () => {}, { from = 
       const page = early?.page || await doc.page(n);
       // In a key the numbers that are formulas count as text, in the exam they are part of the pictures.
       const formulas = page.formulas?.() || [];
-      let lines = linesOf(asKey ? [...page.items, ...formulas] : page.items);
-      const isPicture = !lines.length && !!page.sharp;
-      if (!isPicture && !asKey && n < tail) lines = relabel(lines);
+      const own = linesOf(asKey ? [...page.items, ...formulas] : page.items);
+      const more = looks.get(n);
+      let lines = !more ? own : more.isPicture ? [] : more.lines.map((l) => ({ ...l }));
+      const isPicture = more ? more.isPicture : !lines.length && !!page.sharp;
+      if (!isPicture && !asKey && n < tail) lines = withHeads(lines, starts[n - 1]);
       let others = [];       // the lines where another exam begins
-      if (stop && n === to && lines[stop]) { others = [lines[stop]]; lines = lines.slice(0, stop); }
-      if (head && n === from) lines = lines.slice(head);
+      const placeOf = (at) => (more ? lines.findIndex((l) => l.y >= own[at]?.y) : at);       // a closer look adds lines
+      if (stop && n === to && lines[placeOf(stop)]) { others = [lines[placeOf(stop)]]; lines = lines.slice(0, placeOf(stop)); }
+      if (head && n === from) lines = lines.slice(placeOf(head));
       const isBelow = (l) => n > from || !below || l.y > below * page.height;
       lines = lines.filter(isBelow);
       if (number && (n >= tail || (asKey && tail === Infinity))) {
@@ -374,9 +445,9 @@ export async function readPaper(file, official, onProgress = () => {}, { from = 
       if (!isPicture && (!asKey || pages.length < 3 || found || lines.some((l) => QUESTION.test(l.text) || /(^|\s)[A-Da-d]\s*[.)]/.test(l.text)))) await page.draw(ctx);
       if (isPicture) {
         pictures += 1;
-        const own = early?.scan || scan(page, asKey);
+        const now = early?.scan || scan(page, asKey, more);
         for (const next of numbers.slice(i + 1, i + READERS)) if (!ahead.has(next)) ahead.set(next, openEarly(next).catch(() => null));
-        const read = setStraight(await own || await scan(page, asKey), canvas);
+        const read = setStraight(await now || await scan(page, asKey), canvas);
         ({ lines, rings } = read);
         lines = lines.filter(isBelow);
         blind ||= read.failed;
@@ -432,6 +503,11 @@ export async function readPaper(file, official, onProgress = () => {}, { from = 
     if (pictures) stopReading();
     for (const early of ahead.values()) early.then((e) => e?.scan).then((s) => { if (s) s.sharp.width = 0; });
     if (!asKey) doc.close();
+  }
+  // A number alone on its line, or without a sign behind it, only counts when it fits in the row of all numbers. The pictures are known now, so they are gone through once more.
+  if (pictures && !asKey && !seen && findHeads(pages.map((p) => p.lines)).heads.some((h, i) => [...h.keys()].some((at) => !QUESTION.test(pages[i].lines[at].text)))) {
+    freePages(pages);
+    return readPaper(file, official, onProgress, { from, to, tail, head, stop, below, number, after, heads, count, seen: new Map() });
   }
   if (passes.length) {
     // The first pass with more than a line or two under each question holds the solutions.

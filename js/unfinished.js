@@ -42,9 +42,9 @@ export const startUnfinished = (docs, photos, tries = 0) => quietly(async () => 
   });
 });
 
-// More of the same round: { photos }, { key } or { edits }, what the user typed and chose. Nothing happens when there is no round.
+// More of the same round: { photos }, { key }, { edits }, what the user typed and chose, or { seen }, what a closer look at the pages found. Nothing happens when there is no round.
 export const addUnfinished = (more) => quietly(async () => {
-  const ready = await Promise.all(Object.entries(more).map(async ([name, value]) => [name, name === 'edits' ? value : await pack(value)]));
+  const ready = await Promise.all(Object.entries(more).map(async ([name, value]) => [name, name === 'edits' || name === 'seen' ? value : await pack(value)]));
   await run('readwrite', (store) => { store.get('about').onsuccess = (e) => { if (e.target.result) ready.forEach(([name, value]) => store.put(value, name)); }; });
 });
 
@@ -62,6 +62,6 @@ export async function loadUnfinished() {
   const about = await aboutUnfinished();
   if (!about) return null;
   const read = (name) => quietly(() => run('readonly', (store) => store.get(name)));
-  const [docs, photos, key, edits] = await Promise.all(['docs', 'photos', 'key', 'edits'].map(read));
-  return { about, docs: unpack(docs), photos: unpack(photos), key: unpack(key), edits: edits || null };
+  const [docs, photos, key, edits, seen] = await Promise.all(['docs', 'photos', 'key', 'edits', 'seen'].map(read));
+  return { about, docs: unpack(docs), photos: unpack(photos), key: unpack(key), edits: edits || null, seen: seen || [] };
 }

@@ -113,7 +113,8 @@ function withoutRules(canvas) {
 const A = '[aăâáàảãạắằẳẵặấầẩẫậ]{1,2}';
 const QUESTION = new RegExp(`^(?:[^\\p{L}]*|(?:\\S{1,2}\\s+){0,2})[Cc]${A}u\\s*([\\dlI]{1,2})\\s*[.,:;)]\\s*`, 'u');
 const PART = new RegExp(`^[^\\p{L}]*PH${A}N\\s*([Il1|]{1,3}|[23])(?=[\\s.,:]|$)[.,:]?`, 'iu');
-export const fixStart = (text) => text.replace(QUESTION, (_, n) => `Câu ${n.replace(/[lI]/g, '1')}. `).replace(PART, (_, n) => `PHẦN ${/[23]/.test(n) ? n : 'I'.repeat(n.length)}.`);
+const STRAY = new RegExp(`^[^\\p{L}\\p{N}]+(?=[Cc]${A}u\\s*\\d)`, 'u');       // spots and the edge of a box before the number
+export const fixStart = (text) => text.replace(STRAY, '').replace(QUESTION, (_, n) => `Câu ${n.replace(/[lI]/g, '1')}. `).replace(PART, (_, n) => `PHẦN ${/[23]/.test(n) ? n : 'I'.repeat(n.length)}.`);
 
 // The words of one saved question, in no particular layout.
 export const readImageWords = (url) => withReader(async (reader) => {
@@ -157,11 +158,12 @@ export function tidyKey(lines) {
 }
 
 // asKey: an answer key, read as rows from edge to edge. rings: drawn around letters, left out so the letters can be read.
-export async function readLines(canvas, asKey = false, rings = []) {
+// asBlock: a second reading of a page takes it as one block of text, so it also sees lines that were left out as part of a figure.
+export async function readLines(canvas, asKey = false, rings = [], asBlock = asKey) {
   const copy = withoutRules(canvas);
   eraseRings(copy, rings);
   const { data } = await withReader(async (reader) => {
-    await reader.setParameters({ tessedit_pageseg_mode: asKey ? '6' : '3' });
+    await reader.setParameters({ tessedit_pageseg_mode: asBlock ? '6' : '3' });
     return reader.recognize(copy);
   });
   copy.width = 0;

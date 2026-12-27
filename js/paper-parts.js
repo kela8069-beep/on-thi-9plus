@@ -168,11 +168,19 @@ export function wholeParts(marks, parts, whole) {
 }
 
 // Whether a paper has no parts at all: multiple choice, true/false and short questions take turns under numbers that run on.
-export function areMixed(marks, kinds) {
+// told: the kinds by the answers under the questions, see key-solutions.js. Where those are known, one kind that comes back is enough.
+export function areMixed(marks, kinds, told = []) {
   const hasParts = marks.some((m, i) => ('heading' in m ? m.heading : m.part) > 0 || m.says || (i && m.n === 1));
-  const known = kinds.filter(Boolean);
-  const turns = known.filter((kind, i) => i && kind !== known[i - 1]).length;
-  return !hasParts && turns > Math.max(2, marks.length * 0.2);
+  const turnsOf = (list) => list.filter(Boolean).filter((kind, i, all) => i && kind !== all[i - 1]).length;
+  const isTold = told.filter(Boolean).length >= Math.max(3, marks.length * 0.8);
+  return !hasParts && (turnsOf(kinds) > Math.max(2, marks.length * 0.2) || (isTold && turnsOf(told) >= new Set(told.filter(Boolean)).size));
+}
+
+// The numbers that are missing in a row of questions without parts.
+export function lostNumbers(marks) {
+  const all = marks.map((m) => m.n);
+  if (!all.every((n, i) => n > (all[i - 1] || 0))) return [];
+  return Array.from({ length: all.at(-1) || 0 }, (_, i) => i + 1).filter((n) => !all.includes(n));
 }
 
 // Whether these questions are better taken one by one than as a paper: there are only a few, or their numbers go up and down.
