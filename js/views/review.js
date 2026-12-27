@@ -1,6 +1,7 @@
 // Goes through the due cards one at a time.
 import { isChosen } from '../chosen.js';
 import * as db from '../db.js';
+import { getLevels } from '../level.js';
 import { SUBJECTS, topicName } from '../exam-format.js';
 import { localDate, showDate } from '../dates.js';
 import { esc, toast, typeset } from '../html.js';
@@ -11,11 +12,13 @@ import { streakOf, studyDays } from '../progress.js';
 import { reviewQueue } from '../review-queue.js';
 import { afterReview } from '../schedule.js';
 import { isComplete, scoreQuestion } from '../scoring.js';
+import { bindStars, getStars, starButton } from '../star.js';
 
 export async function review(root, params, refresh) {
   const day = localDate();
-  const [cards, attempts, examDate, limit] = await Promise.all([db.all('cards'), db.all('attempts'), db.getSetting('examDate'), db.getSetting('dailyLimit')]);
-  const { now, later } = reviewQueue({ cards: cards.filter(isChosen), attempts, today: day, examDate, limit });
+  const [cards, attempts, examDate, limit, stars, levels] = await Promise.all([db.all('cards'), db.all('attempts'), db.getSetting('examDate'), db.getSetting('dailyLimit'), getStars(), getLevels()]);
+  const { now, later } = reviewQueue({ cards: cards.filter(isChosen), attempts, today: day, examDate, limit, stars, levels });
+  bindStars(root, stars);
   const extra = params.has('them');     // more than today's share, on request
   const queue = extra ? [...now, ...later].slice(0, limit) : now;
   const waiting = now.length + later.length - queue.length;
@@ -47,7 +50,7 @@ export async function review(root, params, refresh) {
     // The card may have been changed or deleted while this page waited in another tab.
     while (card && !(card = await db.get('cards', card.id))) { total -= 1; card = queue.shift(); }
     if (!card) { finish(); return; }
-    root.innerHTML = `<main class="inner narrow">${steps()}<p class="hint">Câu ${total - queue.length}/${total}. ${SUBJECTS[card.subject].name}, ${esc(topicName(card.subject, card.topic))}</p>
+    root.innerHTML = `<main class="inner narrow">${steps()}<div class="qhead"><p class="hint">Câu ${total - queue.length}/${total}. ${SUBJECTS[card.subject].name}, ${esc(topicName(card.subject, card.topic))}</p>${starButton(card.id, stars.has(card.id), 'Câu khó')}</div>
       <article class="paper${marks.length ? ' next' : ''}">${cardFront(card)}<form id="answer">${card.question ? answerInputs(card.question, null) : '<p class="hint">Làm ra giấy trước, rồi mở đáp án.</p>'}</form>
       <div id="after"><button class="btn" id="show">${card.question ? 'Kiểm tra' : 'Xem đáp án'}</button></div></article></main>`;
     typeset(root);

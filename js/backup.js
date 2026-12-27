@@ -7,6 +7,7 @@ import { SUBJECTS } from './exam-format.js';
 import { getLevels, isLevel } from './level.js';
 import { checkPack } from './pack.js';
 import { gradeWaiting } from './runs.js';
+import { isStar } from './star.js';
 
 const BACKUP_FORMAT = 'on-thi-9plus-backup/1';
 
@@ -32,6 +33,7 @@ async function importBackup(data) {
 
   const theirs = new Map((data.settings || []).filter((s) => s?.id).map((s) => [s.id, s]));
   const settings = ['examDate', 'target', 'dailyLimit', 'subjects'].map((id) => theirs.get(id)).filter((s) => s && (s.id !== 'subjects' || cleanSubjects(s.value).length) && isNewer(s, settingsHere.get(s.id), 'at'));
+  settings.push(...[...theirs.values()].filter((s) => isStar(s) && isNewer(s, settingsHere.get(s.id), 'at')));
   const levels = theirs.get('levels');
   const chosen = Object.fromEntries(Object.entries(levels?.value || {}).filter(([, v]) => isLevel(v)));
   if (Object.keys(chosen).length) {

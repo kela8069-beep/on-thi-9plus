@@ -13,6 +13,8 @@
   --red-bg: #fdecee;
   --green: #12693f;
   --green-bg: #e6f5ec;
+  --star: #ffc93c;
+  --star-line: #8a6100;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -28,6 +30,8 @@
     --red-bg: #3a1a24;
     --green: #7fd6a6;
     --green-bg: #17352a;
+    --star: #ffd45e;
+    --star-line: #ffd45e;
   }
 }
 * { box-sizing: border-box; min-width: 0; }
@@ -111,7 +115,7 @@ input[type=radio], input[type=checkbox] { accent-color: var(--violet); width: 20
 .runbar time.low { color: var(--red); }
 .runbar time.paused { opacity: .5; }
 .desk { display: grid; gap: 20px; padding: 20px 16px 40px; }
-.paper .qhead { display: flex; gap: 12px; align-items: baseline; margin-bottom: 12px; }
+.paper .qhead { margin-bottom: 12px; }
 .qhead h1 { flex: none; font-size: 26px; white-space: nowrap; }
 .qhead p { color: var(--soft); }
 .stem { font-size: 17px; }
@@ -152,6 +156,23 @@ fieldset { border: 0; margin: 0; padding: 0; }
 .sheet .unsure { background: var(--red-bg); border-color: var(--red); color: var(--red); }
 .sheet [aria-current] { outline: 3px solid var(--ink); outline-offset: 1px; }
 
+/* The star on a hard question */
+.star { display: inline-flex; flex: none; white-space: nowrap; align-items: center; justify-content: center; gap: 6px; min-width: 44px; min-height: 44px; padding: 0 6px; border: 0; border-radius: 8px; background: none; color: var(--soft); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.star-icon { flex: none; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.star[aria-pressed="true"] { color: var(--star-line); }
+.star[aria-pressed="true"] .star-icon { fill: var(--star); }
+.about-star { display: flex; gap: 8px; align-items: center; margin-top: 14px; }
+.about-star .star-icon { color: var(--star-line); fill: var(--star); }
+.pick-list .star-icon { width: 18px; height: 18px; vertical-align: -3px; color: var(--star-line); fill: var(--star); }
+.qa > summary > .star { margin-right: -8px; }
+.qhead { display: flex; gap: 12px; align-items: baseline; }
+.qhead .star { align-self: flex-start; margin: -11px -6px 0 auto; }
+.marks { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.marks .star { margin-right: -6px; }
+.sheet button { position: relative; }
+.sheet .star-icon { display: none; position: absolute; top: 1px; right: 1px; width: 16px; height: 16px; fill: var(--star); stroke: #5c4100; }
+.sheet .starred .star-icon { display: block; }
+
 /* Results, mistake book, topics */
 .mark { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; }
 .mark .big { font-size: clamp(60px, 18vw, 96px); font-weight: 800; line-height: 1; color: var(--red); font-variant-numeric: tabular-nums; }
@@ -161,6 +182,7 @@ fieldset { border: 0; margin: 0; padding: 0; }
 .parts { width: 100%; border-collapse: collapse; font-size: 15px; }
 .parts th { text-align: left; font-size: 14px; color: var(--soft); font-weight: 600; }
 .parts th, .parts td { padding: 9px 8px 9px 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.parts.short th, .parts.short td { overflow-wrap: normal; }
 .parts .lost { color: var(--red); font-weight: 600; }
 .qa { border-bottom: 1px solid var(--line); }
 .qa > summary { display: flex; gap: 12px; align-items: center; min-height: 56px; padding: 10px 0; cursor: pointer; list-style: none; }

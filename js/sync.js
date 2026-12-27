@@ -8,6 +8,7 @@ import { SUBJECTS } from './exam-format.js';
 import { SyncError, blobSha, findRepo, gitHub } from './git-hub.js';
 import { checkPack } from './pack.js';
 import { gradeWaiting } from './runs.js';
+import { isStar, isStarId } from './star.js';
 import { storeList } from './store.js';
 import { planSync } from './sync-plan.js';
 
@@ -20,12 +21,13 @@ const AFTER_CHANGE = 15000;
 const BETWEEN_LOOKS = 120000;
 const TRIES = 4;
 
+const isShareable = (s) => SETTINGS.includes(s?.id) || isStar(s);
 const stampOf = { packs: (p) => p.updatedAt || 0, attempts: (a) => a.updatedAt || a.finishedAt || 0, cards: (c) => c.updatedAt || 0, settings: (s) => s.at || 0 };
-const isShared = { packs: (p) => p.updatedAt > 0 && !isDaily(p), attempts: () => true, cards: () => true, settings: (s) => SETTINGS.includes(s.id) && s.at > 0 };
+const isShared = { packs: (p) => p.updatedAt > 0 && !isDaily(p), attempts: () => true, cards: () => true, settings: (s) => isShareable(s) && s.at > 0 };
 const pathOf = { packs: () => PACK_LIST, attempts: (a) => `bai-lam/${/^\d{4}-\d\d/.exec(a.on || '')?.[0] || 'khac'}.json`, cards: () => 'cau-sai.json', settings: () => 'cai-dat.json' };
 const storeOf = (key) => key.slice(0, key.indexOf('/'));
 const idOf = (key) => key.slice(key.indexOf('/') + 1);
-const fits = { attempts: (a) => Object.hasOwn(SUBJECTS, a?.subject) && Array.isArray(a.answers), cards: (c) => Object.hasOwn(SUBJECTS, c?.subject), settings: (s) => SETTINGS.includes(s?.id), packs: (p) => p?.at > 0 };
+const fits = { attempts: (a) => Object.hasOwn(SUBJECTS, a?.subject) && Array.isArray(a.answers), cards: (c) => Object.hasOwn(SUBJECTS, c?.subject), settings: isShareable, packs: (p) => p?.at > 0 };
 const packFile = async (id) => `de/${/^[\w-]{1,80}$/.test(id) ? id : `x-${await blobSha(id)}`}.json`;
 const isPicture = (v) => typeof v === 'string' && v.startsWith('data:image/');
 
@@ -282,7 +284,7 @@ export async function startSync(changed) {
   let looked = 0;
   const look = () => { looked = Date.now(); return syncNow(); };
   db.onWrite(async (store, ids) => {
-    if (store === 'settings' && !ids.some((id) => SETTINGS.includes(id))) return;
+    if (store === 'settings' && !ids.some((id) => SETTINGS.includes(id) || isStarId(id))) return;
     flag.dirty = true;
     clearTimeout(timer);
     timer = setTimeout(look, AFTER_CHANGE);

@@ -32,6 +32,8 @@ const told = async (write, touched, quiet) => {
 };
 
 export const all = (store) => run(store, 'readonly', (tx) => tx.objectStore(store).getAll());
+// The records whose id begins with these letters
+export const startingWith = (store, start) => run(store, 'readonly', (tx) => tx.objectStore(store).getAll(IDBKeyRange.bound(start, `${start}\uffff`)));
 export const get = (store, id) => run(store, 'readonly', (tx) => tx.objectStore(store).get(id));
 export const put = (store, record) => told(run(store, 'readwrite', (tx) => tx.objectStore(store).put(record)), [[store, [record.id]]]);
 export const remove = (store, id) => told(run(store, 'readwrite', (tx) => tx.objectStore(store).delete(id)), [[store, [id]]]);

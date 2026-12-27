@@ -2,7 +2,7 @@ import { isDaily } from './daily.js';
 import { PART_ORDER, SUBJECT_IDS } from './exam-format.js';
 import { addDays, daysBetween } from './dates.js';
 import { hasExtraTime } from './exam-time.js';
-import { LEVEL_IDS, isSlow, keyOf, rateExam, shiftLevel } from './level.js';
+import { LEVEL_IDS, keyOf, rateExam, shiftLevel } from './level.js';
 import { isSolved } from './pack.js';
 import { outOfTen, round2 } from './scoring.js';
 
@@ -31,10 +31,11 @@ function recentAnswers(attempts, subject, today) {
 function groupLosses(answers, key) {
   const groups = new Map();
   for (const a of answers) {
-    const g = groups.get(a[key]) || { id: a[key], lost: 0, max: 0, count: 0 };
+    const g = groups.get(a[key]) || { id: a[key], lost: 0, max: 0, count: 0, ms: 0, expectedMs: 0 };
     g.lost += a.max - a.points;
     g.max += a.max;
     g.count += 1;
+    if (a.ms && a.expectedMs) { g.ms += a.ms; g.expectedMs += a.expectedMs; }
     groups.set(a[key], g);
   }
   return [...groups.values()].map((g) => ({ ...g, lost: round2(g.lost), max: round2(g.max) }));
@@ -76,15 +77,4 @@ export function lossesByLevel(attempts, subject, today, levels = {}) {
     if (whole && a.ms) { whole.count += 1; whole.ms += a.ms; }
   }
   return [...groups.values()].filter((g) => g.max).map((g) => ({ ...g, lost: round2(g.lost), max: round2(g.max) }));
-}
-
-// Questions whose latest answer was wrong, unsure or slow: most points lost first, then slowest.
-export function hardForMe(attempts, subject) {
-  const latest = new Map();
-  for (const attempt of [...real(attempts)].filter((a) => !subject || a.subject === subject).sort((a, b) => a.finishedAt - b.finishedAt)) {
-    for (const a of attempt.answers) if (a.packId) latest.set(keyOf(a.packId, a.questionId), a);
-  }
-  return [...latest].map(([key, a]) => ({ key, ...a, wrong: a.points < a.max, slow: isSlow(a) }))
-    .filter((a) => a.wrong || a.slow || a.unsure)
-    .sort((a, b) => (b.max - b.points) - (a.max - a.points) || (b.expectedMs ? b.ms / b.expectedMs : 0) - (a.expectedMs ? a.ms / a.expectedMs : 0));
 }

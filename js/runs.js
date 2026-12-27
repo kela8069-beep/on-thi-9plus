@@ -5,8 +5,9 @@ import { localDate } from './dates.js';
 import { LEVELS, expectedMs, getLevels, keyOf, ownLevel, splitByLevel } from './level.js';
 import { rightAnswer } from './paper-work.js';
 import { forgetClock, timeTaken } from './run-clock.js';
-import { firstStep } from './schedule.js';
+import { packCard, starCard } from './card.js';
 import { isBlank, round2, scoreQuestion } from './scoring.js';
+import { getStars } from './star.js';
 
 export const getRun = () => db.getSetting('run');
 export const saveRun = (run) => db.setSetting('run', run);
@@ -27,13 +28,16 @@ export async function startExam(pack, minutes) {
   await saveRun(run);
 }
 
+// What the ranking can choose: questions with a star, all that gave trouble, or these and new ones like those the user often misses.
+const PERSONAL = { star: (r) => r.starred, missed: (r) => r.isHard, mine: (r) => r.isHard || r.isLikely };
+
 // Questions without an answer are included: the work on them is kept and scored later (gradeWaiting).
-// parts: the kinds of question, all when it is empty. level: a number, "hard" for 3 and 4, or "mine" for the ones that are hard for this user.
-export function pickQuestions(packs, { subject, parts = [], topic, level }, { levels = {}, personal = new Set() } = {}) {
+// parts: the kinds of question, all when it is empty. level: a number, "hard" for 3 and 4, or one of PERSONAL. rank: see rank.js.
+export function pickQuestions(packs, { subject, parts = [], topic, level }, { levels = {}, rank = null } = {}) {
   const fits = (packId, question) => {
     if (!level) return true;
     const key = keyOf(packId, question.id);
-    if (level === 'mine') return personal.has(key);
+    if (Object.hasOwn(PERSONAL, level)) return !!rank && PERSONAL[level](rank.of(key, question));
     const own = levels[key] || ownLevel(question);
     return level === 'hard' ? own >= 3 : own === Number(level);
   };
@@ -54,21 +58,31 @@ function shuffle(list) {
   return out;
 }
 
-// The questions of one round, by chance. Two kinds give half each, one after the other as in an exam; what one lacks comes from the other.
-export function drawQuestions(found, parts, count) {
-  const mixed = shuffle(found);
-  if (parts.length !== 2) return mixed.slice(0, count);
+// By chance, but a question that is hard for this user comes sooner: with hardestFirst always, else more often. What was done today comes last.
+const inTurn = (rank, hardestFirst) => (found) => {
+  const turns = new Map(found.map((f) => {
+    const { score, isToday } = rank.of(keyOf(f.packId, f.question.id), f.question);
+    return [f, (isToday ? 0 : 1) + (hardestFirst ? score : Math.random() ** (1 / (score + 0.1)))];
+  }));
+  return shuffle(found).sort((a, b) => turns.get(b) - turns.get(a));
+};
+
+// The questions of one round. Two kinds give half each, one after the other as in an exam; what one lacks comes from the other.
+export function drawQuestions(found, parts, count, order = shuffle) {
+  const mixed = order(found);
+  if (parts.length !== 2) return shuffle(mixed.slice(0, count));
   const [first, second] = parts.map((part) => mixed.filter((f) => f.question.part === part));
   const share = Math.max(Math.ceil(count / 2), count - second.length);
   const taken = first.slice(0, share);
-  return [...taken, ...second.slice(0, count - taken.length)];
+  return [...shuffle(taken), ...shuffle(second.slice(0, count - taken.length))];
 }
 
-export async function startPractice(packs, filter, count, context, minutes) {
+export async function startPractice(packs, filter, count, context = {}, minutes) {
   const { subject, parts = [], topic, level } = filter;
-  const found = drawQuestions(pickQuestions(packs, filter, context), parts, count);
+  const order = context.rank ? inTurn(context.rank, Object.hasOwn(PERSONAL, level || '')) : shuffle;
+  const found = drawQuestions(pickQuestions(packs, filter, context), parts, count, order);
   if (!found.length) return false;
-  const what = topic ? SUBJECTS[subject].topics[topic] : { mine: 'Câu khó với bạn', hard: 'Câu 8+ và 9+' }[level] || (level ? `Câu ${LEVELS[level].toLowerCase()}` : '');
+  const what = topic ? SUBJECTS[subject].topics[topic] : { mine: 'Câu khó với bạn', missed: 'Câu khó với bạn', star: 'Câu có sao', hard: 'Câu 8+ và 9+' }[level] || (level ? `Câu ${LEVELS[level].toLowerCase()}` : '');
   const kinds = parts.map((p) => PARTS[p]).join(' và ');
   await saveRun(newRun({
     kind: 'practice', subject, title: [what, kinds].filter(Boolean).join(', ') || 'Luyện tổng hợp', packId: null, full: false,
@@ -81,25 +95,24 @@ const sumOf = ({ subject, sample }, answers) => ({
   subject, sample: !!sample, answers, score: round2(answers.reduce((s, a) => s + a.points, 0)), max: round2(answers.reduce((s, a) => s + a.max, 0)),
 });
 
-// Scores each answer and makes a mistake card for every missed or unsure one. today: the day the cards count from.
+// Scores each answer and makes a mistake card for every missed or unsure one, and for a right one with a star. today: the day the cards count from.
 async function markItems(run, items, today) {
-  const now = Date.now();
-  const levels = await getLevels();
-  const existing = new Map((await db.all('cards')).map((c) => [c.id, c]));
+  const [levels, stars, saved] = await Promise.all([getLevels(), getStars(), db.all('cards')]);
+  const existing = new Map(saved.map((c) => [c.id, c]));
   const cards = [];
   // A question can have a subject of its own, when its exam was moved to another one while the set was open.
   const answers = items.map(({ packId, question, answer, unsure, ms, subject = run.subject }) => {
     const { points, max, correct } = scoreQuestion(subject, question, answer);
     const cardId = keyOf(packId, question.id);
+    const old = existing.get(cardId);
+    const from = { packId, sample: run.sample, subject, question };
     if (!correct || unsure) {
-      const old = existing.get(cardId);
       cards.push({
-        id: cardId, packId, sample: !!run.sample, subject, topic: question.topic, part: question.part, question,
-        note: old?.note || '', noteImages: old?.noteImages || [], wrong: correct ? old?.wrong || null : { answer: answer ?? null, on: today }, history: [...(old?.history || []), ...(old && !correct ? [{ on: today, correct: false, inRun: true }] : [])], createdOn: old?.createdOn || today,
+        ...packCard(from, today), note: old?.note || '', noteImages: old?.noteImages || [], createdOn: old?.createdOn || today,
+        wrong: correct ? old?.wrong || null : { answer: answer ?? null, on: today }, history: [...(old?.history || []), ...(old && !correct ? [{ on: today, correct: false, inRun: true }] : [])],
         reason: correct ? 'chua-chac' : isBlank(question, answer) && run.kind !== 'practice' ? 'het-gio' : old?.reason || null,
-        ...firstStep(today), updatedAt: now,
       });
-    }
+    } else if (stars.has(cardId) && !old) cards.push(starCard(from, today));
     return { packId, questionId: question.id, topic: subject === run.subject ? question.topic : null, part: question.part, answer, unsure: !!unsure, points, max,
       ms: ms || 0, level: ownLevel(question), expectedMs: expectedMs(subject, question, levels[cardId]), split: splitByLevel(subject, question, answer) };
   });

@@ -6,6 +6,8 @@ import { ask, esc, num } from '../html.js';
 import { aboutUnfinished } from '../unfinished.js';
 import { askExamTime } from '../exam-time.js';
 import { LEVELS, getLevels, rateExam } from '../level.js';
+import { rankFor } from '../rank.js';
+import { getStars } from '../star.js';
 import { averageScore, planToday } from '../stats.js';
 import { hasReason } from '../card.js';
 import { reviewQueue } from '../review-queue.js';
@@ -19,12 +21,12 @@ import { paperRow } from './news.js';
 
 export async function today(root) {
   const day = localDate();
-  const [allPacks, allAttempts, allCards, run, examDate, target, lastBackup, levels, limit, reminder, inkedOn] = await Promise.all([
-    db.all('packs'), db.all('attempts'), db.all('cards'), getRun(), db.getSetting('examDate'), db.getSetting('target'), db.getSetting('lastBackup'), getLevels(), db.getSetting('dailyLimit'), db.getSetting('reminder'), db.getSetting('inkedOn'),
+  const [allPacks, allAttempts, allCards, run, examDate, target, lastBackup, levels, limit, reminder, inkedOn, stars] = await Promise.all([
+    db.all('packs'), db.all('attempts'), db.all('cards'), getRun(), db.getSetting('examDate'), db.getSetting('target'), db.getSetting('lastBackup'), getLevels(), db.getSetting('dailyLimit'), db.getSetting('reminder'), db.getSetting('inkedOn'), getStars(),
   ]);
   const [packs, attempts, cards] = [allPacks, allAttempts, allCards].map((list) => list.filter(isChosen));
   const subjects = chosenIds();
-  const { now: due, later, done, final } = reviewQueue({ cards, attempts, today: day, examDate, limit });
+  const { now: due, later, done, final } = reviewQueue({ cards, attempts, today: day, examDate, limit, stars, levels });
   const { weak, exam } = planToday({ packs, attempts, today: day, levels });
   const sum = totalNow(scoreDays(attempts, subjects), day, subjects);
   const moved = sum.change ? `, ${sum.change > 0 ? 'tăng' : 'giảm'} ${num(Math.abs(sum.change))} ${sum.since ? `từ ${showDate(sum.since)}` : 'trong 7 ngày'}` : '';
@@ -110,7 +112,8 @@ export async function today(root) {
   refreshNews().then(drawNews).catch((e) => console.warn('New papers were not read:', e.message));
 
   root.querySelector('#weak')?.addEventListener('click', async () => {
-    await startPractice(packs.filter((p) => !p.sample), { subject: weak.subject, topic: weak.id }, 10);
+    const rank = rankFor(weak.subject, { attempts, cards, stars, levels, today: day });
+    await startPractice(packs.filter((p) => !p.sample), { subject: weak.subject, topic: weak.id }, 10, { levels, rank });
     location.hash = '#/lam';
   });
   root.querySelector('#exam')?.addEventListener('click', async () => {

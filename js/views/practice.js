@@ -1,11 +1,12 @@
 import { chosenIds, shownSubjects, subjectOf } from '../chosen.js';
 import * as db from '../db.js';
+import { localDate } from '../dates.js';
 import { PARTS, PART_ORDER, SUBJECTS, isFullExam, minutesFor } from '../exam-format.js';
 import { ask, esc, num, options, pickSubject, toast } from '../html.js';
 import { TIME_ERROR, askExamTime, limitField, readLimit } from '../exam-time.js';
 import { importFile } from '../backup.js';
-import { LEVELS, getLevels, rateExam } from '../level.js';
-import { hardForMe } from '../stats.js';
+import { LEVELS, getLevels, keyOf, rateExam } from '../level.js';
+import { rankFor } from '../rank.js';
 import { getRun, pickQuestions, startExam, startPractice } from '../runs.js';
 import { outOfTen } from '../scoring.js';
 import { isDaily } from '../daily.js';
@@ -15,6 +16,7 @@ import { savedNews, unseenPapers } from '../news.js';
 import { isSolved } from '../pack.js';
 import { hasScore } from '../history.js';
 import { sharePack } from '../share.js';
+import { getStars } from '../star.js';
 
 const PAIRS = PART_ORDER.flatMap((a, i) => PART_ORDER.slice(i + 1).map((b) => [`${a} ${b}`, `${PARTS[a]} + ${PARTS[b]}`]));
 const SORTS = { moi: 'Mới nhập', de: 'Dễ đến khó', kho: 'Khó đến dễ' };
@@ -22,7 +24,7 @@ const SORTS = { moi: 'Mới nhập', de: 'Dễ đến khó', kho: 'Khó đến d
 export async function practice(root, params, refresh) {
   const subject = subjectOf(params);
   const sort = SORTS[params.get('xep')] ? params.get('xep') : 'moi';
-  const [allPacks, attempts, run, levels] = await Promise.all([db.all('packs'), db.all('attempts'), getRun(), getLevels()]);
+  const [allPacks, attempts, cards, run, levels, stars] = await Promise.all([db.all('packs'), db.all('attempts'), db.all('cards'), getRun(), getLevels(), getStars()]);
   const fresh = (await unseenPapers(await savedNews())).filter((i) => i.subject === subject).length;
   const packs = allPacks.filter((p) => p.subject === subject).sort((a, b) => b.addedAt - a.addedAt);
   const allExams = packs.filter((p) => !isDaily(p));
@@ -37,7 +39,15 @@ export async function practice(root, params, refresh) {
     const score = (p) => rating.get(p.id)?.score ?? (sort === 'de' ? Infinity : -Infinity);
     exams.sort((a, b) => (score(a) === score(b) ? 0 : sort === 'de' ? score(a) - score(b) : score(b) - score(a)));
   }
-  const context = { levels, personal: new Set(hardForMe(attempts, subject).map((a) => a.key)) };
+  const rank = rankFor(subject, { attempts, cards, stars, levels, today: localDate() });
+  const context = { levels, rank };
+  // What the personal choices hold, or how to get some.
+  const aboutChoice = { star: () => '', mine: (found) => {
+    const known = found.filter((f) => rank.of(keyOf(f.packId, f.question.id), f.question).isHard).length;
+    const groups = [[known, 'câu từng sai, chưa chắc, làm chậm hoặc có sao'], [found.length - known, 'câu mới thuộc chuyên đề, dạng câu bạn hay sai']].filter(([n]) => n);
+    return ` ${groups.length > 1 ? `Gồm ${groups.map((g) => g.join(' ')).join(' và ')}` : `Đây là ${found.length > 1 ? 'các ' : ''}${groups[0][1]}`}. Câu khó nhất được chọn trước.`;
+  } };
+  const noChoice = { star: 'Chưa có câu nào gắn sao. Bấm ngôi sao ở câu khó khi làm bài hoặc khi xem đáp án.', mine: 'Chưa có câu nào khó với bạn. Làm thêm đề để app biết bạn hay sai ở đâu.' };
 
   root.innerHTML = `<main class="inner">
     <div class="head"><h1>Luyện đề</h1><div class="row">
@@ -53,7 +63,7 @@ export async function practice(root, params, refresh) {
         <form id="drill" class="filters">
           <label class="field">Chuyên đề<select name="topic"><option value="">Tất cả</option>${options(Object.entries(SUBJECTS[subject].topics))}</select></label>
           <label class="field">Dạng câu<select name="part"><option value="">Tất cả</option>${options([...Object.entries(PARTS), ...PAIRS])}</select></label>
-          <label class="field">Độ khó<select name="level"><option value="">Tất cả</option>${options([['mine', 'Khó với bạn'], ['hard', '8+ và 9+'], ...Object.entries(LEVELS)])}</select></label>
+          <label class="field">Độ khó<select name="level"><option value="">Tất cả</option>${options([['mine', 'Khó với bạn'], ['star', 'Có sao'], ['hard', '8+ và 9+'], ...Object.entries(LEVELS)])}</select></label>
           <label class="field">Số câu<select name="count">${options(['5', '10', '20', '30', '40'].map((n) => [n, n]), '10')}</select></label>
           ${limitField}
           <button class="btn">Bắt đầu</button>
@@ -91,10 +101,11 @@ export async function practice(root, params, refresh) {
     const count = () => {
       const found = pickQuestions(packs, filter(), context);
       const n = found.length;
+      const { level } = filter();
       const open = found.filter((f) => f.question.unsolved).length;
       const { parts } = filter();
       const each = parts.length > 1 ? `: ${parts.map((p) => `${found.filter((f) => f.question.part === p).length} ${PARTS[p]}`).join(', ')}` : '';
-      root.querySelector('#found').textContent = n ? `${n < Number(drill.count.value) ? 'Chỉ có' : 'Có'} ${n} câu phù hợp${each}${open ? `, trong đó ${open} câu chưa có đáp án` : ''}.` : 'Chưa có câu nào phù hợp.';
+      root.querySelector('#found').textContent = n ? `${n < Number(drill.count.value) ? 'Chỉ có' : 'Có'} ${n} câu phù hợp${each}${open ? `, trong đó ${open} câu chưa có đáp án` : ''}.${aboutChoice[level]?.(found) ?? (attempts.some((a) => a.subject === subject) ? ' App ưu tiên câu khó với bạn.' : '')}` : noChoice[level] || 'Chưa có câu nào phù hợp.';
       drill.querySelector('button').disabled = !n;
     };
     drill.addEventListener('change', count);

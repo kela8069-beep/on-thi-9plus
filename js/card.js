@@ -6,7 +6,7 @@ import { cleanText } from './clean-text.js';
 import { newId } from './db.js';
 import { PARTS } from './exam-format.js';
 import { esc, figure, rich } from './html.js';
-import { levelOf } from './level.js';
+import { keyOf, levelOf } from './level.js';
 import { rightAnswer, showAnswer } from './paper-work.js';
 import { answerReview, questionBody, saidText } from './question.js';
 import { firstStep } from './schedule.js';
@@ -17,6 +17,15 @@ export const cardFrom = (q, { subject, from, day }) => ({
   answer: q.unsolved ? '' : `Đáp án: ${showAnswer(q.part, rightAnswer(q))}`, answerImage: q.explainImage || null, mine: '',
   topic: q.topic, level: levelOf(q), guessed: q.topic === 'khac' ? ['topic'] : [], reason: null, note: '', noteImages: [], updatedAt: Date.now(),
 });
+
+// A card for a question of an exam in the app.
+export const packCard = ({ packId, sample, subject, question }, day) => ({
+  id: keyOf(packId, question.id), packId, sample: !!sample, subject, topic: question.topic, part: question.part, question,
+  note: '', noteImages: [], wrong: null, history: [], createdOn: day, reason: null, ...firstStep(day), updatedAt: Date.now(),
+});
+// The same for a question that was answered right and has a star, as the right answer can have been luck. byStar: nothing else speaks for this card.
+export const starCard = (from, day) => ({ ...packCard(from, day), reason: 'chua-chac', byStar: true });
+export const isOnlyStar = (card) => !!card.byStar && card.reason === 'chua-chac' && !card.note && !card.noteImages?.length && !card.history?.length;
 
 // Added by the user and still without an answer.
 export const isWaiting = (card) => !card.question && !card.answer && !card.answerImage;

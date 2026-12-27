@@ -45,7 +45,8 @@ import { countAs } from '../js/word-file.js';
 import { toMathML } from '../js/word-math.js';
 import { cutSolutions, gapAbove, kindOf, linesOf, readKeyFile, readPaper } from '../js/paper-pages.js';
 import { takeMarkedOptions } from '../js/marked-options.js';
-import { averageScore, hardForMe, lossesByLevel, lossesByTopic, planToday } from '../js/stats.js';
+import { rankFor, troubleOf } from '../js/rank.js';
+import { averageScore, lossesByLevel, lossesByTopic, planToday } from '../js/stats.js';
 
 const lines = [];
 let failed = 0;
@@ -139,12 +140,37 @@ const timed = [
   { kind: 'exam', subject: 'toan', on: '2027-01-01', finishedAt: 1, answers: [at('a', 0), at('b', 0), at('c', 0.25, { ms: 200000 }), at('d', 0.25)] },
   { kind: 'practice', subject: 'toan', on: '2027-01-02', finishedAt: 2, answers: [at('b', 0.25)] },
 ];
-is('hard for me: latest answer counts', hardForMe(timed, 'toan').map((a) => a.key), ['p/a', 'p/c']);
+const rankOf = (list, more = {}) => rankFor('toan', { attempts: list, today: '2027-01-03', ...more });
+const hardOf = (rank, ...names) => names.map((id) => rank.of(`p/${id}`, { topic: 'day-so', part: 'choice', level: 2 })).filter((r) => r.isHard).sort((a, b) => b.score - a.score).map((r) => r.key);
+is('hard for me: latest answer counts', hardOf(rankOf(timed), 'a', 'b', 'c', 'd', 'new'), ['p/a', 'p/c']);
+is('a star makes a right answer hard, first of all', hardOf(rankOf(timed, { stars: new Set(['p/d']) }), 'a', 'b', 'c', 'd'), ['p/d', 'p/a', 'p/c']);
+is('trouble: wrong, doubt, time', [[0, 60000], [0, 180000], [0.25, 60000], [0.25, 180000], [0.25, 60000, { unsure: true }]].map(([points, ms, more]) => troubleOf(at('x', points, { ms, ...more }))), [0.75, 1, 0, 0.25, 0.375]);
+is('paper without times', troubleOf({ points: 0, max: 0.25, ms: 0 }), 0.75);
+{
+  // Twenty questions, the ones of "este" in true/false go wrong
+  const set = (on, finishedAt, list) => ({ kind: 'exam', subject: 'hoa', on, finishedAt, answers: list.map(([id, topic, part, points, more]) => ({ packId: 'h', questionId: id, topic, part, level: 2, points, max: 1, ms: 50000, expectedMs: 50000, ...more })) });
+  const many = (topic, part, n, points, more) => Array.from({ length: n }, (_, i) => [`${topic}-${part}-${i}`, topic, part, points(i), more]);
+  const first = set('2027-01-01', 1, [...many('ester-lipid', 'truefalse', 5, (i) => (i ? 0 : 1)), ...many('ester-lipid', 'choice', 5, () => 1), ...many('polime', 'truefalse', 5, () => 1), ...many('polime', 'choice', 5, () => 1)]);
+  const rank = (list, more = {}) => rankFor('hoa', { attempts: list, today: '2027-01-02', ...more });
+  const fresh = (r, topic, part, level = 2) => r.of('h/new', { topic, part, level });
+  const one = rank([first]);
+  const scores = [['ester-lipid', 'truefalse'], ['ester-lipid', 'choice'], ['polime', 'truefalse'], ['polime', 'choice']].map(([t, p]) => fresh(one, t, p).score);
+  is('new question: topic and kind often missed come first', [scores[0] > 2 * scores[1], scores[0] > 2 * scores[2], scores[1] > scores[3], scores[2] > scores[3]], [true, true, true, true]);
+  is('new question: harder level, harder for me', [1, 2, 3, 4].map((l) => fresh(one, 'ester-lipid', 'truefalse', l).score).every((s, i, all) => !i || s > all[i - 1]), true);
+  is('new question like the missed ones is hard for me', [fresh(one, 'ester-lipid', 'truefalse', 3).isLikely, fresh(one, 'polime', 'choice', 3).isLikely, fresh(rank([]), 'ester-lipid', 'truefalse', 4).isLikely], [true, false, false]);
+  const of = (r, id = 'ester-lipid-truefalse-1') => r.of(`h/${id}`, { topic: 'ester-lipid', part: 'truefalse', level: 2 });
+  const again = (points, more) => set('2027-01-02', 2, [['ester-lipid-truefalse-1', 'ester-lipid', 'truefalse', points, more]]);
+  is('missed twice above once, slow above quick, right later below', [of(rank([first, again(0)])).score > of(one).score, of(rank([first, again(0, { ms: 100000 })])).score > of(rank([first, again(0)])).score, of(rank([first, again(1)])).score < of(one).score, of(rank([first, again(0)])).misses], [true, true, true, 2]);
+  const card = (history) => ({ id: 'h/ester-lipid-truefalse-1', subject: 'hoa', topic: 'ester-lipid', part: 'truefalse', question: { level: 2 }, wrong: { answer: null, on: '2027-01-01' }, history });
+  is('a review counts like an answer', [of(rank([first], { cards: [card([{ on: '2027-01-02', correct: true }])] })).isHard, of(rank([first], { cards: [card([{ on: '2027-01-02', correct: false }])] })).misses, of(rank([first], { cards: [card([{ on: '2027-01-02', correct: false, inRun: true }])] })).misses], [false, 2, 1]);
+  is('own question by photo counts as missed', rank([], { cards: [{ id: 'k', subject: 'hoa', topic: 'polime', part: 'short', level: 3, createdOn: '2027-01-01', history: [] }] }).of('k', { topic: 'polime', part: 'short', level: 3 }).isHard, true);
+  is('a card without statements has no level', fresh(one, 'polime', 'truefalse', null).score > 0, true);
+}
 is('lost points by level', lossesByLevel(timed, 'toan', '2027-01-03').map((l) => [l.id, l.lost, l.count]), [[2, 0.5, 5]]);
 is('chosen level moves the points', lossesByLevel(timed, 'toan', '2027-01-03', { 'p/a': 4 }).map((l) => [l.id, l.lost]), [[2, 0.25], [4, 0.25]]);
 const bank = [{ id: 'p', subject: 'toan', questions: [{ id: 'a', level: 1 }, { id: 'b', level: 3 }, { id: 'c', level: 4 }, { id: 'd' }] }];
 const ids = (level, ctx) => pickQuestions(bank, { subject: 'toan', level }, ctx).map((f) => f.question.id).join('');
-is('pick by level', [ids('hard'), ids('1'), ids('hard', { levels: { 'p/a': 3 } }), ids('mine', { personal: new Set(['p/d']) })], ['bc', 'a', 'abc', 'd']);
+is('pick by level', [ids('hard'), ids('1'), ids('hard', { levels: { 'p/a': 3 } }), ids('star', { rank: rankOf([], { stars: new Set(['p/d']) }) }), ids('missed', { rank: rankOf(timed) }), ids('mine')], ['bc', 'a', 'abc', 'd', 'ac', '']);
 const many = (part, n) => Array.from({ length: n }, (_, i) => ({ question: { id: `${part}${i}`, part } }));
 const drawn = (a, b, count) => { const list = drawQuestions([...many('choice', a), ...many('short', b)], ['choice', 'short'], count).map((f) => f.question); return [list.filter((q) => q.part === 'choice').length, list.filter((q) => q.part === 'short').length, new Set(list.map((q) => q.id)).size, list.map((q) => q.part[0]).join('').replace(/(.)\1+/g, '$1')]; };
 is('two kinds give half each', [drawn(60, 60, 40), drawn(60, 60, 5)], [[20, 20, 40, 'cs'], [3, 2, 5, 'cs']]);
@@ -331,6 +357,7 @@ is('level of a question on its own', [guessLevelAlone('toan', 'choice'), guessLe
   const cards = [...Array.from({ length: 18 }, (_, i) => make(i)), make('hard', { history: [{ on: '2026-12-20', correct: false }] }), make('weak', { topic: 'day-so' })];
   const q = (more) => reviewQueue({ cards, attempts, today: '2027-01-03', examDate: exam, limit: 15, ...more });
   is('15 a day, often missed and weak topics first', [q().now.length, q().later.length, q().now.slice(0, 2).map((c) => c.id)], [15, 5, ['hard', 'weak']]);
+  is('a star comes first in the reviews', q({ stars: new Set(['7']) }).now[0].id, '7');
   is('reviews already done count', q({ cards: [...cards, make('done', { dueOn: '2027-01-06', history: [{ on: '2027-01-03', correct: true }] })] }).now.length, 14);
   is('a bigger share when the exam is near', q({ today: '2027-06-10' }).now.length, 20);
   const t = reminderTimes('20:00', exam, new Date('2027-01-03T21:00:00'));
@@ -421,7 +448,7 @@ is('extra time keeps an exam out of the total', countedExams([75, 90, 120, undef
   const paper = { questions: [bareQuestion('short', 1, '5'), bareQuestion('choice', 1, 'B'), bareQuestion('choice', 2, 'C')] };
   is('paper in the app uses its own key', matchAnswers(texts({ choice: 'BA', short: '5' }, { choice: 'DDDD' }), paper).items.map((i) => [i.question.part, i.place, i.answer, rightAnswer(i.question)]), [['choice', 1, 'B', 'B'], ['choice', 2, 'A', 'C'], ['short', 1, '5', '5']]);
   const done = (more) => ({ id: 'x', kind: 'paper', subject: 'toan', on: '2027-01-01', finishedAt: 1, score: 1, max: 2, answers: [{ packId: null, questionId: 'choice-1', topic: null, part: 'choice', answer: 'A', points: 0, max: 0.25 }], ...more });
-  is('paper answers without a topic', [lossesByTopic([done()], 'toan', '2027-01-02').length, hardForMe([done()], 'toan').length, countedExams([done({ full: true }), done({ full: false })], 'toan').length, studyDays([done()], []).get('2027-01-01')], [0, 0, 1, 1]);
+  is('paper answers without a topic', [lossesByTopic([done()], 'toan', '2027-01-02').length, rankFor('toan', { attempts: [done()], today: '2027-01-02' }).of('p/1', { topic: 'khac', part: 'choice' }).isHard, countedExams([done({ full: true }), done({ full: false })], 'toan').length, studyDays([done()], []).get('2027-01-01')], [0, false, 1, 1]);
   is('file name of a shared exam', fileNameOf('Đề Sở Hà Nội lần 1, 2027'), 'de-so-ha-noi-lan-1-2027');
 }
 

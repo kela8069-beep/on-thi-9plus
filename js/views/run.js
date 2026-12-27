@@ -1,11 +1,12 @@
 import { PARTS, SUBJECTS, topicName } from '../exam-format.js';
 import { ask, esc, toast, typeset } from '../html.js';
 import { answerInputs, answerReview, keyPicture, pointsText, questionBody, readAnswer } from '../question.js';
-import { LEVELS, levelOf, showTime } from '../level.js';
+import { LEVELS, keyOf, levelOf, showTime } from '../level.js';
 import { cross, tick } from '../effects.js';
 import { countOn, openClock, stopwatch } from '../run-clock.js';
 import { dropRun, finishRun, freshen, getRun, saveRun } from '../runs.js';
 import { isBlank, isComplete, scoreQuestion } from '../scoring.js';
+import { bindStars, getStars, starButton, starIcon } from '../star.js';
 
 const clock = (ms) => {
   const s = Math.max(0, Math.ceil(ms / 1000));
@@ -16,6 +17,7 @@ export async function runView(root) {
   const run = await getRun();
   if (!run) { location.replace('#/luyen'); return undefined; }
   await freshen(run);
+  const stars = await getStars();
   const isExam = run.kind === 'exam';
   const timed = !!run.minutes;
   openClock(run);
@@ -55,6 +57,11 @@ export async function runView(root) {
     location.replace(attempt ? `#/ket-qua?id=${attempt.id}` : '#/luyen');
   }
 
+  const starKey = (item) => keyOf(item.packId, item.question.id);
+  const stateOf = (item) => (item.unsure ? 'unsure' : isComplete(item.question, item.answer) ? 'done' : '');
+  const classOf = (item) => `${stateOf(item)}${stars.has(starKey(item)) ? ' starred' : ''}`;
+  const paintSheet = () => run.items.forEach((item, i) => { const button = root.querySelector(`[data-go="${i}"]`); if (button) button.className = classOf(item); });
+
   const finished = () => run.items.filter((i) => isComplete(i.question, i.answer)).length / run.items.length;
   const isRight = (i) => i.checked && scoreQuestion(i.subject || run.subject, i.question, i.answer).correct;
   // Right answers in a row, ending at the question on screen.
@@ -83,7 +90,7 @@ export async function runView(root) {
           <form id="answer">${item.checked
             ? `<p class="verdict ${result.correct ? 'right' : 'wrong'}">${result.correct ? tick(how === 'checked') : cross(how === 'checked')}<span>${result.correct ? 'Đúng' : 'Chưa đúng'}, ${pointsText(result.points, result.max)}, làm trong ${showTime(item.ms || 0)}${row >= 3 ? `<small>${row} câu đúng liên tiếp</small>` : ''}</span></p>${answerReview(q, item.answer)}`
             : answerInputs(q, item.answer)}
-            <label class="check"><input type="checkbox" id="unsure"${item.unsure ? ' checked' : ''}><span>${q.unsolved ? 'Chưa chắc chắn, có đáp án thì đưa vào sổ lỗi sai' : 'Chưa chắc chắn, đưa vào sổ lỗi sai'}</span></label>
+            <div class="marks"><label class="check"><input type="checkbox" id="unsure"${item.unsure ? ' checked' : ''}><span>${q.unsolved ? 'Chưa chắc, có đáp án thì đưa vào sổ lỗi sai' : 'Chưa chắc, đưa vào sổ lỗi sai'}</span></label>${starButton(starKey(item), stars.has(starKey(item)), 'Câu khó')}</div>
           </form>
           ${isExam ? '' : keyPicture(q)}
           <div class="row between"><button class="btn quiet" id="prev"${run.pos ? '' : ' disabled'}>Câu trước</button>
@@ -91,9 +98,8 @@ export async function runView(root) {
             ${last ? '' : '<button class="btn quiet" id="next">Câu sau</button>'}</div></div>
         </article>
         <nav class="sheet" aria-label="Phiếu trả lời">${run.items.map((it, i) => {
-          const state = it.unsure ? 'unsure' : isComplete(it.question, it.answer) ? 'done' : '';
-          const label = { unsure: 'chưa chắc', done: 'đã làm', '': 'chưa xong' }[state];
-          return `<button class="${state}" data-go="${i}"${i === run.pos ? ' aria-current="true"' : ''} aria-label="Câu ${i + 1}, ${label}">${i + 1}</button>`;
+          const label = { unsure: 'chưa chắc', done: 'đã làm', '': 'chưa xong' }[stateOf(it)];
+          return `<button class="${classOf(it)}" data-go="${i}"${i === run.pos ? ' aria-current="true"' : ''} aria-label="Câu ${i + 1}, ${label}${stars.has(starKey(it)) ? ', câu khó' : ''}">${i + 1}${starIcon}</button>`;
         }).join('')}</nav>
       </div></main>`;
     typeset(root);
@@ -103,8 +109,7 @@ export async function runView(root) {
       countTime();
       if (!item.checked) item.answer = readAnswer(form, q);
       item.unsure = form.querySelector('#unsure').checked;
-      const button = root.querySelector(`[data-go="${run.pos}"]`);
-      button.className = item.unsure ? 'unsure' : isComplete(q, item.answer) ? 'done' : '';
+      paintSheet();
       root.querySelector('.runbar').style.setProperty('--done', finished());
       return saveRun(run);
     };
@@ -130,6 +135,7 @@ export async function runView(root) {
 
   if (timed && run.left <= 0) { await finish(true); return undefined; }
   draw();
+  bindStars(root, stars, paintSheet);
   // Another window in front also counts as leaving. A tap brings the clock back should the browser not report the return.
   const listen = (how) => {
     document[how]('visibilitychange', onVisibility);

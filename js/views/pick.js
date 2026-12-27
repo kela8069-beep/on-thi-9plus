@@ -1,24 +1,32 @@
 // Choose single questions of one paper and practise just those.
 import * as db from '../db.js';
+import { localDate } from '../dates.js';
 import { PARTS, SUBJECTS, topicName } from '../exam-format.js';
 import { ask, esc, figure, rich, toast, typeset } from '../html.js';
 import { leaveTo } from '../places.js';
 import { TIME_ERROR, limitField, readLimit } from '../exam-time.js';
 import { LEVELS, getLevels, keyOf, levelOf } from '../level.js';
+import { rankFor } from '../rank.js';
 import { getRun, startChosen } from '../runs.js';
+import { getStars, starIcon } from '../star.js';
 
 const STATUS = { new: 'Chưa làm', wrong: 'Lần gần nhất sai', right: 'Đã đúng', waiting: 'Đã làm, chờ đáp án' };
 
 export async function pickView(root, params) {
-  const [pack, attempts, levels, run] = await Promise.all([db.get('packs', params.get('id') || ''), db.all('attempts'), getLevels(), getRun()]);
+  const [pack, attempts, cards, levels, run, stars] = await Promise.all([db.get('packs', params.get('id') || ''), db.all('attempts'), db.all('cards'), getLevels(), getRun(), getStars()]);
   if (!pack) { location.replace('#/luyen'); return; }
   const last = new Map();
   [...attempts].sort((a, b) => a.finishedAt - b.finishedAt).forEach((a) => a.answers.forEach((x) => { if (x.packId === pack.id) last.set(x.questionId, x.points === x.max ? 'right' : 'wrong'); }));
   attempts.forEach((a) => a.waiting?.forEach((x) => { if (x.packId === pack.id) last.set(x.questionId, 'waiting'); }));
-  const rows = pack.questions.map((q, i) => ({ q, i, level: levelOf(q, levels[keyOf(pack.id, q.id)]), status: last.get(q.id) || 'new' }));
+  const rank = rankFor(pack.subject, { attempts, cards, stars, levels, today: localDate() });
+  const rows = pack.questions.map((q, i) => {
+    const key = keyOf(pack.id, q.id);
+    const { isHard, isLikely, starred } = rank.of(key, q);
+    return { q, i, level: levelOf(q, levels[key]), status: last.get(q.id) || 'new', starred, isMine: isHard || isLikely };
+  });
 
   const counted = (list) => list.map(([name, fits]) => ({ name, fits, count: rows.filter(fits).length })).filter((s) => s.count);
-  const sets = counted([['Tất cả', () => true], ['Chưa làm', (r) => r.status === 'new'], ['Từng sai', (r) => r.status === 'wrong'], ['Câu 8+ và 9+', (r) => r.level >= 3]]);
+  const sets = counted([['Tất cả', () => true], ['Chưa làm', (r) => r.status === 'new'], ['Từng sai', (r) => r.status === 'wrong'], ['Câu 8+ và 9+', (r) => r.level >= 3], ['Khó với bạn', (r) => r.isMine], ['Có sao', (r) => r.starred]]);
   const kinds = counted(Object.entries(PARTS).map(([part, name]) => [name, (r) => r.q.part === part]));
   const buttons = (list, name) => list.map((s, n) => `<button type="button" class="btn quiet small" data-${name}="${n}" aria-pressed="false">${s.name} (${s.count})</button>`).join('');
 
@@ -26,8 +34,8 @@ export async function pickView(root, params) {
     <form id="pick"><p class="hint">Bấm nhóm để chọn nhanh${kinds.length > 1 ? ', có thể ghép nhiều dạng' : ''}, hoặc đánh dấu từng câu. Bấm Xem đề để đọc câu hỏi trước.</p>
       <div class="row">${buttons(sets, 'set')}<button type="button" class="btn text small" data-set="none">Bỏ chọn</button></div>
       ${kinds.length > 1 ? `<div class="row kinds">${buttons(kinds, 'kind')}</div>` : ''}
-      <ul class="list pick-list">${rows.map(({ q, i, level, status }) => `<li><label class="check"><input type="checkbox" name="q" value="${i}">
-        <span><b>Câu ${i + 1}</b><small>${[PARTS[q.part], topicName(pack.subject, q.topic), level && LEVELS[level], q.unsolved && status !== 'waiting' ? 'Chưa có đáp án' : STATUS[status]].filter(Boolean).map(esc).join('. ')}</small></span></label>
+      <ul class="list pick-list">${rows.map(({ q, i, level, status, starred, isMine }) => `<li><label class="check"><input type="checkbox" name="q" value="${i}">
+        <span><b>Câu ${i + 1}${starred ? ` ${starIcon}<span class="sr">câu khó</span>` : ''}</b><small>${[PARTS[q.part], topicName(pack.subject, q.topic), level && LEVELS[level], q.unsolved && status !== 'waiting' ? 'Chưa có đáp án' : STATUS[status], isMine && 'Khó với bạn'].filter(Boolean).map(esc).join('. ')}</small></span></label>
         <button type="button" class="btn text small" data-peek="${i}" aria-expanded="false" aria-label="Xem đề câu ${i + 1}">Xem đề</button><div class="peek" hidden></div></li>`).join('')}</ul>
       <div class="filters">${limitField}</div>
       <div class="sticky"><button class="btn" id="go" disabled>Chọn ít nhất một câu</button></div></form></main>`;
