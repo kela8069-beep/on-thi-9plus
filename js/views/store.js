@@ -2,14 +2,14 @@ import * as db from '../db.js';
 import { shownSubjects, subjectOf } from '../chosen.js';
 import { SUBJECTS } from '../exam-format.js';
 import { KINDS, kindOf, titleMatches } from '../exam-kind.js';
-import { ask, esc, num, options, pickSubject, toast } from '../html.js';
+import { ask, esc, num, options, pageHead, pickSubject, toast } from '../html.js';
 import { storeList, takeExam } from '../store.js';
 
 const megabytes = (exams) => { const mb = exams.reduce((s, e) => s + e.bytes, 0) / 1e6; return `${num(mb < 10 ? Math.round(mb * 10) / 10 : Math.round(mb))} MB`; };
 
 export async function storeView(root, params) {
   const subject = subjectOf(params);
-  root.innerHTML = `<main class="inner"><div class="head"><h1>Kho đề</h1><a class="btn quiet" href="#/luyen?mon=${subject}">Về Luyện đề</a></div>
+  root.innerHTML = `<main class="inner">${pageHead('Kho đề', [`#/luyen?mon=${subject}`, 'Luyện đề'])}
     ${pickSubject(shownSubjects(subject), subject, (id) => `#/kho-de?mon=${id}`)}
     <p class="hint">Bấm Thêm để tải đề về máy này, sau đó làm được cả khi mất mạng. Đáp án do Claude giải, không phải đáp án chính thức. Câu nào chưa chắc thì lời giải có ghi rõ.</p>
     <div id="store"><p class="note" role="status">Đang mở kho đề…</p></div></main>`;
@@ -27,6 +27,7 @@ export async function storeView(root, params) {
   const left = () => all.filter((e) => !here.has(e.id));
   const kindOptions = (chosen) => options([['', `Tất cả (${left().length})`], ...Object.entries(KINDS).map(([id, name]) => [id, name, left().filter((e) => kindOf(e.title) === id).length])
     .filter(([id, , n]) => n || id === chosen).map(([id, name, n]) => [id, `${name} (${n})`])], chosen);
+  box.className = 'panel';
   box.innerHTML = `<div class="filters"><label class="field">Tìm theo tên<input type="search" id="find" placeholder="VD: Bắc Ninh" autocomplete="off"></label>
       <label class="field">Loại đề<select id="kind"></select></label></div>
     <div class="row" id="bulk"><button class="btn quiet" id="all"></button><button class="btn text" id="stop" hidden>Dừng</button></div>
@@ -42,7 +43,7 @@ export async function storeView(root, params) {
     const added = all.length - left().length;
     box.querySelector('.filters').hidden = !left().length;
     $('#hidden').innerHTML = added ? `Đã ẩn ${added} đề có trong app. Xem ở <a href="#/luyen?mon=${subject}">Luyện đề</a>.` : '';
-    $('#exams').innerHTML = exams.map((e) => `<li><div><h3>${esc(e.title)}</h3><p>${e.count} câu, ${megabytes([e])}</p></div><button class="btn quiet" data-take="${esc(e.id)}" aria-label="Thêm: ${esc(e.title)}"${busy ? ' disabled' : ''}>Thêm</button></li>`).join('');
+    $('#exams').innerHTML = exams.map((e) => `<li><div><h3>${esc(e.title)}</h3><p>${e.count} câu, ${megabytes([e])}</p></div><button class="btn quiet small" data-take="${esc(e.id)}" aria-label="Thêm: ${esc(e.title)}"${busy ? ' disabled' : ''}>Thêm</button></li>`).join('');
     $('#all').hidden = !busy && exams.length < 2;
     $('#all').disabled = busy;
     if (!busy) $('#all').textContent = `Thêm cả ${exams.length} đề (${megabytes(exams)})`;

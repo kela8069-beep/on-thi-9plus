@@ -1,6 +1,6 @@
 // Connecting this device to the user's private repository. Each device gets its own token, so one device can be cut off without the others.
 import * as db from '../db.js';
-import { ask, esc, toast } from '../html.js';
+import { ask, esc, pageHead, toast } from '../html.js';
 import { connect, connection, disconnect, lastSync, renew, status, syncNow, watchStatus } from '../sync.js';
 
 const REPO = 'on-thi-du-lieu';
@@ -27,7 +27,7 @@ export async function syncView(root, params, refresh) {
   const link = await connection();
   if (link) return connected(root, link, refresh);
 
-  root.innerHTML = `<main class="inner narrow"><h1>Đồng bộ các máy của bạn</h1>
+  root.innerHTML = `<main class="inner narrow">${pageHead('Đồng bộ các máy của bạn', ['#/cai-dat', 'Cài đặt'])}
     <p>Điểm, câu sai và đề sẽ tự giống nhau trên máy tính và điện thoại của bạn. Dữ liệu nằm trong một kho riêng tư ở tài khoản GitHub của bạn. Người khác có link app cũng không thấy.</p>
     <ol class="howto">
       <li><h2>Tạo kho riêng tư</h2><p>Chỉ làm một lần, ở máy đầu tiên. Bấm nút, đăng nhập GitHub, xem đã chọn Private rồi bấm Create repository.</p>
@@ -65,15 +65,15 @@ export async function syncView(root, params, refresh) {
 }
 
 function connected(root, link, refresh) {
-  root.innerHTML = `<main class="inner narrow"><h1>Đồng bộ các máy của bạn</h1>
-    <p>Máy này đang nối với kho riêng tư <b>${esc(`${link.owner}/${link.repo}`)}</b>.</p>
+  root.innerHTML = `<main class="inner narrow">${pageHead('Đồng bộ các máy của bạn', ['#/cai-dat', 'Cài đặt'])}
+    <section class="panel stack"><p>Máy này đang nối với kho riêng tư <b>${esc(`${link.owner}/${link.repo}`)}</b>.</p>
     <p class="note" id="state" role="status"></p>
-    <div class="row"><button class="btn" id="now">Đồng bộ ngay</button><button class="btn quiet" id="off">Ngắt máy này</button></div>
-    <details id="renew"><summary>Thay mã truy cập</summary><form class="stack"><p>Khi mã hết hạn hoặc bị xóa, <a href="${NEW_TOKEN}" target="_blank" rel="noopener noreferrer">tạo mã mới</a> cho kho <b>${esc(link.repo)}</b> rồi dán vào đây.</p>
+    <div class="row"><button class="btn" id="now">Đồng bộ ngay</button><button class="btn quiet" id="off">Ngắt máy này</button></div></section>
+    <details class="panel answer" id="renew"><summary>Thay mã truy cập</summary><form class="stack"><p>Khi mã hết hạn hoặc bị xóa, <a href="${NEW_TOKEN}" target="_blank" rel="noopener noreferrer">tạo mã mới</a> cho kho <b>${esc(link.repo)}</b> rồi dán vào đây.</p>
       <label class="field">Mã mới<input type="password" name="token" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_…" required></label><div class="row"><button class="btn quiet">Lưu mã</button></div></form></details>
-    <section><h2>Cách hoạt động</h2><p>App tự đồng bộ khi mở, sau mỗi lần có thay đổi và khi có mạng lại. Bài đang làm dở chỉ nằm trên máy đang làm, nộp xong mới sang máy kia. Xóa đề hoặc bài làm ở một máy thì máy kia cũng xóa.</p></section>
-    <section><h2>Nối thêm máy</h2><p>Mở app trên máy đó, vào Cài đặt, Đồng bộ. Kho đã có nên bỏ qua bước 1, chỉ cần tạo mã mới cho máy đó.</p></section>
-    <section><h2>Tách một máy ra</h2><p>Bấm Ngắt máy này trên chính máy đó. Nếu mất máy, hãy xóa mã của máy đó trong <a href="${TOKENS}" target="_blank" rel="noopener noreferrer">danh sách mã trên GitHub</a>. Máy đó không vào kho được nữa, nhưng những gì đã tải về vẫn còn trên máy.</p></section></main>`;
+    <section class="panel"><h2>Cách hoạt động</h2><p>App tự đồng bộ khi mở, sau mỗi lần có thay đổi và khi có mạng lại. Bài đang làm dở chỉ nằm trên máy đang làm, nộp xong mới sang máy kia. Xóa đề hoặc bài làm ở một máy thì máy kia cũng xóa.</p></section>
+    <section class="panel"><h2>Nối thêm máy</h2><p>Mở app trên máy đó, vào Cài đặt, Đồng bộ. Kho đã có nên bỏ qua bước 1, chỉ cần tạo mã mới cho máy đó.</p></section>
+    <section class="panel"><h2>Tách một máy ra</h2><p>Bấm Ngắt máy này trên chính máy đó. Nếu mất máy, hãy xóa mã của máy đó trong <a href="${TOKENS}" target="_blank" rel="noopener noreferrer">danh sách mã trên GitHub</a>. Máy đó không vào kho được nữa, nhưng những gì đã tải về vẫn còn trên máy.</p></section></main>`;
   const state = root.querySelector('#state');
   const now = root.querySelector('#now');
   const draw = () => {

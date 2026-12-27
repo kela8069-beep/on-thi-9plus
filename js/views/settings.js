@@ -5,29 +5,30 @@ import { exportBackup, importFile } from '../backup.js';
 import { showDate } from '../dates.js';
 import { syncSummary } from './sync.js';
 import { calendarFile, googleLink, reminderTimes } from '../reminder.js';
-import { ask, download, esc, num, toast } from '../html.js';
+import { ask, download, esc, num, pageHead, toast } from '../html.js';
+import { chip } from '../icons.js';
 
 export async function settings(root, params, refresh) {
   const [examDate, target, lastBackup, limit, reminder] = await Promise.all(['examDate', 'target', 'lastBackup', 'dailyLimit', 'reminder'].map(db.getSetting));
   const syncLine = await syncSummary();
-  root.innerHTML = `<main class="inner narrow"><h1>Cài đặt</h1>
-    <form id="goal" class="stack">
-      <fieldset class="subjects"><legend>Môn học</legend>${Object.entries(SUBJECTS).map(([id, s]) => `<label class="pick"><input type="checkbox" name="subject" value="${id}"${chosenIds().includes(id) ? ' checked' : ''}><span>${s.name}</span></label>`).join('')}</fieldset>
+  root.innerHTML = `<main class="inner narrow">${pageHead('Cài đặt')}
+    <form id="goal" class="panel stack">
+      <fieldset class="subjects"><legend>Môn học</legend>${Object.entries(SUBJECTS).map(([id, s]) => `<label class="pick"><input type="checkbox" name="subject" value="${id}"${chosenIds().includes(id) ? ' checked' : ''}><span>${s.name}${chip(id)}</span></label>`).join('')}</fieldset>
       <p class="hint">App chỉ hiện các môn được chọn và cộng tổng điểm theo các môn này. Môn bỏ chọn được ẩn đi, đề và điểm vẫn còn.</p>
       <label class="field">Ngày thi<input type="date" name="examDate" value="${examDate}" required></label>
       <label class="field">Điểm mục tiêu mỗi môn<input name="target" inputmode="decimal" value="${num(target)}" required></label>
       <label class="field">Số câu sai ôn mỗi ngày<input name="limit" inputmode="numeric" value="${limit}" required></label>
       <p class="hint">Lịch dự kiến của Bộ là 11 và 12/6/2027.</p>
       <div class="row"><button class="btn">Lưu</button></div></form>
-    <section id="remind"><h2>Nhắc ôn mỗi ngày</h2><p>Ứng dụng Lịch trên điện thoại sẽ báo vào giờ này mỗi ngày, đến hôm trước ngày thi, kể cả khi app đang đóng.</p>
+    <section class="panel about" id="remind"><div class="head">${chip('bell')}<h2>Nhắc ôn mỗi ngày</h2></div><p>Ứng dụng Lịch trên điện thoại sẽ báo vào giờ này mỗi ngày, đến hôm trước ngày thi, kể cả khi app đang đóng.</p>
       <label class="field">Giờ nhắc<input type="time" id="time" value="${esc(reminder || '20:00')}" required></label>
       <div class="row"><a class="btn" id="google" target="_blank" rel="noopener noreferrer">Thêm vào Google Lịch</a><button class="btn quiet" id="ics">Tải tệp lịch cho iPhone</button></div>
       <p class="hint">Google Lịch có thể báo sớm hơn giờ đã chọn, hãy chỉnh mục Thông báo của sự kiện. Muốn đổi giờ hoặc bỏ nhắc thì sửa trong ứng dụng Lịch.</p></section>
-    <section><h2>Đồng bộ máy tính và điện thoại</h2><p>${esc(syncLine)}</p><div class="row"><a class="btn quiet" href="#/dong-bo">Mở phần đồng bộ</a></div></section>
-    <section><h2>Sao lưu</h2><p>Khi chưa bật đồng bộ, dữ liệu chỉ nằm trong trình duyệt này. Xóa dữ liệu trình duyệt là mất hết, nên hãy tải tệp sao lưu thường xuyên. Mở tệp đó trên máy khác để chuyển dữ liệu sang.</p>
+    <section class="panel about"><div class="head">${chip('cloud')}<h2>Đồng bộ máy tính và điện thoại</h2></div><p>${esc(syncLine)}</p><div class="row"><a class="btn quiet" href="#/dong-bo">Mở phần đồng bộ</a></div></section>
+    <section class="panel about"><div class="head">${chip('save')}<h2>Sao lưu</h2></div><p>Khi chưa bật đồng bộ, dữ liệu chỉ nằm trong trình duyệt này. Xóa dữ liệu trình duyệt là mất hết, nên hãy tải tệp sao lưu thường xuyên. Mở tệp đó trên máy khác để chuyển dữ liệu sang.</p>
       <p class="hint">${lastBackup ? `Lần gần nhất: ${showDate(lastBackup)}` : 'Chưa sao lưu lần nào.'}</p>
       <div class="row"><button class="btn" id="export">Tải tệp sao lưu</button><label class="btn quiet" for="restore">Khôi phục từ tệp</label><input class="sr" type="file" id="restore" accept=".json,application/json"></div></section>
-    <section><h2>Xóa dữ liệu</h2><div class="row"><button class="btn danger" id="wipe">Xóa toàn bộ</button></div></section></main>`;
+    <section class="panel about"><div class="head">${chip('trash')}<h2>Xóa dữ liệu</h2></div><p>Xóa đề, điểm và sổ lỗi sai trên máy này.</p><div class="row"><button class="btn danger" id="wipe">Xóa toàn bộ</button></div></section></main>`;
 
   root.querySelector('#goal').addEventListener('submit', async (e) => {
     e.preventDefault();

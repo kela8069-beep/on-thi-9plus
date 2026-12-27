@@ -25,6 +25,7 @@ export function lineChart(box, { points, goal, top, unit, label }) {
       <line class="goal" x1="${PAD.left}" x2="${width - PAD.right}" y1="${y(goal)}" y2="${y(goal)}"/><text x="${PAD.left + 4}" y="${y(goal) - 6}">Mục tiêu ${num(goal)}</text>
       <text x="${PAD.left}" y="${HEIGHT - 8}">${showDate(points[0].on)}</text><text x="${width - PAD.right}" y="${HEIGHT - 8}" text-anchor="end">${showDate(last.on)}</text>
       <line class="cursor" y1="${PAD.top}" y2="${HEIGHT - PAD.bottom}" visibility="hidden"/>
+      <polygon class="area" points="${x(points[0].on)},${y(low)} ${points.map((p) => `${x(p.on)},${y(p.value)}`).join(' ')} ${x(last.on)},${y(low)}"/>
       <polyline points="${points.map((p) => `${x(p.on)},${y(p.value)}`).join(' ')}"/>
       ${points.length <= 20 ? points.map((p) => `<circle cx="${x(p.on)}" cy="${y(p.value)}" r="4"/>`).join('') : ''}
       <circle class="end" cx="${x(last.on)}" cy="${y(last.value)}" r="6"/></svg><div class="tip" hidden></div>`;

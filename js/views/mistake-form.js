@@ -2,7 +2,8 @@ import { subjectEntries, subjectOf } from '../chosen.js';
 import * as db from '../db.js';
 import { PARTS, REASONS, SUBJECTS } from '../exam-format.js';
 import { localDate } from '../dates.js';
-import { esc, options, toast, typeset } from '../html.js';
+import { esc, options, pageHead, toast, typeset } from '../html.js';
+import { icon } from '../icons.js';
 import { cardFront, hasReason, saidLine, wrongAnswers, wrongOf } from '../card.js';
 import { cleanPaste, cleanText } from '../clean-text.js';
 import { LEVELS } from '../level.js';
@@ -39,21 +40,21 @@ export async function mistakeForm(root, params, refresh, given = null) {
   // A new question: where it stands in the book, without the other filters
   const placeOf = ({ part, subject: mon }) => `#/loi-sai?${new URLSearchParams({ dang: part, ...(shown.has('mon') && { mon }) })}`;
 
-  root.innerHTML = `<main class="inner narrow"><h1>${card ? 'Sửa câu sai' : 'Thêm câu sai'}</h1>${missed ? `<p class="note">${esc(attempt.title)}, ${PARTS[missed.part]} câu ${missed.place}</p>` : ''}
-    <form id="form" class="stack">
+  root.innerHTML = `<main class="inner narrow">${pageHead(card ? 'Sửa câu sai' : 'Thêm câu sai', [back, missed ? 'Kết quả' : 'Sổ lỗi sai'])}${missed ? `<p class="note">${esc(attempt.title)}, ${PARTS[missed.part]} câu ${missed.place}</p>` : ''}
+    <form id="form" class="panel stack">
       ${fromPack ? `<div class="paper">${cardFront(card)}${saidLine(card, wrong)}</div>` : `
         <label class="field">Môn<select name="subject">${options(subjectEntries(subject), subject)}</select></label>
-        <div class="photo"><div id="image"></div><div class="row"><label class="btn quiet" for="image-file">Chụp hoặc chọn ảnh</label><input class="sr" type="file" id="image-file" accept="image/*">${card || missed ? '' : `<label class="btn quiet" for="docs">Chọn file Word, PDF</label><input class="sr" type="file" id="docs" accept="${DOCS}" multiple>`}<button type="button" class="btn text" id="image-drop">Bỏ ảnh</button></div>${card || missed ? '' : '<p class="hint">File có nhiều câu thì app tự tách từng câu để bạn chọn.</p>'}</div>
+        <div class="photo"><div id="image"></div><div class="row"><label class="btn quiet" for="image-file">${icon('camera')}Chụp hoặc chọn ảnh</label><input class="sr" type="file" id="image-file" accept="image/*">${card || missed ? '' : `<label class="btn quiet" for="docs">${icon('file')}Chọn file Word, PDF</label><input class="sr" type="file" id="docs" accept="${DOCS}" multiple>`}<button type="button" class="btn text" id="image-drop">Bỏ ảnh</button></div>${card || missed ? '' : '<p class="hint">File có nhiều câu thì app tự tách từng câu để bạn chọn.</p>'}</div>
         <label class="field">Nội dung câu hỏi<textarea name="text" rows="3" placeholder="Có ảnh thì không cần gõ. Gõ vài từ khóa giúp app đoán chuyên đề đúng hơn">${esc(start?.text)}</textarea></label>
         <label class="field">Đáp án sai của bạn<input name="mine" autocomplete="off" placeholder="Ví dụ: B" value="${esc(start?.mine ?? (missed && missed.points < missed.max && ![missed.answer].flat().every((v) => v === null) ? showAnswer(missed.part, missed.answer) : ''))}"></label>
         <label class="field">Đáp án và cách giải<textarea name="answer" rows="3" placeholder="Để trống nếu chưa có, điền sau cũng được">${esc(start?.answer ?? (missed ? `Đáp án: ${showAnswer(missed.part, missed.right)}` : ''))}</textarea></label>
-        <div class="photo"><div id="answerImage"></div><div class="row"><label class="btn quiet" for="answerImage-file">Thêm ảnh đáp án</label><input class="sr" type="file" id="answerImage-file" accept="image/*"><button type="button" class="btn text" id="answerImage-drop">Bỏ ảnh đáp án</button></div></div>`}
+        <div class="photo"><div id="answerImage"></div><div class="row"><label class="btn quiet" for="answerImage-file">${icon('photo')}Thêm ảnh đáp án</label><input class="sr" type="file" id="answerImage-file" accept="image/*"><button type="button" class="btn text" id="answerImage-drop">Bỏ ảnh đáp án</button></div></div>`}
       <label class="field">Chuyên đề<select name="topic"></select></label>
       ${fromPack ? '' : `<label class="field">Dạng câu<select name="part">${options(Object.entries(PARTS), start?.part || missed?.part || params.get('dang'))}</select></label>
         <label class="field">Độ khó<select name="level"><option value=""></option>${options(Object.entries(LEVELS), start?.level && !auto.has('level') ? String(start.level) : '')}</select></label>`}
       <label class="field">Lý do sai<select name="reason"><option value="">Chọn lý do</option>${options(Object.entries(REASONS), start?.reason)}</select></label>
       <label class="field">Ghi rõ lý do, lần sau cần nhớ gì<textarea name="note" rows="3" placeholder="Ví dụ: đổi đơn vị trước khi thay số">${esc(cleanText(start?.note))}</textarea></label>
-      <div class="photo"><div id="pictures"></div><div class="row"><label class="btn quiet" for="more-pictures" id="add-picture">Thêm ảnh vào lý do</label><input class="sr" type="file" id="more-pictures" accept="image/*" multiple></div></div>
+      <div class="photo"><div id="pictures"></div><div class="row"><label class="btn quiet" for="more-pictures" id="add-picture">${icon('photo')}Thêm ảnh vào lý do</label><input class="sr" type="file" id="more-pictures" accept="image/*" multiple></div></div>
       <p class="hint">Công thức đặt giữa hai dấu $, ví dụ $x^2+1$.</p>
       <div class="row"><button class="btn">Lưu câu này</button><a class="btn quiet" data-cancel href="${esc(back)}">Hủy</a></div>
     </form></main>`;

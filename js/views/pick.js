@@ -2,7 +2,7 @@
 import * as db from '../db.js';
 import { localDate } from '../dates.js';
 import { PARTS, SUBJECTS, topicName } from '../exam-format.js';
-import { ask, esc, figure, rich, toast, typeset } from '../html.js';
+import { ask, esc, figure, pageHead, rich, toast, typeset } from '../html.js';
 import { leaveTo } from '../places.js';
 import { TIME_ERROR, limitField, readLimit } from '../exam-time.js';
 import { LEVELS, getLevels, keyOf, levelOf } from '../level.js';
@@ -30,8 +30,8 @@ export async function pickView(root, params) {
   const kinds = counted(Object.entries(PARTS).map(([part, name]) => [name, (r) => r.q.part === part]));
   const buttons = (list, name) => list.map((s, n) => `<button type="button" class="btn quiet small" data-${name}="${n}" aria-pressed="false">${s.name} (${s.count})</button>`).join('');
 
-  root.innerHTML = `<main class="inner"><h1>Chọn câu</h1><p>${SUBJECTS[pack.subject].name}: ${esc(pack.title)}</p>
-    <form id="pick"><p class="hint">Bấm nhóm để chọn nhanh${kinds.length > 1 ? ', có thể ghép nhiều dạng' : ''}, hoặc đánh dấu từng câu. Bấm Xem đề để đọc câu hỏi trước.</p>
+  root.innerHTML = `<main class="inner">${pageHead('Chọn câu', [`#/luyen?mon=${pack.subject}`, 'Luyện đề'])}<p>${SUBJECTS[pack.subject].name}: ${esc(pack.title)}</p>
+    <form id="pick" class="panel"><p class="hint">Bấm nhóm để chọn nhanh${kinds.length > 1 ? ', có thể ghép nhiều dạng' : ''}, hoặc đánh dấu từng câu. Bấm Xem đề để đọc câu hỏi trước.</p>
       <div class="row">${buttons(sets, 'set')}<button type="button" class="btn text small" data-set="none">Bỏ chọn</button></div>
       ${kinds.length > 1 ? `<div class="row kinds">${buttons(kinds, 'kind')}</div>` : ''}
       <ul class="list pick-list">${rows.map(({ q, i, level, status, starred, isMine }) => `<li><label class="check"><input type="checkbox" name="q" value="${i}">

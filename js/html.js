@@ -1,4 +1,6 @@
 // Small helpers shared by every screen.
+import { chip, icon } from './icons.js';
+
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const num = (n) => Number(n).toLocaleString('vi-VN', { maximumFractionDigits: 2 });
 export const signed = (n) => (n > 0 ? `+${num(n)}` : n < 0 ? `−${num(-n)}` : '0');
@@ -53,6 +55,10 @@ export function toast(message, bad = false) {
   const el = document.getElementById('toast');
   el.textContent = message;
   el.className = bad ? 'show bad' : 'show';
+  // Above the buttons that stay at the bottom of a page, so they can still be pressed.
+  const bar = [...document.querySelectorAll('.savebar, .sticky, .steer')].map((b) => b.getBoundingClientRect())
+    .find((r) => r.height && r.top < innerHeight && r.bottom > innerHeight - 180);
+  el.style.marginBottom = bar ? `${Math.max(0, innerHeight - bar.top + 6 - (parseFloat(getComputedStyle(el).bottom) || 0))}px` : '';
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { el.className = ''; }, bad ? 9000 : 4000);
 }
@@ -77,7 +83,13 @@ export function askForm(content, yes, danger = false) {
 export const ask = async (message, yes, danger) => Boolean(await askForm(`<p>${esc(message)}</p>`, yes, danger));
 
 export const pickSubject = (subjects, current, hrefOf) => (Object.keys(subjects).length < 2 ? '' : `<nav class="tabs" aria-label="Môn học">${Object.entries(subjects)
-  .map(([id, s]) => `<a href="${hrefOf(id)}"${id === current ? ' aria-current="true"' : ''}>${s.name}</a>`).join('')}</nav>`);
+  .map(([id, s]) => `<a href="${hrefOf(id)}"${id === current ? ' aria-current="true"' : ''}>${icon(id)}${s.name}</a>`).join('')}</nav>`);
+
+// The work that was left open
+export const openWork = (run) => (run ? `<section class="panel"><ul class="tasks"><li>${chip('play')}<div><h3>Bài đang làm dở</h3><p>${esc(run.title)}</p></div><a class="btn small" href="#/lam">Làm tiếp</a></li></ul></section>` : '');
+
+// The top of a page. back: the page its arrow leads to and the name of that page. more: what can be done here.
+export const pageHead = (title, back = null, more = '') => `<header class="head top">${back ? `<a class="back" href="${esc(back[0])}" aria-label="Về ${esc(back[1])}">${icon('back')}</a>` : ''}<h1>${title}</h1>${more}</header>`;
 
 export function download(blob, name) {
   const link = document.createElement('a');

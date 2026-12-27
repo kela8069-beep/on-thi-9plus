@@ -71,8 +71,18 @@ function put(place, isQuiet) {
   if (!isQuiet) { screen.className = 'enter'; setTimeout(() => { screen.className = ''; }, 500); }
   document.getElementById('app').replaceChildren(screen);
   document.body.classList.toggle('focus', path === 'lam');
+  paintBar();
   document.querySelectorAll('#nav a').forEach((a) => (a.getAttribute('href') === `#/${tab}` ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
 }
+
+// The bar of the phone above the page wears the color right under it.
+const isWide = matchMedia('(min-width: 760px)');
+const isDark = matchMedia('(prefers-color-scheme: dark)');
+function paintBar() {
+  const name = document.querySelector('#app .cover') && !isWide.matches ? '--hero' : '--bg';
+  document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+[isWide, isDark].forEach((media) => media.addEventListener?.('change', paintBar));
 
 // Another tab opens where the user left it; a second tap goes to its first page.
 document.getElementById('nav').addEventListener('click', (e) => {

@@ -1,6 +1,6 @@
 import * as db from '../db.js';
 import { PARTS, PART_ORDER, REASONS, SUBJECTS, topicName } from '../exam-format.js';
-import { ask, esc, num, options, toast, typeset } from '../html.js';
+import { ask, esc, num, options, pageHead, toast, typeset } from '../html.js';
 import { isOnlyStar, starCard } from '../card.js';
 import { localDate, showDate } from '../dates.js';
 import { LEVELS, getLevels, isSlow, showTime } from '../level.js';
@@ -37,7 +37,7 @@ export async function result(root, params) {
     const q = questionOf.get(a.key) || card?.question || (a.right === undefined ? null : bareQuestion(a.part, a.place, a.right));
     const level = levels[a.key] || a.level;
     const facts = [level ? LEVELS[level] : '', a.ms ? `${showTime(a.ms)}${isSlow(a) ? `, dự kiến ${showTime(a.expectedMs)}` : ''}` : ''].filter(Boolean).join('. ');
-    return `<details class="qa"><summary><b>Câu ${a.no}</b><span>${PARTS[a.part]}<small>${[a.topic ? esc(topicName(attempt.subject, a.topic)) : '', facts].filter(Boolean).join('<br>')}</small></span><em>${a.points < a.max ? pointsText(a.points, a.max) : a.unsure ? 'Đúng, chưa chắc' : isSlow(a) ? 'Đúng, chậm' : 'Đúng'}</em>${a.packId || a.cardId ? starButton(a.key, stars.has(a.key)) : ''}</summary>
+    return `<details class="qa"><summary><b class="no ${a.points === a.max ? 'right' : 'wrong'}"><span class="sr">Câu </span>${a.no}</b><span>${PARTS[a.part]}<small>${[a.topic ? esc(topicName(attempt.subject, a.topic)) : '', facts].filter(Boolean).join('<br>')}</small></span><em>${a.points < a.max ? pointsText(a.points, a.max) : a.unsure ? 'Đúng, chưa chắc' : isSlow(a) ? 'Đúng, chậm' : 'Đúng'}</em>${a.packId || a.cardId ? starButton(a.key, stars.has(a.key)) : ''}</summary>
       <div class="body">${q ? (bare ? '' : questionBody(q)) + answerReview(q, a.answer) : '<p>Đề này đã bị xóa.</p>'}
       ${bare ? `<div class="row">${card ? '<p class="hint">Đã có trong sổ lỗi sai.</p>' : `<a class="btn quiet small" href="#/them-loi?bai=${encodeURIComponent(attempt.id)}&cau=${a.at}">Chụp câu này vào sổ lỗi sai</a>`}</div>` : ''}
       <div class="filters">${card && !isRight(a) ? `<label class="field">Lý do sai<select data-reason="${esc(a.key)}"><option value="">Chọn lý do</option>${options(Object.entries(REASONS), card.reason)}</select></label>` : ''}${q && !bare ? levelField(a.key, q, levels[a.key]) : ''}</div></div></details>`;
@@ -59,26 +59,28 @@ export async function result(root, params) {
   const waiting = attempt.waiting || [];
   const waitingRow = (a) => {
     const q = questionOf.get(`${a.packId}/${a.questionId}`);
-    return `<details class="qa"><summary><b>Câu ${a.place}</b><span>${PARTS[a.part]}<small>${esc(topicName(attempt.subject, a.topic))}</small></span><em>Chờ đáp án</em>${starButton(`${a.packId}/${a.questionId}`, stars.has(`${a.packId}/${a.questionId}`))}</summary>
+    return `<details class="qa"><summary><b class="no"><span class="sr">Câu </span>${a.place}</b><span>${PARTS[a.part]}<small>${esc(topicName(attempt.subject, a.topic))}</small></span><em>Chờ đáp án</em>${starButton(`${a.packId}/${a.questionId}`, stars.has(`${a.packId}/${a.questionId}`))}</summary>
       <div class="body">${q ? `${questionBody(q)}${answerKept(q, a.answer)}${keyPicture(q)}<div class="row"><a class="btn quiet small" href="#/nhap-de?id=${encodeURIComponent(a.packId)}">Điền đáp án</a></div>` : '<p>Đề này đã bị xóa.</p>'}</div></details>`;
   };
 
-  root.innerHTML = `<main class="inner">
-    <div class="mark">${attempt.max ? `<p class="big"><span id="score">${num(score)}</span>${circled(fresh)}</p>` : ''}<div><h1>${esc(attempt.title)}</h1>
+  root.innerHTML = `<main class="inner">${pageHead('Kết quả', ['#/lich-su?mon=' + attempt.subject, 'Lịch sử làm đề'])}
+    <section class="panel"><div class="mark">${attempt.max ? `<p class="big"><span id="score">${num(score)}</span>${circled(fresh)}</p>` : ''}<div><h2>${esc(attempt.title)}</h2>
       <p>${SUBJECTS[attempt.subject].name}, ${showDate(attempt.on)}${time}${!attempt.max ? '. Chưa có điểm vì các câu này chưa có đáp án' : attempt.max === 10 ? '' : `. Được ${pointsText(attempt.score, attempt.max)}, quy về thang 10`}${attempt.sample ? '. Đề mẫu, không tính vào thống kê' : ''}</p>${extraTime && attempt.full && !attempt.sample ? '<p>Đặt nhiều hơn giờ chuẩn nên không tính vào tổng điểm.</p>' : ''}${attempt.leftOut ? `<p>Còn ${attempt.leftOut} câu chưa làm, không tính điểm.</p>` : ''}${praise ? `<p class="praise">${praise}</p>` : ''}</div></div>
-    ${list.length ? `<table class="parts short"><thead><tr><th>Phần</th><th>Câu</th><th>Điểm</th><th>Mất</th>${timed ? '<th>Thời gian</th>' : ''}</tr></thead><tbody>${PART_ORDER.map((part) => {
+    ${list.length ? `<ul class="shares">${PART_ORDER.map((part) => {
       const mine = list.filter((a) => a.part === part);
       if (!mine.length) return '';
       const sum = (key) => mine.reduce((s, a) => s + (a[key] || 0), 0);
-      return `<tr><td>${PARTS[part]}</td><td>${mine.length}</td><td>${num(sum('points'))}/${num(sum('max'))}</td><td class="lost">${num(sum('max') - sum('points'))}</td>${timed ? `<td>${showTime(sum('ms'))}</td>` : ''}</tr>`;
-    }).join('')}</tbody></table>` : ''}
+      const lost = sum('max') - sum('points');
+      return `<li><p><span>${PARTS[part]}</span><span>${num(sum('points'))}/${num(sum('max'))}</span></p><div class="track"><i style="width:${(sum('points') / sum('max')) * 100}%"></i></div>
+        <small>${mine.length} câu${lost > 0 ? `, <b class="lost">mất ${num(lost)} điểm</b>` : ', không mất điểm'}${timed ? `, làm trong ${showTime(sum('ms'))}` : ''}</small></li>`;
+    }).join('')}</ul>` : ''}</section>
     ${bare ? '' : `<p class="hint about-star">${starIcon}<span>Bấm sao ở câu bạn thấy khó, kể cả câu đúng. App xếp câu đó lên trước và cho làm lại.</span></p>`}
-    ${waiting.length ? `<section><h2>${waiting.length} câu chờ đáp án</h2><p class="hint">Bài làm đã lưu, chưa tính điểm. Điền đáp án cho đề rồi lưu là app chấm các câu này.</p>${waiting.map(waitingRow).join('')}</section>` : ''}
-    ${review.length ? `<section><h2>${review.length} câu cần xem lại</h2><p class="hint">${bare ? 'Đề này không có trong app. Mở từng câu và chụp câu hỏi để app nhắc bạn làm lại.' : 'Các câu này đã vào sổ lỗi sai và sẽ quay lại từ ngày mai. Chọn lý do sai để biết nên sửa thói quen nào.'}</p>${review.map(row).join('')}</section>` : list.length ? '<p class="note">Không mất điểm câu nào.</p>' : ''}
-    ${hard.length ? `<section><h2>${hard.length} câu đúng nhưng bạn thấy khó</h2><p class="hint">Đúng đáp án chưa chắc đúng cách làm. So bài của bạn với lời giải, các câu này cũng vào sổ lỗi sai để làm lại.</p>${hard.map(row).join('')}</section>` : ''}
-    ${slow.length ? `<section><h2>${slow.length} câu đúng nhưng chậm</h2><p class="hint">Lâu hơn gấp rưỡi thời gian dự kiến. Xem lời giải để tìm cách ngắn hơn.</p>${slow.map(row).join('')}</section>` : ''}
-    ${right.length ? `<section><h2>${right.length} câu làm tốt</h2>${right.map(row).join('')}</section>` : ''}
-    <div class="row"><a class="btn" href="#/">Về hôm nay</a><a class="btn quiet" href="#/luyen?mon=${attempt.subject}">Luyện tiếp</a><a class="btn quiet" href="#/lich-su?mon=${attempt.subject}">Lịch sử làm đề</a><button class="btn text" id="remove">Xóa bài này</button></div>
+    ${waiting.length ? `<section class="panel"><h2>${waiting.length} câu chờ đáp án</h2><p class="hint">Bài làm đã lưu, chưa tính điểm. Điền đáp án cho đề rồi lưu là app chấm các câu này.</p>${waiting.map(waitingRow).join('')}</section>` : ''}
+    ${review.length ? `<section class="panel"><h2>${review.length} câu cần xem lại</h2><p class="hint">${bare ? 'Đề này không có trong app. Mở từng câu và chụp câu hỏi để app nhắc bạn làm lại.' : 'Các câu này đã vào sổ lỗi sai và sẽ quay lại từ ngày mai. Chọn lý do sai để biết nên sửa thói quen nào.'}</p>${review.map(row).join('')}</section>` : list.length ? '<p class="note">Không mất điểm câu nào.</p>' : ''}
+    ${hard.length ? `<section class="panel"><h2>${hard.length} câu đúng nhưng bạn thấy khó</h2><p class="hint">Đúng đáp án chưa chắc đúng cách làm. So bài của bạn với lời giải, các câu này cũng vào sổ lỗi sai để làm lại.</p>${hard.map(row).join('')}</section>` : ''}
+    ${slow.length ? `<section class="panel"><h2>${slow.length} câu đúng nhưng chậm</h2><p class="hint">Lâu hơn gấp rưỡi thời gian dự kiến. Xem lời giải để tìm cách ngắn hơn.</p>${slow.map(row).join('')}</section>` : ''}
+    ${right.length ? `<section class="panel"><h2>${right.length} câu làm tốt</h2>${right.map(row).join('')}</section>` : ''}
+    <div class="row"><a class="btn" href="#/">Về hôm nay</a><a class="btn quiet" href="#/luyen?mon=${attempt.subject}">Luyện tiếp</a><button class="btn text" id="remove">Xóa bài này</button></div>
   </main>`;
   typeset(root);
   bindLevelFields(root);

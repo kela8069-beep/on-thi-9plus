@@ -5,6 +5,7 @@ import { getLevels } from '../level.js';
 import { SUBJECTS, topicName } from '../exam-format.js';
 import { localDate, showDate } from '../dates.js';
 import { esc, toast, typeset } from '../html.js';
+import { chip } from '../icons.js';
 import { cardBack, cardFront, saidLine, wrongAnswers, wrongOf } from '../card.js';
 import { answerInputs, readAnswer } from '../question.js';
 import { celebrate, circled, cross, tick } from '../effects.js';
@@ -31,12 +32,12 @@ export async function review(root, params, refresh) {
   async function finish() {
     root.dataset.done = '#/loi-sai';
     if (!total) {
-      root.innerHTML = `<main class="inner narrow"><div class="blank"><h1>${later.length ? 'Đủ phần hôm nay' : 'Chưa có câu nào đến hạn'}</h1><p>${later.length ? `Bạn đã ôn đủ phần hôm nay. Còn ${later.length} câu để các ngày sau.` : 'Câu sai sẽ quay lại sau 1, 3, 7 và 21 ngày.'}</p><div class="row"><a class="btn" href="#/">Về hôm nay</a></div></div></main>`;
+      root.innerHTML = `<main class="inner narrow"><div class="blank">${chip('check')}<h1>${later.length ? 'Đủ phần hôm nay' : 'Chưa có câu nào đến hạn'}</h1><p>${later.length ? `Bạn đã ôn đủ phần hôm nay. Còn ${later.length} câu để các ngày sau.` : 'Câu sai sẽ quay lại sau 1, 3, 7 và 21 ngày.'}</p><div class="row"><a class="btn" href="#/">Về hôm nay</a></div></div></main>`;
       return;
     }
     const right = marks.filter(Boolean).length;
     const streak = streakOf(studyDays(attempts, await db.all('cards')), day);
-    root.innerHTML = `<main class="inner narrow">${steps()}<div class="mark"><p class="big"><span>${right}/${total}</span>${circled(true)}</p><div><h1>Đã ôn xong</h1>
+    root.innerHTML = `<main class="inner narrow">${steps()}<div class="panel mark"><p class="big"><span>${right}/${total}</span>${circled(true)}</p><div><h1>Đã ôn xong</h1>
       <p>${right === total ? 'Đúng hết.' : `${total - right} câu sai sẽ quay lại vào ngày mai.`}${waiting ? ` Còn ${waiting} câu để các ngày sau.` : ''}</p>${streak > 1 ? `<p class="praise">${streak} ngày học liên tiếp.</p>` : ''}</div></div>
       <div class="row"><a class="btn" href="#/">Về hôm nay</a>${waiting ? '<a class="btn quiet" href="#/on-lai?them=1" id="more">Ôn thêm</a>' : ''}</div></main>`;
     // From an extra round to the next one the address stays the same, so the link alone would do nothing.
@@ -51,7 +52,7 @@ export async function review(root, params, refresh) {
     while (card && !(card = await db.get('cards', card.id))) { total -= 1; card = queue.shift(); }
     if (!card) { finish(); return; }
     root.innerHTML = `<main class="inner narrow">${steps()}<div class="qhead"><p class="hint">Câu ${total - queue.length}/${total}. ${SUBJECTS[card.subject].name}, ${esc(topicName(card.subject, card.topic))}</p>${starButton(card.id, stars.has(card.id), 'Câu khó')}</div>
-      <article class="paper${marks.length ? ' next' : ''}">${cardFront(card)}<form id="answer">${card.question ? answerInputs(card.question, null) : '<p class="hint">Làm ra giấy trước, rồi mở đáp án.</p>'}</form>
+      <article class="panel paper${marks.length ? ' next' : ''}">${cardFront(card)}<form id="answer">${card.question ? answerInputs(card.question, null) : '<p class="hint">Làm ra giấy trước, rồi mở đáp án.</p>'}</form>
       <div id="after"><button class="btn" id="show">${card.question ? 'Kiểm tra' : 'Xem đáp án'}</button></div></article></main>`;
     typeset(root);
     window.scrollTo(0, 0);

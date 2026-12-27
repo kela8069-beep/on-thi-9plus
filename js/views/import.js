@@ -13,7 +13,8 @@ import { localDate } from '../dates.js';
 import * as db from '../db.js';
 import { PARTS, PART_ORDER, SUBJECTS } from '../exam-format.js';
 
-import { ask, esc, figure, num, options, toast } from '../html.js';
+import { ask, esc, figure, num, options, pageHead, toast } from '../html.js';
+import { chip, icon } from '../icons.js';
 import { leaveTo } from '../places.js';
 import { LEVELS, getLevels, keyOf, rateExam, setLevel, shiftLevel } from '../level.js';
 import { looksMisfiled, moveWork } from '../move-exam.js';
@@ -115,33 +116,33 @@ export async function importView(root, params, refresh, toBook = null) {
   if (saved) PART_ORDER.forEach((part) => saved.questions.filter((q) => q.part === part).forEach((q, i) => answers.set(`${part}-${i + 1}`, { value: part === 'truefalse' ? q.statements.map((s) => s.answer ?? null) : q.answer || null, by: q.answerBy || null })));
 
   root.innerHTML = `<main class="inner">
-    <h1>${saved ? 'Sửa đề' : toBook ? 'Thêm câu sai từ file' : 'Nhập đề'}</h1>
-    ${saved ? '' : `<section id="choose">
+    ${pageHead(saved ? 'Sửa đề' : toBook ? 'Thêm câu sai từ file' : 'Nhập đề', toBook ? null : [`#/luyen?mon=${subject}`, 'Luyện đề'])}
+    ${saved ? '' : `<section class="panel" id="choose"><div class="drop">${chip('add')}
       <p>${toBook ? 'File có nhiều câu thì app tự tách từng câu để bạn chọn, file có một câu thì điền sẵn vào ô nhập.' : 'Chọn một lượt cả đề lẫn đáp án, nhiều đề cùng lúc cũng được. App tự ghép đáp án với đề và tách từng câu.'}</p>
-      <div class="picks"><label class="btn" for="paper">Chọn file hoặc ảnh</label><input class="sr" id="paper" type="file" accept="${DOCS},image/*,.json,.txt" multiple>
-      <label class="btn quiet touch" for="camera">Chụp trang đề</label><input class="sr" id="camera" type="file" accept="image/*" capture="environment"></div>
-      <p class="hint">Nhận PDF, Word (.docx), ảnh và tệp đề của app. ${HOW}</p>
+      <div class="picks"><label class="btn" for="paper">${icon('file')}Chọn file hoặc ảnh</label><input class="sr" id="paper" type="file" accept="${DOCS},image/*,.json,.txt" multiple>
+      <label class="btn quiet touch" for="camera">${icon('camera')}Chụp trang đề</label><input class="sr" id="camera" type="file" accept="image/*" capture="environment"></div>
+      <p class="hint">Nhận PDF, Word (.docx), ảnh và tệp đề của app. ${HOW}</p></div>
       <p id="reading" class="note" role="status" hidden></p>
       <button type="button" class="btn quiet" id="start-over" hidden>Bỏ file này, chọn file khác</button>${toBook ? '<button type="button" class="btn quiet" id="give-up">Quay lại</button>' : ''}</section>
-    <section id="batch" hidden><h2 id="batch-title" tabindex="-1"></h2><ul class="list" id="batch-list"></ul><div class="savebar"><button type="button" class="btn quiet" id="batch-drop">Hủy</button><button type="button" class="btn wide" id="batch-save"></button></div></section>`}
+    <section id="batch" hidden><div class="panel"><h2 id="batch-title" tabindex="-1"></h2><ul class="list" id="batch-list"></ul></div><div class="savebar"><button type="button" class="btn quiet" id="batch-drop">Hủy</button><button type="button" class="btn wide" id="batch-save"></button></div></section>`}
     <form id="form" class="stack" ${saved ? '' : 'hidden'}>
-      <div class="filters">
-        <label class="field">${toBook ? 'Lấy từ' : 'Tên đề'}<input name="title" maxlength="80" ${toBook ? '' : 'required '}value="${esc(saved?.title)}" placeholder="Ví dụ: Sở Hà Nội lần 1, 2027"></label>
+      <section class="panel"><div class="filters">
+        <label class="field full">${toBook ? 'Lấy từ' : 'Tên đề'}<input name="title" maxlength="80" ${toBook ? '' : 'required '}value="${esc(saved?.title)}" placeholder="Ví dụ: Sở Hà Nội lần 1, 2027"></label>
         <label class="field">Môn<select name="subject">${options(subjectEntries(subject), subject)}</select></label>
       </div>
-      <p id="subject-note" class="note" role="status"${saved && looksMisfiled(saved) ? '' : ' hidden'}>${saved ? `Phần lớn câu của đề này không khớp chuyên đề ${SUBJECTS[subject].name} nào. Nếu đề bị xếp nhầm môn, bạn chọn lại ở ô Môn.` : ''}</p>
-      ${saved ? '' : `<section id="cut"><h2>${toBook ? 'Các câu trong file' : '1. Tách câu'}</h2>
+      <p id="subject-note" class="note" role="status"${saved && looksMisfiled(saved) ? '' : ' hidden'}>${saved ? `Phần lớn câu của đề này không khớp chuyên đề ${SUBJECTS[subject].name} nào. Nếu đề bị xếp nhầm môn, bạn chọn lại ở ô Môn.` : ''}</p></section>
+      ${saved ? '' : `<section class="panel" id="cut"><h2>${toBook ? 'Các câu trong file' : '1. Tách câu'}</h2>
         <p id="count" class="note" aria-live="polite"></p>
-        <div class="row"><button type="button" class="btn quiet" id="look">Quét lại file</button></div>
+        <div class="row"><button type="button" class="btn quiet" id="look">${icon('scan')}<span>Quét lại file</span></button></div>
         <fieldset id="shape"${toBook ? ' hidden' : ''}><legend>Dạng câu của đề</legend><div class="row">${[['', 'App tự nhận'], ...PART_ORDER.map((part) => [part, `Cả đề ${PARTS[part] === 'Đúng/Sai' ? PARTS[part] : PARTS[part].toLowerCase()}`])].map(([part, name]) => `<button type="button" class="btn quiet small" data-shape="${part}" aria-pressed="false">${name}</button>`).join('')}</div></fieldset>
-        <div class="row" id="more" hidden><label class="btn quiet touch" for="camera-more">Chụp thêm trang</label><input class="sr" id="camera-more" type="file" accept="image/*" capture="environment"><label class="btn quiet" for="photos">Thêm ảnh</label><input class="sr" id="photos" type="file" accept="image/*" multiple></div>
+        <div class="row" id="more" hidden><label class="btn quiet touch" for="camera-more">${icon('camera')}Chụp thêm trang</label><input class="sr" id="camera-more" type="file" accept="image/*" capture="environment"><label class="btn quiet" for="photos">${icon('photo')}Thêm ảnh</label><input class="sr" id="photos" type="file" accept="image/*" multiple></div>
         <details class="answer" id="sheets"><summary>Xem và sửa chỗ tách</summary>
         <p class="hint">Mỗi vạch là chỗ bắt đầu một câu. Bấm vào trang để thêm vạch ngay phía trên câu hỏi, bấm vào nhãn để xóa vạch.</p>
         <div id="pages"></div><button type="button" class="btn" id="cut-done">Xong, sang phần đáp án</button></details>
         <details class="answer" id="split"${toBook ? ' hidden' : ''}><summary>Sửa số câu mỗi phần</summary><div class="filters counts">${PART_ORDER.map((part) => `<label class="field">Số câu ${PARTS[part]}<input type="number" name="count-${part}" min="0" max="99" inputmode="numeric"></label>`).join('')}</div></details><p id="sum" class="note" role="status" hidden></p></section>`}
-      <section id="key"><h2>${toBook ? 'Chọn câu để lưu' : saved ? 'Đáp án' : '2. Đáp án'}</h2>
-        <div class="picks"><label class="btn quiet" for="keyfile">Chọn file hoặc ảnh đáp án</label><input class="sr" id="keyfile" type="file" accept="${DOCS},image/*" multiple>
-        <label class="btn quiet touch" for="keycamera">Chụp đáp án</label><input class="sr" id="keycamera" type="file" accept="image/*" capture="environment">
+      <section class="panel" id="key"><h2>${toBook ? 'Chọn câu để lưu' : saved ? 'Đáp án' : '2. Đáp án'}</h2>
+        <div class="picks"><label class="btn quiet" for="keyfile">${icon('file')}Chọn file hoặc ảnh đáp án</label><input class="sr" id="keyfile" type="file" accept="${DOCS},image/*" multiple>
+        <label class="btn quiet touch" for="keycamera">${icon('camera')}Chụp đáp án</label><input class="sr" id="keycamera" type="file" accept="image/*" capture="environment">
         <button type="button" class="btn quiet" id="paste" aria-expanded="false"${toBook ? ' hidden' : ''}>Dán đáp án</button></div>
         <div id="paste-box" hidden><label class="field">Dán hoặc gõ cả dãy đáp án<textarea id="typed" rows="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="1.B 2.A 3.C hoặc BAC…&#10;ĐSĐĐ ĐSĐS…&#10;4,8; 0,88; 540…"></textarea></label>
         <p class="hint">Dán cả bảng đáp án cũng được. Phần Đúng/Sai gõ d và s, không cần bỏ dấu. ${COPY}</p><button type="button" class="btn" id="typed-go">Điền đáp án</button></div>
@@ -548,8 +549,9 @@ export async function importView(root, params, refresh, toBook = null) {
     neat = pieces.length === want && !gaps.length && !odd.length;
     faults = toBook ? 0 : Math.max(Math.abs(want - pieces.length), gaps.length + lost.length) + odd.length;
     const list = PART_ORDER.filter((part) => numbers[part].length).map((part) => `${numbers[part].length} ${PARTS[part]}`).join(', ');
+    const more = job && pages.some((p) => !job.looked?.has(p.page)) ? `Bấm ${$('#look').textContent.trim()}, hoặc mở` : 'Mở';
     if (toBook) { neat = pieces.length > 0; $('#count').textContent = `Đang có ${pieces.length} câu${list ? `: ${list}` : ''}. Tách chưa đúng thì mở phần dưới để sửa.`; }
-    else $('#count').textContent = `Đang có ${pieces.length} câu${list ? `: ${list}` : ''}.${pieces.length === want ? '' : ` Đề này đủ thì có ${want} câu.`}${gaps.length || lost.length ? ` Có thể sót: ${[...gaps.map((g) => `câu ${g.n} phần ${PARTS[g.part]}`), ...lost.map((n) => `câu ${n}`)].join(', ')}. Mở phần sửa chỗ tách, bấm vào chỗ đó trên trang để thêm vạch.` : ''}${odd.length ? ` Câu ${odd.join(', ')} nhìn không giống dạng của phần đó, nếu sai bạn bấm vào tên câu rồi chọn lại ô Dạng câu.` : ''}`;
+    else $('#count').textContent = `Đang có ${pieces.length} câu${list ? `: ${list}` : ''}.${pieces.length === want ? '' : ` Đề này đủ thì có ${want} câu.`}${gaps.length || lost.length ? ` Có thể sót: ${[...gaps.map((g) => `câu ${g.n} phần ${PARTS[g.part]}`), ...lost.map((n) => `câu ${n}`)].join(', ')}. ${more} phần sửa chỗ tách rồi bấm vào chỗ đó trên trang để thêm vạch.` : ''}${odd.length ? ` Câu ${odd.join(', ')} nhìn không giống dạng của phần đó, nếu sai bạn bấm vào tên câu rồi chọn lại ô Dạng câu.` : ''}`;
     drawQuestions();
   }
 
@@ -635,7 +637,7 @@ export async function importView(root, params, refresh, toBook = null) {
     ownMarked = [...marked.choice, ...marked.truefalse].some(Boolean);
     ownMarks = ownMarked ? marked : null;
     isRecut = false;
-    $('#look').textContent = isPhoto ? 'Quét lại ảnh' : 'Quét lại file';
+    $('#look span').textContent = isPhoto ? 'Quét lại ảnh' : 'Quét lại file';
     showPages();
     await openOwn(form.hidden ? telling : '#found', label);
     if (gone) return;
@@ -1043,15 +1045,15 @@ export async function importView(root, params, refresh, toBook = null) {
       if (part === undefined || e.target.getAttribute('aria-pressed') === 'true') return;
       quietly(async () => { const before = unshaped || slots(); unshaped = null; await reshape(part ? { [part]: pieces.length } : null, before); }, 'Chưa đổi được, bạn thử lại nhé.');
     });
-    $('#look').addEventListener('click', (e) => quietly(async () => {
+    $('#look').addEventListener('click', () => quietly(async () => {
       if (isRecut && !(await ask('Bạn đã tự sửa vài vạch. Quét lại thì app tách lại từ đầu, các vạch đó sẽ mất.', 'Quét lại'))) return;
-      e.target.disabled = true;
+      $('#look').disabled = true;
       try {
         const found = await lookAgain();
         if (!found) return;
         if (jobs.length > 1 && pieces.length) { job.error = null; summary(); }        // so the list has it too when the user goes back
         tellLook(found);
-      } finally { e.target.disabled = false; }
+      } finally { $('#look').disabled = false; }
     }, 'Chưa quét lại được file này, bạn thử lại nhé.'));
     $('#give-up')?.addEventListener('click', toBook?.back);
     $('#start-over').addEventListener('click', async () => { await clearUnfinished(); refresh(); });

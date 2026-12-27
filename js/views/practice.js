@@ -2,7 +2,8 @@ import { chosenIds, shownSubjects, subjectOf } from '../chosen.js';
 import * as db from '../db.js';
 import { localDate } from '../dates.js';
 import { PARTS, PART_ORDER, SUBJECTS, isFullExam, minutesFor } from '../exam-format.js';
-import { ask, esc, num, options, pickSubject, toast } from '../html.js';
+import { ask, esc, num, openWork, options, pageHead, pickSubject, toast } from '../html.js';
+import { chip, icon } from '../icons.js';
 import { TIME_ERROR, askExamTime, limitField, readLimit } from '../exam-time.js';
 import { importFile } from '../backup.js';
 import { LEVELS, getLevels, keyOf, rateExam } from '../level.js';
@@ -20,6 +21,7 @@ import { getStars } from '../star.js';
 
 const PAIRS = PART_ORDER.flatMap((a, i) => PART_ORDER.slice(i + 1).map((b) => [`${a} ${b}`, `${PARTS[a]} + ${PARTS[b]}`]));
 const SORTS = { moi: 'Mới nhập', de: 'Dễ đến khó', kho: 'Khó đến dễ' };
+const levelMark = (name) => `<span class="lv l${Object.keys(LEVELS).find((id) => LEVELS[id] === name) || 0}">${name || icon('file')}</span>`;
 
 export async function practice(root, params, refresh) {
   const subject = subjectOf(params);
@@ -50,16 +52,17 @@ export async function practice(root, params, refresh) {
   const noChoice = { star: 'Chưa có câu nào gắn sao. Bấm ngôi sao ở câu khó khi làm bài hoặc khi xem đáp án.', mine: 'Chưa có câu nào khó với bạn. Làm thêm đề để app biết bạn hay sai ở đâu.' };
 
   root.innerHTML = `<main class="inner">
-    <div class="head"><h1>Luyện đề</h1><div class="row">
-      <a class="btn" href="#/nhap-de?mon=${subject}">Nhập đề</a>
-      <a class="btn quiet" href="#/kho-de?mon=${subject}">Kho đề</a>
-      <a class="btn quiet" href="#/lich-su?mon=${subject}">Lịch sử làm đề</a>
-      <a class="btn quiet" href="#/cham-bai?mon=${subject}">Chấm bài làm giấy</a>
-      <a class="btn quiet" href="#/de-moi?mon=${subject}">Đề mới nhất${fresh ? ` (${fresh})` : ''}</a></div></div>
+    ${pageHead('Luyện đề')}
+    <nav class="quick" aria-label="Đề và bài làm">
+      <a class="first" href="#/nhap-de?mon=${subject}">${chip('add')}Nhập đề</a>
+      <a href="#/kho-de?mon=${subject}">${chip('store')}Kho đề</a>
+      <a href="#/lich-su?mon=${subject}" aria-label="Lịch sử làm đề">${chip('history')}Lịch sử</a>
+      <a href="#/cham-bai?mon=${subject}" aria-label="Chấm bài làm giấy">${chip('grade')}Chấm bài</a>
+      <a href="#/de-moi?mon=${subject}" aria-label="Đề mới nhất${fresh ? `, ${fresh} đề chưa xem` : ''}">${chip('news')}Đề mới${fresh ? `<b>${fresh}</b>` : ''}</a></nav>
     ${pickSubject(shownSubjects(subject), subject, (id) => `#/luyen?mon=${id}&xep=${sort}`)}
-    ${run ? `<p class="note">Bạn còn bài "${esc(run.title)}" đang làm dở. <a href="#/lam">Làm tiếp</a></p>` : ''}
+    ${openWork(run)}
     ${packs.length ? `
-      <section><h2>Luyện theo chuyên đề</h2>
+      <section class="panel"><h2>Luyện theo chuyên đề</h2>
         <form id="drill" class="filters">
           <label class="field">Chuyên đề<select name="topic"><option value="">Tất cả</option>${options(Object.entries(SUBJECTS[subject].topics))}</select></label>
           <label class="field">Dạng câu<select name="part"><option value="">Tất cả</option>${options([...Object.entries(PARTS), ...PAIRS])}</select></label>
@@ -71,13 +74,15 @@ export async function practice(root, params, refresh) {
     ${exams.length ? `<section><h2>Thi thử bấm giờ</h2>${allExams.length > 1 ? `<div class="filters">
         <label class="field">Loại đề<select id="kind">${options(kinds, kind[0])}</select></label>
         <label class="field">Xếp theo<select id="sort">${options(Object.entries(SORTS), sort)}</select></label>
-        <label class="field">Tìm theo tên<input type="search" id="find" placeholder="VD: Bắc Ninh" autocomplete="off"></label></div>` : ''}<p class="hint" id="no-exam" aria-live="polite"></p><p class="hint">Đề 8+ khó ngang đề thi thật, 7+ dễ hơn, 9+ khó hơn. Mức của đề và câu là ước tính.</p><ul class="list" id="exams">${exams.map((p) => {
+        <label class="field">Tìm theo tên<input type="search" id="find" placeholder="VD: Bắc Ninh" autocomplete="off"></label></div>` : ''}<p class="hint" id="no-exam" aria-live="polite"></p><p class="hint">Đề 8+ khó ngang đề thi thật, 7+ dễ hơn, 9+ khó hơn. Mức của đề và câu là ước tính.</p><ul class="cards" id="exams">${exams.map((p) => {
         const tries = attempts.filter((a) => a.packId === p.id && a.kind !== 'practice');
         const best = tries.filter(hasScore).map(outOfTen).sort((a, b) => b - a)[0];
         const rated = rating.get(p.id);
-        return `<li><div><h3>${esc(p.title)}</h3><p>${p.questions.length} câu, ${minutesFor(subject, p.questions)} phút${isFullExam(subject, p.questions) ? '' : ', chưa đủ đề'}${tries.length ? `, <a href="#/lich-su?de=${encodeURIComponent(p.id)}">đã làm ${tries.length} lần</a>` : ''}${best === undefined ? '' : `, cao nhất ${num(best)}`}${p.source && p.source !== p.title ? `. Nguồn: ${esc(p.source)}` : ''}</p>
-          ${looksMisfiled(p) ? `<p class="warn">Có thể không phải đề ${SUBJECTS[subject].name}. <a href="#/nhap-de?id=${encodeURIComponent(p.id)}">Đổi môn</a></p>` : ''}<p>${isSolved(p) ? '' : `Chờ đáp án ${p.questions.filter((q) => q.unsolved).length} câu. `}${rated ? `<b class="rating">Đề ${rated.name}</b> ${num(rated.hardPoints)} điểm ở câu 8+ và 9+, làm hết khoảng ${rated.minutes} phút${p.questions.some((q) => q.guessed) ? '. App ước tính' : ''}` : 'Chưa xếp độ khó'}</p></div>
-          <div class="row">${isSolved(p) ? `<button class="btn quiet" data-exam="${esc(p.id)}">Vào thi</button>` : `<a class="btn quiet" href="#/nhap-de?id=${encodeURIComponent(p.id)}">Điền đáp án</a>`}<a class="btn text" href="#/chon-cau?id=${encodeURIComponent(p.id)}">Chọn câu</a>${isSolved(p) && p.questions.every((q) => q.inImage) ? `<a class="btn text" href="#/nhap-de?id=${encodeURIComponent(p.id)}">Sửa</a>` : ''}<button class="btn text" data-share="${esc(p.id)}">Chia sẻ</button><button class="btn text" data-remove="${esc(p.id)}">Xóa</button></div></li>`;
+        return `<li>${levelMark(rated?.name)}<h3>${esc(p.title)}</h3>${best === undefined ? '' : `<p class="best">${num(best)}<small>cao nhất</small></p>`}
+          <div><p>${p.questions.length} câu, ${minutesFor(subject, p.questions)} phút${isFullExam(subject, p.questions) ? '' : ', chưa đủ đề'}${tries.length ? `, <a href="#/lich-su?de=${encodeURIComponent(p.id)}">đã làm ${tries.length} lần</a>` : ''}${p.source && p.source !== p.title ? `. Nguồn: ${esc(p.source)}` : ''}</p>
+          ${looksMisfiled(p) ? `<p class="warn">Có thể không phải đề ${SUBJECTS[subject].name}. <a href="#/nhap-de?id=${encodeURIComponent(p.id)}">Đổi môn</a></p>` : ''}<p>${isSolved(p) ? '' : `Chờ đáp án ${p.questions.filter((q) => q.unsolved).length} câu. `}${rated ? `${num(rated.hardPoints)} điểm ở câu 8+ và 9+, làm hết khoảng ${rated.minutes} phút${p.questions.some((q) => q.guessed) ? '. App ước tính' : ''}` : 'Chưa xếp độ khó'}</p></div>
+          <div class="row">${isSolved(p) ? `<button class="btn quiet small" data-exam="${esc(p.id)}">Vào thi</button>` : `<a class="btn quiet small" href="#/nhap-de?id=${encodeURIComponent(p.id)}">Điền đáp án</a>`}<a class="btn text small" href="#/chon-cau?id=${encodeURIComponent(p.id)}">Chọn câu</a>${isSolved(p) && p.questions.every((q) => q.inImage) ? `<a class="btn text small" href="#/nhap-de?id=${encodeURIComponent(p.id)}">Sửa</a>` : ''}
+            <span class="tools"><button class="btn text small" data-share="${esc(p.id)}" aria-label="Chia sẻ" title="Chia sẻ">${icon('share')}</button><button class="btn text small" data-remove="${esc(p.id)}" aria-label="Xóa" title="Xóa">${icon('trash')}</button></span></div></li>`;
       }).join('')}</ul></section>`
       : `<div class="blank"><h3>Chưa có đề ${SUBJECTS[subject].name}</h3><p>Mở <a href="#/kho-de?mon=${subject}">Kho đề</a> để lấy đề có sẵn, hoặc bấm Nhập đề để thêm đề từ file PDF, Word hoặc ảnh. Bạn cũng có thể nạp đề mẫu 4 câu mỗi môn để xem cách app chạy.</p>
         <div class="row"><button class="btn quiet" id="samples">Nạp đề mẫu</button></div></div>`}

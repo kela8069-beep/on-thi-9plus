@@ -2,7 +2,8 @@ import { isChosen, subjectEntries } from '../chosen.js';
 import * as db from '../db.js';
 import { PARTS, PART_ORDER, REASONS, SUBJECTS, topicName } from '../exam-format.js';
 import { daysBetween, localDate } from '../dates.js';
-import { ask, esc, options, toast, typeset } from '../html.js';
+import { ask, esc, options, pageHead, toast, typeset } from '../html.js';
+import { chip } from '../icons.js';
 import { cardBack, cardFront, cardTitle, hasReason, isWaiting, saidLine, wrongAnswers, wrongOf } from '../card.js';
 import { LEVELS, getLevels, levelOf } from '../level.js';
 import { bindLevelFields, levelField } from '../level-field.js';
@@ -57,7 +58,8 @@ export async function mistakes(root, params, refresh) {
   };
 
   root.innerHTML = `<main class="inner">
-    <div class="head"><h1>Sổ lỗi sai</h1><div class="row">${due ? `<a class="btn" href="#/on-lai">Ôn ${due} câu hôm nay</a>` : ''}<a class="btn quiet" href="${esc(`#/them-loi?${new URLSearchParams([['mon', subject], ['dang', part], ['ve', here]].filter(([, v]) => v))}`)}">Thêm câu sai</a></div></div>
+    ${pageHead('Sổ lỗi sai', null, `<a class="btn quiet" href="${esc(`#/them-loi?${new URLSearchParams([['mon', subject], ['dang', part], ['ve', here]].filter(([, v]) => v))}`)}">Thêm câu sai</a>`)}
+    ${due ? `<section class="panel"><ul class="tasks"><li>${chip('again')}<div><h3>${due} câu cần ôn hôm nay</h3><p>Làm lại đúng lịch thì nhớ lâu hơn</p></div><a class="btn small" href="#/on-lai">Ôn ngay</a></li></ul></section>` : ''}
     ${cards.length ? `<nav class="tabs split" aria-label="Dạng câu">${PART_ORDER.map((p) => `<a href="${esc(linkTo({ dang: p, ...(view === 'chua' && { xem: '' }) }))}"${p === part ? ' aria-current="true"' : ''}><span>${PARTS[p]}</span> <span>(${book[p].het.length})</span></a>`).join('')}</nav>
     <nav class="row views" aria-label="Lý do sai">${Object.entries(VIEWS).map(([id, name]) => `<a class="btn quiet small" href="${esc(linkTo({ xem: id, ...(id !== view && { 'ly-do': '' }) }))}"${id === view ? ' aria-current="true"' : ''}>${name} (${inView[id].length})</a>`).join('')}</nav>
     <form id="filter" class="filters${isFiltered ? ' all' : ''}"><input type="hidden" name="dang" value="${part}"><input type="hidden" name="xem" value="${view}">
@@ -67,8 +69,8 @@ export async function mistakes(root, params, refresh) {
       <label class="field more">Độ khó<select name="kho"><option value="">Tất cả</option>${options([['sao', 'Có sao'], ...Object.entries(LEVELS)], level)}</select></label>
       <label class="field more">Trạng thái<select name="tt">${options([['dang-on', 'Đang ôn'], ['da-thuoc', 'Đã thuộc'], ['thieu', 'Chưa có đáp án'], ['tat-ca', 'Tất cả']], status)}</select></label></form>` : ''}
     ${!waiting ? '' : status === 'thieu' ? '<p class="note">Mở câu, bấm Sửa để điền đáp án.</p>' : `<div class="note waiting"><p>${waiting} câu chưa có đáp án.</p><a class="btn quiet small" href="#/loi-sai?tt=thieu&xem=het${subject ? `&mon=${subject}` : ''}">Điền đáp án</a></div>`}
-    <div id="cards"></div>
-    ${cards.length ? '' : '<div class="blank"><h3>Sổ đang trống</h3><p>Câu sai trong app tự vào đây. Câu sai trên đề giấy thì chụp ảnh, hoặc chọn file Word, PDF rồi thêm vào.</p></div>'}
+    <div class="panel" id="cards"${cards.length ? '' : ' hidden'}></div>
+    ${cards.length ? '' : `<div class="blank">${chip('book')}<h3>Sổ đang trống</h3><p>Câu sai trong app tự vào đây. Câu sai trên đề giấy thì chụp ảnh, hoặc chọn file Word, PDF rồi thêm vào.</p></div>`}
   </main>`;
 
   bindLevelFields(root);
@@ -82,9 +84,9 @@ export async function mistakes(root, params, refresh) {
     return `${what}${next ? ` <a href="${esc(linkTo({ dang: next }))}">Còn ${book[next].chua.length} câu ${PARTS[next]}</a>` : ''}`;
   };
   const draw = () => {
-    if (!shown.length) { list.innerHTML = cards.length ? `<p class="note">${nothing()}</p>` : ''; return; }
-    list.innerHTML = shown.slice(0, visible).map((c) => `<details class="qa"><summary><b>${SUBJECTS[c.subject].name}</b>
-      <span>${cardTitle(c)}<small>${esc(topicName(c.subject, c.topic))}<br>${levelOfCard(c) ? `${LEVELS[levelOfCard(c)]}. ` : ''}${c.reason ? esc(REASONS[c.reason] || '') : hasReason(c) ? 'Đã ghi chú' : 'Chưa ghi lý do'}${isWaiting(c) ? '. Chưa có đáp án' : ''}</small></span><em>${when(c)}</em>${starButton(c.id, stars.has(c.id))}</summary>
+    if (!shown.length) { list.innerHTML = cards.length ? `<p class="hint">${nothing()}</p>` : ''; return; }
+    list.innerHTML = shown.slice(0, visible).map((c) => `<details class="qa"><summary>${chip(c.subject)}
+      <span>${cardTitle(c)}<small>${SUBJECTS[c.subject].name}, ${esc(topicName(c.subject, c.topic))}<br>${levelOfCard(c) ? `${LEVELS[levelOfCard(c)]}. ` : ''}${c.reason ? esc(REASONS[c.reason] || '') : hasReason(c) ? 'Đã ghi chú' : 'Chưa ghi lý do'}${isWaiting(c) ? '. Chưa có đáp án' : ''}</small></span><em>${when(c)}</em>${starButton(c.id, stars.has(c.id))}</summary>
       <div class="body" data-card="${esc(c.id)}"></div></details>`).join('')
       + (shown.length > visible ? `<button class="btn quiet" id="more">Xem thêm ${Math.min(PAGE, shown.length - visible)} câu</button>` : '');
     typeset(list);

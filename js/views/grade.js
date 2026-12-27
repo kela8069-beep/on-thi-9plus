@@ -3,7 +3,8 @@ import { subjectEntries, subjectOf } from '../chosen.js';
 import * as db from '../db.js';
 import { PARTS, PART_ORDER, SUBJECTS, isFullExam } from '../exam-format.js';
 import { localDate } from '../dates.js';
-import { esc, figure, num, options, toast } from '../html.js';
+import { esc, figure, num, options, pageHead, toast } from '../html.js';
+import { icon } from '../icons.js';
 import { leaveTo } from '../places.js';
 import { isDaily } from '../daily.js';
 import { isSolved } from '../pack.js';
@@ -26,23 +27,23 @@ export async function gradeView(root, params) {
   let subject = asked?.subject || (Object.hasOwn(SUBJECTS, draft.subject || '') ? draft.subject : subjectOf(params));
   let photos = [];
 
-  root.innerHTML = `<main class="inner"><h1>Chấm bài làm giấy</h1>
+  root.innerHTML = `<main class="inner">${pageHead('Chấm bài làm giấy', [`#/luyen?mon=${subject}`, 'Luyện đề'])}
     <form id="form" class="stack">
-      <section><h2>1. Đề đã làm</h2><div class="filters">
+      <section class="panel"><h2>1. Đề đã làm</h2><div class="filters">
         <label class="field">Môn<select name="subject">${options(subjectEntries(subject), subject)}</select></label>
-        <label class="field">Đề<select name="pack"></select></label>
-        <label class="field" id="named">Tên đề<input name="title" maxlength="80" value="${esc(draft.title)}" placeholder="Ví dụ: Đề thi thử lần 1 của trường"></label>
-        <label class="field">Ngày làm<input name="on" type="date" max="${localDate()}" value="${esc(draft.on || localDate())}" required></label></div>
+        <label class="field">Ngày làm<input name="on" type="date" max="${localDate()}" value="${esc(draft.on || localDate())}" required></label>
+        <label class="field full">Đề<select name="pack"></select></label>
+        <label class="field full" id="named">Tên đề<input name="title" maxlength="80" value="${esc(draft.title)}" placeholder="Ví dụ: Đề thi thử lần 1 của trường"></label></div>
         <p class="hint" id="kind"></p></section>
-      <section><h2>2. Ảnh bài làm</h2>
+      <section class="panel"><h2>2. Ảnh bài làm</h2>
         <p class="hint" id="what"></p>
-        <div class="row"><label class="btn" for="photos">Chụp hoặc chọn ảnh</label><input class="sr" id="photos" type="file" accept="image/*" multiple><button type="button" class="btn quiet" id="ask-claude">Nhờ Claude đọc ảnh</button><button type="button" class="btn text" id="clear" hidden>Bỏ ảnh</button></div>
+        <div class="row"><label class="btn" for="photos">${icon('camera')}Chụp hoặc chọn ảnh</label><input class="sr" id="photos" type="file" accept="image/*" multiple><button type="button" class="btn quiet" id="ask-claude">Nhờ Claude đọc ảnh</button><button type="button" class="btn text" id="clear" hidden>Bỏ ảnh</button></div>
         <p class="hint">App không tự đọc được chữ viết tay. Bạn nhìn ảnh rồi gõ đáp án ở bước 3, hoặc gửi ảnh cho Claude đọc rồi dán câu trả lời vào đây.</p>
         <div id="shots"></div>
         <label class="field">Câu trả lời của Claude<textarea name="reply" rows="3" placeholder="Dán vào đây, app tự điền bước 3"></textarea></label></section>
-      <section id="rows"><h2>3. Đáp án</h2><p class="hint">Câu bỏ trống ghi dấu ?.</p><div class="stack">${PART_ORDER.map((part) => `<fieldset class="pair"><legend>${PARTS[part]}</legend><div class="filters">
+      <section class="panel" id="rows"><h2>3. Đáp án</h2><p class="hint">Câu bỏ trống ghi dấu ?.</p><div class="stack">${PART_ORDER.map((part) => `<fieldset class="pair"><legend>${PARTS[part]}</legend><div class="filters">
         ${[['mine', 'Bài làm'], ['key', 'Đáp án']].map(([side, name]) => `<label class="field" data-side="${side}">${name}<input name="${side}-${part}" autocomplete="off"${part === 'choice' ? ' autocapitalize="characters"' : ''} value="${esc(draft[`${side}-${part}`])}" placeholder="${HINTS[part]}"></label>`).join('')}</div></fieldset>`).join('')}</div></section>
-      <section id="check"><h2>4. Kiểm tra rồi lưu</h2><p id="total" class="note" role="status"></p><div id="answers"></div></section>
+      <section class="panel" id="check"><h2>4. Kiểm tra rồi lưu</h2><p id="total" class="note" role="status"></p><div id="answers"></div></section>
       <div class="row"><button class="btn">Chấm và lưu điểm</button><a class="btn quiet" data-cancel href="#/luyen?mon=${subject}">Hủy</a><a class="btn text" href="#/diem-giay?mon=${subject}">Chỉ ghi điểm</a></div>
     </form></main>`;
 

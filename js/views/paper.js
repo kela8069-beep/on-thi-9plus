@@ -1,12 +1,12 @@
 import { subjectEntries, subjectOf } from '../chosen.js';
 import * as db from '../db.js';
 import { localDate } from '../dates.js';
-import { options, toast } from '../html.js';
+import { options, pageHead, toast } from '../html.js';
 import { leaveTo } from '../places.js';
 
 export async function paper(root, params) {
   const subject = subjectOf(params);
-  root.innerHTML = `<main class="inner narrow"><h1>Ghi điểm đề giấy</h1><form id="form" class="stack">
+  root.innerHTML = `<main class="inner narrow">${pageHead('Ghi điểm đề giấy', [`#/luyen?mon=${subject}`, 'Luyện đề'])}<form id="form" class="panel stack">
     <label class="field">Môn<select name="subject">${options(subjectEntries(subject), subject)}</select></label>
     <label class="field">Tên đề<input name="title" maxlength="80" required placeholder="Ví dụ: Đề thi thử lần 1 của trường"></label>
     <label class="field">Điểm trên thang 10<input name="score" inputmode="decimal" autocomplete="off" required placeholder="Ví dụ: 8,25"></label>

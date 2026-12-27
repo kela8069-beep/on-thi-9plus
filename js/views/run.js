@@ -83,7 +83,7 @@ export async function runView(root) {
         ${timed ? `<time id="clock" role="timer">${clock(run.left)}</time>` : ''}
         <button class="btn" id="submit">${isExam ? 'Nộp bài' : 'Kết thúc'}</button></div>
       <div class="desk">
-        <article class="paper ${how}">
+        <article class="panel paper ${how}">
           <div class="qhead"><h1>Câu ${run.pos + 1}</h1><p>${PARTS[q.part]}${isExam ? '' : `, ${esc(topicName(item.subject || run.subject, q.topic))}${levelOf(q) ? `, ${LEVELS[levelOf(q)].toLowerCase()}` : ''}`}</p></div>
           ${q.unsolved ? '<p class="note">Câu này chưa có đáp án. App lưu bài làm và chưa tính điểm, khi bạn điền đáp án cho đề thì app chấm.</p>' : ''}
           ${questionBody(q)}
@@ -93,11 +93,11 @@ export async function runView(root) {
             <div class="marks"><label class="check"><input type="checkbox" id="unsure"${item.unsure ? ' checked' : ''}><span>${q.unsolved ? 'Chưa chắc, có đáp án thì đưa vào sổ lỗi sai' : 'Chưa chắc, đưa vào sổ lỗi sai'}</span></label>${starButton(starKey(item), stars.has(starKey(item)), 'Câu khó')}</div>
           </form>
           ${isExam ? '' : keyPicture(q)}
-          <div class="row between"><button class="btn quiet" id="prev"${run.pos ? '' : ' disabled'}>Câu trước</button>
+          <div class="row between steer"><button class="btn quiet" id="prev"${run.pos ? '' : ' disabled'}>Câu trước</button>
             <div class="row">${isExam || item.checked || q.unsolved ? '' : '<button class="btn" id="check">Kiểm tra</button>'}
             ${last ? '' : '<button class="btn quiet" id="next">Câu sau</button>'}</div></div>
         </article>
-        <nav class="sheet" aria-label="Phiếu trả lời">${run.items.map((it, i) => {
+        <nav class="panel sheet" aria-label="Phiếu trả lời">${run.items.map((it, i) => {
           const label = { unsure: 'chưa chắc', done: 'đã làm', '': 'chưa xong' }[stateOf(it)];
           return `<button class="${classOf(it)}" data-go="${i}"${i === run.pos ? ' aria-current="true"' : ''} aria-label="Câu ${i + 1}, ${label}${stars.has(starKey(it)) ? ', câu khó' : ''}">${i + 1}${starIcon}</button>`;
         }).join('')}</nav>
