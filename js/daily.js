@@ -1,4 +1,4 @@
-// One new hard question per subject each day. A scheduled Claude task appends them to cau-kho/*.json.
+// Hard questions written for the app (cau-kho/*.json), one per subject and day until 27/12/2026. They are there for practice by topic and are no exam.
 import * as db from './db.js';
 import { MAIN_IDS } from './exam-format.js';
 import { checkPack } from './pack.js';
@@ -22,14 +22,4 @@ export async function syncDaily() {
     } catch (error) { console.warn(`cau-kho/${subject}.json was not read:`, error.message); }
   }
   return changed;
-}
-
-// The newest question of each subject, up to today. Question ids are dates.
-export function dailyQuestions(packs, attempts, today) {
-  const done = new Set(attempts.flatMap((a) => a.answers.map((x) => `${x.packId}/${x.questionId}`)));
-  return MAIN_IDS.flatMap((subject) => {
-    const pack = packs.find((p) => p.id === packId(subject));
-    const question = pack?.questions.filter((q) => q.id <= today).sort((a, b) => (a.id < b.id ? 1 : -1))[0];
-    return question ? [{ subject, pack, question, done: done.has(`${pack.id}/${question.id}`) }] : [];
-  });
 }

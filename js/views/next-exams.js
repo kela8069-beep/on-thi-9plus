@@ -35,12 +35,14 @@ function reason({ next: { rate }, last, isFinal, isNew, weak, hasHarder }, { tod
 export async function nextExams(box, data) {
   const { attempts, cards, stars, levels, today, subjects, run } = data;
   let { packs, store } = data;
+  let isLooking = !store.length;      // on a new device nothing is known about the store until its list arrives
   let list = [];
   const at = (subject) => list.find((s) => s.subject === subject);
 
   const row = (s, i) => {
     const { name } = SUBJECTS[s.subject];
     const { next } = s;
+    if (!next && isLooking) return `<li data-subject="${s.subject}">${chip(s.subject)}<div><h3>${name}</h3><p>Đang xem trong Kho đề…</p></div></li>`;
     const level = next && next.rate !== null ? `, mức ${ratingName(next.rate)}` : '';
     const what = next ? `<p class="what">${esc(next.title)}</p><p>${reason(s, data)}${next.entry ? ` Đề này ở <a href="#/kho-de?mon=${s.subject}">Kho đề</a>, nặng ${num(Math.max(0.1, Math.round(next.entry.bytes / 1e5) / 10))} MB.` : ''}</p>`
       : s.unsolved ? `<p>Có ${s.unsolved} đề đang chờ đáp án. Điền đáp án xong là làm được.</p>`
@@ -107,10 +109,10 @@ export async function nextExams(box, data) {
     if (button) go[button.dataset.do](at(button.closest('li').dataset.subject), button);
   });
 
-  try {
-    const newest = await storeList();
-    if (!box.isConnected || JSON.stringify(newest) === JSON.stringify(store)) return;
-    store = newest;
-    draw();
-  } catch (error) { console.warn('The exam store was not read:', error.message); }
+  let newest = store;
+  try { newest = await storeList(); } catch (error) { console.warn('The exam store was not read:', error.message); }
+  if (!isLooking && JSON.stringify(newest) === JSON.stringify(store)) return;
+  store = newest;       // the page may not be on screen yet, so this does not ask whether it is
+  isLooking = false;
+  draw();
 }

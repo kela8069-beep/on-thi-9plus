@@ -26,12 +26,12 @@ Web app ôn thi tốt nghiệp THPT bốn môn Toán, Lý, Hóa, Sinh. HTML, CSS
 - `js/chosen.js`: các môn người dùng chọn ở Cài đặt, mặc định Toán, Hóa, Sinh. Môn không chọn bị ẩn, dữ liệu vẫn giữ
 - `js/exam-time.js`: đặt giờ cho thi thử và luyện đề. Thi thử quá giờ chuẩn vẫn chấm nhưng không tính vào tổng điểm
 - `js/views/grade.js`, `js/paper-work.js`: chấm bài làm trên giấy ở `#/cham-bai`. App chỉ đọc chữ viết tay trong file đáp án khi nhập đề (xem `js/hand-marks.js`): ở đây người dùng gõ đáp án, hoặc gửi ảnh cho Claude rồi dán câu trả lời. Đề có trong app thì câu sai vào sổ lỗi sai như thi thử; đề ngoài app thì mỗi câu giữ `place`, `right`, thêm vào sổ bằng ảnh qua `#/them-loi?bai=&cau=`
-- `js/exam-format.js`: các môn. Môn có `isSchool` (Sử, Địa, KTPL, Tin, Công nghệ) chỉ để ôn giữa kì, cuối kì: không vào tổng điểm, không có câu khó mỗi ngày và đề mới trên mạng
+- `js/exam-format.js`: các môn. Môn có `isSchool` (Sử, Địa, KTPL, Tin, Công nghệ) chỉ để ôn giữa kì, cuối kì: không vào tổng điểm, không có đề mới trên mạng
 - `js/publish.js`: chủ app đưa đề lên `de-chung/` hoặc `kho-de/` ngay từ nút Chia sẻ, và gỡ xuống ở `#/dua-de`. Cần mã truy cập ghi được kho này, mã chỉ nằm trên máy đó
 - `js/share.js`: gửi một đề cho người khác bằng tệp, không kèm điểm. Điện thoại dùng đuôi .txt vì bảng chia sẻ không nhận .json. Nhập tệp không ghi đè đề đã có
 - `js/effects.js`: khoanh đỏ, dấu tick, pháo giấy; `js/day-grid.js`: mỗi ô một ngày đến kỳ thi, tô mực ngày có học. Máy bật giảm chuyển động thì tắt hết hiệu ứng
 - Đề mới: `foundAt` là lúc app tìm thấy, `newsSeen` là lần xem gần nhất của từng môn
-- `cau-kho/`: mỗi môn một câu khó mỗi ngày, `id` là ngày. Lịch `cau-kho-moi-ngay` trong app Claude thêm câu mới, `js/daily.js` đưa vào app. Kiểm tra bằng `perl tests/check-daily.pl`
+- `cau-kho/`: câu khó tự soạn, `id` là ngày viết, `js/daily.js` đưa vào app để luyện theo chuyên đề. Từ 28/12/2026 không thêm câu mới. Kiểm tra bằng `perl tests/check-daily.pl`
 - `style.css`: toàn bộ giao diện, màu là biến ở đầu tệp, có bản sáng và bản tối. `js/icons.js`: các hình nhỏ, `js/small-charts.js`: vòng điểm và đường điểm ở trang Hôm nay
 - `mau/`: đề mẫu, cũng là ví dụ về định dạng đề
 - `tests/`: mở `/tests/` trong trình duyệt để kiểm tra phần lõi

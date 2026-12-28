@@ -27,7 +27,6 @@ import { guessLevel, guessLevelAlone } from '../js/level-guess.js';
 import { SHOW, readChoices, readShorts, readTrueFalse, showTrueFalse } from '../js/answer-key.js';
 import { paperKind } from '../js/news.js';
 import { DEFAULT_PLACES, byInterest, isTestSeason, isTrusted, joinCopies, placeOf } from '../js/paper-source.js';
-import { dailyQuestions } from '../js/daily.js';
 import { areCollected, areMixed, collectedParts, examFilter, examNumber, findMissed, fitParts, lostNumbers, partByHeading, partByWords, partOfHeading, planParts, sectionOf, wholeParts } from '../js/paper-parts.js';
 import { guessTopic } from '../js/topic-guess.js';
 import { checkPack, isSolved } from '../js/pack.js';
@@ -276,8 +275,6 @@ is('copies of one exam are joined', copies.map((c) => [c.url, c.hosts.length, c.
 is('exams of interest first', [...copies].sort(byInterest).map((c) => c.url), ['u1', 'u4', 'u2', 'u3']);
 is('search in titles', [['Đề cuối học kỳ 1 Toán 12 sở GD&ĐT Hà Tĩnh', 'cuoi ki 1 ha tinh'], ['Đề cuối học kỳ 1 Toán 12 sở GD&ĐT Hà Tĩnh', 'hk1'], ['Đề cuối học kỳ 1 Toán 12', 'kì 2'], ['Giữa kì 1, Sở Hưng Yên', 'gk1 hưng'], ['Đề HKI Toán 12', 'kì 1'], ['Đề số 15', 'đề 1'], ['Đề bất kì', '']].map(([t, q]) => titleMatches(t, q)), [true, true, false, true, true, false, true]);
 is('test season', ['2026-12-25', '2027-03-01', '2027-05-01'].map(isTestSeason), [true, false, true]);
-const dailyPack = { id: 'cau-kho-toan', questions: ['2026-12-24', '2026-12-26', '2026-12-25'].map((id) => ({ id })) };
-is('daily question is the newest up to today', dailyQuestions([dailyPack], [{ answers: [{ packId: 'cau-kho-toan', questionId: '2026-12-25' }] }], '2026-12-25').map((d) => [d.question.id, d.done]), [['2026-12-25', true]]);
 
 is('missing answers keep their place', [SHOW.choice(readChoices('BA?D')), SHOW.truefalse(readTrueFalse('ĐS?Đ ????').groups), SHOW.short(readShorts('4,8; ?; 540'))], ['BA?D', 'ĐS?Đ ????', '4,8; ?; 540']);
 

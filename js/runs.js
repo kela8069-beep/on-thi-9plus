@@ -199,7 +199,5 @@ export async function savePaper({ subject, title, on, pack = null, items }) {
   return attempt;
 }
 
-export const startSingle = async ({ subject, pack, question }, title) => saveRun(newRun({ kind: 'practice', subject, title, packId: null, full: false, sample: false }, [{ packId: pack.id, question }]));
-
 // Questions picked by hand from one paper, in the order of the paper.
 export const startChosen = async (pack, questions, minutes) => saveRun(newRun({ kind: 'practice', subject: pack.subject, title: `${pack.title}, ${questions.length} câu tự chọn`, packId: null, full: false, sample: pack.sample }, questions.map((question) => ({ packId: pack.id, question })), minutes));

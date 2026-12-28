@@ -1,12 +1,12 @@
 import * as db from '../db.js';
 import { chosenIds, isChosen, isChosenByUser, mainIds, schoolIds } from '../chosen.js';
-import { SUBJECTS, subjectNames, topicName } from '../exam-format.js';
+import { SUBJECTS, subjectNames } from '../exam-format.js';
 import { nextExams } from './next-exams.js';
 import { addDays, daysBetween, localDate, showDate } from '../dates.js';
-import { ask, esc, num } from '../html.js';
+import { esc, num } from '../html.js';
 import { chip, icon } from '../icons.js';
 import { aboutUnfinished } from '../unfinished.js';
-import { LEVELS, getLevels } from '../level.js';
+import { getLevels } from '../level.js';
 import { getStars } from '../star.js';
 import { averageScore } from '../stats.js';
 import { hasReason } from '../card.js';
@@ -14,8 +14,8 @@ import { reviewQueue } from '../review-queue.js';
 import { dayGrid } from '../day-grid.js';
 import { dial, spark } from '../small-charts.js';
 import { scoreDays, streakOf, studyDays, totalNow } from '../progress.js';
-import { getRun, startSingle } from '../runs.js';
-import { dailyQuestions, isDaily } from '../daily.js';
+import { getRun } from '../runs.js';
+import { isDaily } from '../daily.js';
 import { savedStoreList } from '../store.js';
 import { placeList, refreshNews, savedNews, unseenPapers } from '../news.js';
 import { byInterest, joinCopies } from '../paper-source.js';
@@ -34,7 +34,6 @@ export async function today(root) {
   const trend = scored.filter((d) => d.total !== null).slice(-20).map((d) => d.total);
   const moved = sum.change ? `${sum.change > 0 ? 'Tăng' : 'Giảm'} ${num(Math.abs(sum.change))} ${sum.since ? `từ ${showDate(sum.since)}` : 'trong 7 ngày'}` : '';
   const left = daysBetween(day, examDate);
-  const daily = dailyQuestions(packs, attempts, day);
   const studied = studyDays(allAttempts, allCards);
   const streak = streakOf(studied, day);
   const doneToday = studied.get(day) || 0;
@@ -98,19 +97,9 @@ export async function today(root) {
       }).join('')}</ul></section>` : ''}
     </div>
     <div class="side">
-      ${daily.length ? `<section class="panel"><h2>Câu khó mỗi ngày</h2><ul class="tasks">${daily.map((d) => line(d.subject, `${SUBJECTS[d.subject].name}: ${esc(topicName(d.subject, d.question.topic))}`,
-        `${d.question.id === day ? 'Câu hôm nay' : `Câu ngày ${showDate(d.question.id)}`}, mức ${LEVELS[d.question.level]}${d.done ? '. Đã làm' : ''}`,
-        `<button class="btn quiet small" data-daily="${d.subject}">${d.done ? 'Làm lại' : 'Làm'}</button>`)).join('')}</ul></section>` : ''}
       <section class="panel" id="news" hidden></section>
     </div>
   </main>`;
-
-  root.querySelectorAll('[data-daily]').forEach((b) => b.addEventListener('click', async () => {
-    const pick = daily.find((d) => d.subject === b.dataset.daily);
-    if (run && !(await ask(`Bài "${run.title}" đang làm dở sẽ bị bỏ. Làm câu này?`, 'Làm câu này', true))) return;
-    await startSingle(pick, `Câu khó ngày ${showDate(pick.question.id)}`);
-    location.hash = '#/lam';
-  }));
 
   nextExams(root.querySelector('#next'), { packs, attempts, cards, stars, levels, today: day, target, examDate, subjects, run, store });
 
