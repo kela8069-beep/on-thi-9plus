@@ -1,14 +1,10 @@
-import { isDaily } from './daily.js';
-import { PART_ORDER, SUBJECT_IDS } from './exam-format.js';
-import { addDays, daysBetween } from './dates.js';
+import { PART_ORDER } from './exam-format.js';
+import { addDays } from './dates.js';
 import { hasExtraTime } from './exam-time.js';
-import { LEVEL_IDS, keyOf, rateExam, shiftLevel } from './level.js';
-import { isSolved } from './pack.js';
+import { LEVEL_IDS, keyOf, shiftLevel } from './level.js';
 import { outOfTen, round2 } from './scoring.js';
 
 export const RECENT_DAYS = 60;
-const ENOUGH_FOR_PRACTICE = 3;
-const DAYS_BETWEEN_EXAMS = 5;
 
 export const real = (attempts) => attempts.filter((a) => !a.sample);
 export const newestFirst = (a, b) => (a.on === b.on ? b.finishedAt - a.finishedAt : a.on < b.on ? 1 : -1);
@@ -45,24 +41,6 @@ export const lossesByTopic = (attempts, subject, today) => groupLosses(recentAns
 export const lossesByPart = (attempts, subject, today) => groupLosses(recentAnswers(attempts, subject, today), 'part')
   .sort((a, b) => PART_ORDER.indexOf(a.id) - PART_ORDER.indexOf(b.id));
 
-// What to do today besides the due reviews: one weak topic, and an exam when the last one is a while ago, easier exams first.
-export function planToday({ packs, attempts, today, levels = {} }) {
-  const own = packs.filter((p) => !p.sample);
-
-  const weak = SUBJECT_IDS.flatMap((subject) => lossesByTopic(attempts, subject, today).map((t) => ({ subject, ...t })))
-    .filter((t) => t.lost > 0)
-    .map((t) => ({ ...t, available: own.filter((p) => p.subject === t.subject).flatMap((p) => p.questions).filter((q) => q.topic === t.id && !q.unsolved).length }))
-    .filter((t) => t.available >= ENOUGH_FOR_PRACTICE)
-    .sort((a, b) => b.lost - a.lost)[0] || null;
-
-  const done = new Set(attempts.filter((a) => a.kind !== 'practice').map((a) => a.packId));
-  const exam = own.filter((p) => !done.has(p.id) && !isDaily(p) && isSolved(p)).map((pack) => {
-    const last = wholeExams(attempts, pack.subject)[0];
-    return { pack, waited: last ? daysBetween(last.on, today) : Infinity, score: rateExam(pack, levels)?.score ?? 5 };
-  }).filter((e) => e.waited >= DAYS_BETWEEN_EXAMS).sort((a, b) => (a.waited === b.waited ? a.score - b.score : b.waited - a.waited))[0]?.pack || null;
-
-  return { weak, exam };
-}
 
 // Lost points by difficulty. True/false questions are split by statement; older results without levels are left out.
 export function lossesByLevel(attempts, subject, today, levels = {}) {

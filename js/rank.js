@@ -8,7 +8,7 @@ import { RECENT_DAYS, real } from './stats.js';
 const TIME_PART = 0.25;       // of the trouble with one answer. The rest is right or wrong.
 const NOT_SURE = 0.5;         // a right answer the user doubted, or gave a star, counts as half a wrong one
 const HALF_LIFE = 30;         // days until an answer says half as much about a topic
-const USUAL = { 1: 0.08, 2: 0.18, 3: 0.35, 4: 0.5, none: 0.25 };      // trouble at each level, until the user has answers of their own
+export const USUAL = { 1: 0.08, 2: 0.18, 3: 0.35, 4: 0.5, none: 0.25 };      // trouble at each level, until the user has answers of their own
 const ENOUGH = 4;             // answers that weigh as much as the usual value
 const OFTEN = { count: 3, missed: 2, share: 1 / 3, factor: 1.15 };    // from here on a topic or kind counts as often missed
 const LIKELY = 0.4;           // a new question of such a topic or kind is called hard from here on

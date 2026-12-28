@@ -3,6 +3,7 @@
 import { dataChanged } from './places.js';
 import * as db from './db.js';
 import { SyncError, checkWriting, gitHub } from './git-hub.js';
+import { rateExam } from './level.js';
 import { checkPack } from './pack.js';
 
 const HOME = { owner: 'kela8069-beep', repo: 'on-thi-9plus', branch: 'main' };
@@ -63,7 +64,9 @@ export async function publish(raw, place) {
   const { pack } = checkPack(raw);
   if (!pack || !/^[\w-]{1,80}$/.test(pack.id)) throw new SyncError('exam');
   const text = JSON.stringify(pack);
-  const entry = place === 'all' ? { id: pack.id, path: examPath('all', pack.id) } : { id: pack.id, subject: pack.subject, title: pack.title, count: pack.questions.length, bytes: sizeOf(text) };
+  const rating = rateExam(pack)?.score;
+  const entry = place === 'all' ? { id: pack.id, path: examPath('all', pack.id) }
+    : { id: pack.id, subject: pack.subject, title: pack.title, count: pack.questions.length, bytes: sizeOf(text), ...(rating !== undefined && { rating }) };
   await change(async (now) => {
     const list = now.lists[place];
     const at = list.findIndex((e) => e.id === pack.id);

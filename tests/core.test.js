@@ -48,7 +48,8 @@ import { toMathML } from '../js/word-math.js';
 import { cutSolutions, gapAbove, kindOf, linesOf, readKeyFile, readPaper } from '../js/paper-pages.js';
 import { takeMarkedOptions } from '../js/marked-options.js';
 import { rankFor, troubleOf } from '../js/rank.js';
-import { averageScore, lossesByLevel, lossesByTopic, planToday } from '../js/stats.js';
+import { averageScore, lossesByLevel, lossesByTopic } from '../js/stats.js';
+import { nextLevel, suggest } from '../js/suggest.js';
 
 const lines = [];
 let failed = 0;
@@ -102,10 +103,6 @@ const attempts = [
 ];
 is('average leaves out practice and samples', averageScore(attempts, 'toan'), { value: 8.5, count: 2 });
 is('lost points by topic', lossesByTopic(attempts, 'toan', '2027-01-03').map((t) => [t.id, t.lost]), [['day-so', 0.75], ['gioi-han', 0]]);
-const pack = { id: 'p', subject: 'toan', questions: [1, 2, 3].map((id) => ({ id, topic: 'day-so' })) };
-const plan = (today) => planToday({ packs: [pack], attempts, today });
-is('plan: weak topic, exam not yet', [plan('2027-01-03').weak.id, plan('2027-01-03').exam], ['day-so', null]);
-is('plan: exam after 5 days', plan('2027-01-07').exam?.id, 'p');
 
 // Difficulty and time
 const leveled = { id: 'q', part: 'truefalse', statements: [1, 1, 2, 4].map((level) => ({ text: 'x', answer: true, level })) };
@@ -136,6 +133,69 @@ is('ratings', [easy.name, usual.name, tough.name], ['7+', '8+', '9+']);
 is('hard points', usual.hardPoints, 3.25);
 is('unleveled exam has no rating', rateExam({ id: 'e', subject: 'toan', questions: [{ id: '1', part: 'choice' }] }), null);
 lines.push(`     ${JSON.stringify([easy, usual, tough])}`);
+
+// What to do next: the level follows the scores, and no subject falls behind
+{
+  const level = (...results) => nextLevel(results.map(([score, rate]) => ({ score, rate })), 9);
+  is('next level: start, up, the same, down', [level(), level([8.5, 2.4]), level([8.25, 2.4]), level([6.25, 1.8])], [2, 2.7, 2.4, 1.5]);
+  is('next level: step by step', [level([9, 2.4], [9, 2.7]), level([9, 2.4], [9, 2.7], [6, 3])], [3, 2.7]);
+  is('next level: a good score at an easy exam and a weak one at a hard exam change nothing', [level([8, 3], [9.5, 2]), level([8, 2], [4, 3.2])], [3, 2]);
+  is('next level: a hard exam done well moves on at once', level([9, 3.2]), 3.5);
+  is('next level: has a floor and a top', [level([3, 1.3]), level([10, 3.8])], [1.2, 3.8]);
+
+  const made = { easy: [[10, 2, 0, 0], [8, 6, 2, 0], [3, 3, 0, 0]], usual: [[8, 4, 0, 0], [5, 6, 4, 1], [0, 2, 3, 1]], tough: [[6, 4, 2, 0], [3, 4, 5, 4], [0, 0, 3, 3]] };
+  const paper = (id, kind, more = {}) => ({ ...exam(...made[kind]), id, title: id, addedAt: 1, ...more });
+  const packs = [paper('a', 'tough'), paper('b', 'usual'), paper('c', 'easy')];
+  const did = (packId, score, on, more = {}) => ({ kind: 'exam', subject: 'toan', packId, full: true, on, finishedAt: 1, score, max: 10, answers: [], ...more });
+  const next = (list, more = {}) => suggest({ subjects: ['toan'], packs, attempts: list, today: '2027-01-10', target: 9, examDate: '2027-06-11', ...more })[0];
+  const ids = (s) => s.choices.map((c) => c.id).join('');
+  is('next exam: a harder one after a good score, an easier one after a weak score', [ids(next([did('b', 9, '2027-01-08')])), ids(next([did('b', 5, '2027-01-08')]))], ['ac', 'ca']);
+  is('next exam: nothing that was done, is open, waits for answers or is a sample', [ids(next([did('b', 9, '2027-01-08')], { busy: 'a' })), ids(next([], { packs: [paper('a', 'usual', { sample: true }), { ...packs[1], questions: [{ part: 'choice', unsolved: true }] }] })), next([], { packs: [{ ...packs[1], questions: [{ part: 'choice', unsolved: true }] }] }).unsolved], ['c', '', 1]);
+  is('next exam: with extra time it counts as done, but not for the level', (({ last, recent }) => [last, recent])(next([did('b', 9, '2027-01-08', { minutes: 120, standard: 90 })])), [null, 1]);
+  is('next exam: the second term only from February on', [ids(next([], { packs: [paper('x', 'usual', { title: 'Cuối kì 2, THPT A' }), packs[0]] })), ids(next([], { today: '2027-02-10', packs: [paper('x', 'usual', { title: 'Cuối kì 2, THPT A' }), packs[0]] }))], ['ax', 'xa']);
+  is('next exam: close to the final exam only like the real one', [next([did('a', 9.5, '2027-05-30')], { today: '2027-06-01' }).wanted, next([did('a', 9.5, '2027-05-30')], { today: '2027-05-01' }).wanted > 3], [2.8, true]);
+  const entry = (id, rating, more = {}) => ({ id, subject: 'toan', title: id, count: 22, bytes: 1, rating, ...more });
+  is('next exam: from the store when it fits much better', [ids(next([did('b', 9, '2027-01-08')], { packs: [packs[1], packs[2]], store: [entry('s', 2.7), entry('b', 2.7), entry('c', 2.7)] })), ids(next([], { packs: [packs[1]], store: [entry('s', usual.score)] }))], ['sc', 'bs']);
+  const few = { ...packs[1], id: 'k', questions: packs[1].questions.slice(0, 5) };
+  is('next exam: a very short one only without another', [ids(next([], { packs: [few, packs[0]] })), ids(next([], { packs: [few], store: [entry('s', 2, { count: 6 }), entry('t', 3.5)] }))[0]], ['ak', 't']);
+  is('next exam: knows whether a harder one is left', [next([did('b', 9, '2027-01-08')]), next([did('b', 9, '2027-01-08')], { packs: packs.slice(1) }), next([])].map((s) => s.hasHarder), [true, false, false]);
+  is('next exam: seen questions make it less useful', ids(next([did('x', 8, '2027-01-08', { kind: 'practice', answers: packs[1].questions.map((q) => ({ packId: 'b', questionId: q.id, points: 1, max: 1 })) })], { packs: [packs[1], paper('d', 'usual', { addedAt: 0 })] })), 'db');
+
+  // One exam a day, always the first suggestion
+  const all = ['toan', 'hoa', 'sinh'];
+  const month = (scores) => {
+    const done = [];
+    for (let day = 0; day < 30; day += 1) {
+      const today = addDays('2027-01-01', day);
+      const [{ subject }] = suggest({ subjects: all, packs: all.map((s) => paper(`${s}${day}`, 'usual', { subject: s })), attempts: done, today, target: 9, examDate: '2027-06-11' });
+      done.push(did('x', scores[subject], today, { subject, finishedAt: day }));
+    }
+    return all.map((s) => done.filter((a) => a.subject === s).length);
+  };
+  is('balance: equal scores, equal turns', month({ toan: 8, hoa: 8, sinh: 8 }), [10, 10, 10]);
+  const uneven = month({ toan: 6, hoa: 9, sinh: 8 });
+  is('balance: the weaker the subject, the more turns, and none is left out', [uneven[0] > uneven[2], uneven[2] > uneven[1], uneven[1] >= 6], [true, true, true]);
+  lines.push(`     ${uneven}`);
+  const order = suggest({ subjects: all, packs: [paper('h', 'usual', { subject: 'hoa' }), packs[0]], attempts: [did('x', 8, '2027-01-09'), did('y', 8, '2027-01-02', { subject: 'hoa' })], today: '2027-01-10', target: 9, examDate: '2027-06-11' });
+  is('order: the longest wait first, without an exam last', order.map((s) => s.subject), ['hoa', 'toan', 'sinh']);
+
+  // The topic to practise
+  const task = (topic, levelNow, points, max = 1) => ({ packId: 'x', questionId: `${topic}${levelNow}`, topic, part: 'choice', level: levelNow, points, max, split: [{ level: levelNow, lost: max - points, max }] });
+  const drill = (on, tasks) => did(null, 0, on, { kind: 'practice', answers: tasks });
+  const bank = { ...paper('cau-kho-toan', 'usual'), questions: ['day-so', 'gioi-han', 'khac'].flatMap((topic) => [1, 2, 3].map((n) => ({ id: `${topic}${n}`, part: 'choice', level: 2, topic }))) };
+  const weak = (...list) => next(list, { packs: [packs[0], bank] }).weak;
+  const start = drill('2027-01-05', [task('day-so', 2, 0), task('day-so', 2, 0), task('gioi-han', 2, 0), task('gioi-han', 2, 1), task('khac', 2, 0), task('khac', 2, 0), task('khac', 2, 0), task('xac-suat-co-dieu-kien', 2, 0, 5)]);
+  is('topic: most lost first, only with enough questions and a real topic', weak(start).id, 'day-so');
+  is('topic: practice that helps moves on to the next one', weak(start, drill('2027-01-06', Array(8).fill(task('day-so', 2, 1)))).id, 'gioi-han');
+  is('topic: none without results', weak(), null);
+  const both = (more) => (({ next: { id }, weak: found }) => [id, found && found.id])(next([start], { packs: [packs[0], { ...bank, id: 'mine' }], ...more }));
+  is('topic: no questions of the exam the user picked', [both({}), both({ picked: new Map([['toan', 'mine']]) }), both({ picked: new Map([['toan', 'gone']]) })], [['a', 'day-so'], ['mine', null], ['a', 'day-so']]);
+  const levelAfter = (...tasks) => weak(drill('2027-01-05', [task('day-so', 4, 0, 0.1), ...tasks])).level;
+  is('topic: the lowest level that is not safe', [levelAfter(), levelAfter(...Array(6).fill(task('day-so', 1, 0))), levelAfter(...Array(3).fill(task('day-so', 2, 0)), ...Array(6).fill(task('day-so', 2, 1))), levelAfter(...Array(8).fill(task('day-so', 3, 1)))], [3, 1, 2, 4]);
+  const without = (...list) => suggest({ subjects: ['toan'], packs: [bank], attempts: list, today: '2027-01-10', target: 9, examDate: '2027-06-11' })[0];
+  is('no exam: a set of all topics once there are enough questions', [without().mixed, (({ mixed, choices }) => [mixed, choices.length])(suggest({ subjects: ['toan'], packs: [bank, paper('b', 'usual')], attempts: [did('b', 8, '2027-01-08')], today: '2027-01-10', target: 9, examDate: '2027-06-11' })[0])], [null, [{ available: 9 + 22, level: 3 }, 0]]);
+  is('topic: a level that is weak in the whole subject counts too', levelAfter(...Array(8).fill(task('gioi-han', 2, 0))), 2);
+}
 
 const at = (id, points, extra) => ({ packId: 'p', questionId: id, topic: 'day-so', part: 'choice', level: 2, points, max: 0.25, split: [{ level: 2, lost: 0.25 - points, max: 0.25 }], ms: 60000, expectedMs: 90000, ...extra });
 const timed = [

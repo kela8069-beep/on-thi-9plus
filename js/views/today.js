@@ -1,40 +1,38 @@
 import * as db from '../db.js';
 import { chosenIds, isChosen, isChosenByUser, mainIds, schoolIds } from '../chosen.js';
 import { SUBJECTS, subjectNames, topicName } from '../exam-format.js';
+import { nextExams } from './next-exams.js';
 import { addDays, daysBetween, localDate, showDate } from '../dates.js';
 import { ask, esc, num } from '../html.js';
 import { chip, icon } from '../icons.js';
 import { aboutUnfinished } from '../unfinished.js';
-import { askExamTime } from '../exam-time.js';
-import { LEVELS, getLevels, rateExam } from '../level.js';
-import { rankFor } from '../rank.js';
+import { LEVELS, getLevels } from '../level.js';
 import { getStars } from '../star.js';
-import { averageScore, planToday } from '../stats.js';
+import { averageScore } from '../stats.js';
 import { hasReason } from '../card.js';
 import { reviewQueue } from '../review-queue.js';
 import { dayGrid } from '../day-grid.js';
 import { dial, spark } from '../small-charts.js';
 import { scoreDays, streakOf, studyDays, totalNow } from '../progress.js';
-import { getRun, startExam, startPractice, startSingle } from '../runs.js';
+import { getRun, startSingle } from '../runs.js';
 import { dailyQuestions, isDaily } from '../daily.js';
+import { savedStoreList } from '../store.js';
 import { placeList, refreshNews, savedNews, unseenPapers } from '../news.js';
 import { byInterest, joinCopies } from '../paper-source.js';
 import { paperRow } from './news.js';
 
 export async function today(root) {
   const day = localDate();
-  const [allPacks, allAttempts, allCards, run, examDate, target, lastBackup, levels, limit, reminder, inkedOn, stars] = await Promise.all([
-    db.all('packs'), db.all('attempts'), db.all('cards'), getRun(), db.getSetting('examDate'), db.getSetting('target'), db.getSetting('lastBackup'), getLevels(), db.getSetting('dailyLimit'), db.getSetting('reminder'), db.getSetting('inkedOn'), getStars(),
+  const [allPacks, allAttempts, allCards, run, examDate, target, lastBackup, levels, limit, reminder, inkedOn, stars, store] = await Promise.all([
+    db.all('packs'), db.all('attempts'), db.all('cards'), getRun(), db.getSetting('examDate'), db.getSetting('target'), db.getSetting('lastBackup'), getLevels(), db.getSetting('dailyLimit'), db.getSetting('reminder'), db.getSetting('inkedOn'), getStars(), savedStoreList(),
   ]);
   const [packs, attempts, cards] = [allPacks, allAttempts, allCards].map((list) => list.filter(isChosen));
   const subjects = mainIds();
   const { now: due, later, done, final } = reviewQueue({ cards, attempts, today: day, examDate, limit, stars, levels });
-  const { weak, exam } = planToday({ packs, attempts, today: day, levels });
   const scored = scoreDays(attempts, subjects);
   const sum = totalNow(scored, day, subjects);
   const trend = scored.filter((d) => d.total !== null).slice(-20).map((d) => d.total);
   const moved = sum.change ? `${sum.change > 0 ? 'Tăng' : 'Giảm'} ${num(Math.abs(sum.change))} ${sum.since ? `từ ${showDate(sum.since)}` : 'trong 7 ngày'}` : '';
-  const rated = exam && rateExam(exam, levels);
   const left = daysBetween(day, examDate);
   const daily = dailyQuestions(packs, attempts, day);
   const studied = studyDays(allAttempts, allCards);
@@ -56,8 +54,6 @@ export async function today(root) {
   } else if (later.length) {
     tasks.push(line('check', 'Đã ôn đủ phần hôm nay', `Đã làm lại ${done} câu. Còn ${later.length} câu để các ngày sau`, '<a class="btn quiet small" href="#/on-lai?them=1">Ôn thêm</a>'));
   }
-  if (weak && !run) tasks.push(line(weak.subject, `Luyện ${esc(topicName(weak.subject, weak.id))}`, `${SUBJECTS[weak.subject].name}, đã mất ${num(weak.lost)} điểm trong 60 ngày qua`, `<button class="btn quiet small" id="weak">Luyện ${Math.min(10, weak.available)} câu</button>`));
-  if (exam && !run) tasks.push(line('timer', `Thi thử ${SUBJECTS[exam.subject].name}`, `${esc(exam.title)}${rated ? `, mức ${rated.name}` : ''}`, '<button class="btn quiet small" id="exam">Vào thi</button>'));
 
   const empty = !allPacks.some((p) => !isDaily(p)) && !allAttempts.length && !allCards.length;
   const reasonsMissing = cards.filter((c) => !hasReason(c) && !c.mastered).length;
@@ -92,8 +88,9 @@ export async function today(root) {
         ${tasks.length ? '' : empty ? `<h3>Bắt đầu từ bài gần nhất của bạn</h3>
           <p>Chấm một đề giấy vừa làm, rồi chụp lại những câu sai. Từ ngày mai app sẽ nhắc bạn làm lại.</p>
           <div class="row"><a class="btn" href="#/them-loi">Thêm câu sai</a><a class="btn quiet" href="#/cham-bai">Chấm bài làm giấy</a><a class="btn quiet" href="#/nhap-de">Nhập đề</a></div>`
-        : '<h3>Xong việc hôm nay</h3><p>Không còn câu nào đến hạn. Bạn có thể luyện thêm một chuyên đề.</p><div class="row"><a class="btn quiet" href="#/luyen">Luyện đề</a></div>'}
+        : '<h3>Không còn câu sai nào đến hạn</h3><p>Làm tiếp một đề ở mục bên dưới.</p>'}
         ${work.length ? `<ul class="tasks">${work.join('')}</ul>` : ''}</section>
+      <section class="panel" id="next"></section>
       ${schoolIds().length ? `<section class="panel" id="school"><h2>Ôn giữa kì, cuối kì</h2><ul class="tasks">${schoolIds().map((s) => {
         const avg = averageScore(attempts, s);
         const exams = packs.filter((p) => p.subject === s).length;
@@ -115,6 +112,8 @@ export async function today(root) {
     location.hash = '#/lam';
   }));
 
+  nextExams(root.querySelector('#next'), { packs, attempts, cards, stars, levels, today: day, target, examDate, subjects, run, store });
+
   const drawNews = async (news) => {
     const fresh = await unseenPapers(news);
     const count = subjects.map((s) => [s, fresh.filter((i) => i.subject === s).length]).filter(([, n]) => n);
@@ -130,15 +129,4 @@ export async function today(root) {
   await drawNews(await savedNews());
   refreshNews().then(drawNews).catch((e) => console.warn('New papers were not read:', e.message));
 
-  root.querySelector('#weak')?.addEventListener('click', async () => {
-    const rank = rankFor(weak.subject, { attempts, cards, stars, levels, today: day });
-    await startPractice(packs.filter((p) => !p.sample), { subject: weak.subject, topic: weak.id }, 10, { levels, rank });
-    location.hash = '#/lam';
-  });
-  root.querySelector('#exam')?.addEventListener('click', async () => {
-    const minutes = await askExamTime(exam, null);
-    if (!minutes) return;
-    await startExam(exam, minutes);
-    location.hash = '#/lam';
-  });
 }

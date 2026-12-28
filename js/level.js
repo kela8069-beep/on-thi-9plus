@@ -61,6 +61,7 @@ export const isSlow = (a) => !!a.expectedMs && a.ms > a.expectedMs * SLOW;
 
 const WEIGHT = { 1: 0, 2: 0.3, 3: 1, 4: 1.8 };
 const RATINGS = [[1.8, '7+'], [2.8, '8+'], [Infinity, '9+']];     // 8+ is about as hard as an official exam
+export const ratingName = (score) => RATINGS.find(([top]) => score < top)[1];
 
 // Points sitting in hard questions, adjusted by how long the exam takes against its time limit.
 // 2 to 3 is about an official exam. Null until every question has a level.
@@ -83,7 +84,7 @@ export function rateExam(pack, levels = {}) {
   const pace = Math.min(1.3, Math.max(0.8, minutes / minutesFor(pack.subject, pack.questions)));
   const score = (LEVEL_IDS.reduce((s, l) => s + at[l] * WEIGHT[l], 0) / total / WEIGHT[4]) * 10 * pace;
   const rounded = Math.round(score * 10) / 10;
-  return { score: rounded, name: RATINGS.find(([top]) => rounded < top)[1], hardPoints: round2(at[3] + at[4]), minutes: Math.round(minutes) };
+  return { score: rounded, name: ratingName(rounded), hardPoints: round2(at[3] + at[4]), minutes: Math.round(minutes) };
 }
 
 export function showTime(ms) {

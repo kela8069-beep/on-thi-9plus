@@ -3,7 +3,8 @@
 Web app ôn thi tốt nghiệp THPT bốn môn Toán, Lý, Hóa, Sinh. HTML, CSS và JavaScript thuần, không cần build. Dữ liệu nằm trong IndexedDB của trình duyệt, không gửi đi đâu.
 
 - `js/exam-format.js`: cấu trúc đề, thang điểm, danh sách chuyên đề
-- `js/scoring.js`, `schedule.js`, `stats.js`: chấm điểm, lịch ôn, thống kê và gợi ý hằng ngày
+- `js/scoring.js`, `schedule.js`, `stats.js`: chấm điểm, lịch ôn, thống kê
+- `js/suggest.js`, `js/views/next-exams.js`: mục Đề nên làm ở trang Hôm nay. Môn ít làm đề trong hai tuần lên trước, mức khó của đề sau tính từ điểm các đề trước, kèm một chuyên đề cần luyện
 - `js/level.js`: mức độ khó, thời gian dự kiến, cách xếp hạng đề
 - `js/rank.js`: độ khó của từng câu với riêng người dùng, từ 0 đến 1, tính từ chuyên đề, dạng câu và mức hay sai, các lần làm câu đó, thời gian làm và dấu sao. Dùng cho danh sách câu khó, thứ tự ôn lại và cách chọn câu luyện
 - `js/star.js`: dấu sao người dùng gắn cho câu khó, mỗi sao là một dòng cài đặt `star/<mã câu>` nên đồng bộ và sao lưu được

@@ -2,7 +2,7 @@
 import * as db from './db.js';
 import { PARTS, SUBJECTS, isFullExam, minutesFor } from './exam-format.js';
 import { localDate } from './dates.js';
-import { LEVELS, expectedMs, getLevels, keyOf, ownLevel, splitByLevel } from './level.js';
+import { LEVELS, LEVEL_IDS, expectedMs, getLevels, keyOf, ownLevel, splitByLevel } from './level.js';
 import { rightAnswer } from './paper-work.js';
 import { forgetClock, timeTaken } from './run-clock.js';
 import { packCard, starCard } from './card.js';
@@ -77,10 +77,20 @@ export function drawQuestions(found, parts, count, order = shuffle) {
   return [...shuffle(taken), ...shuffle(second.slice(0, count - taken.length))];
 }
 
+// Questions of the level "near" first, then of the levels next to it. What was done today still comes last.
+const closest = (near, levelNow, rank, order) => (found) => {
+  const far = new Map(found.map((f) => [f, Math.abs(levelNow(f) - near) + (rank?.of(keyOf(f.packId, f.question.id), f.question).isToday ? LEVEL_IDS.length : 0)]));
+  return order(found).sort((a, b) => far.get(a) - far.get(b));
+};
+
+// context.near: a level. The set then holds questions around it and goes from easy to hard.
 export async function startPractice(packs, filter, count, context = {}, minutes) {
   const { subject, parts = [], topic, level } = filter;
-  const order = context.rank ? inTurn(context.rank, Object.hasOwn(PERSONAL, level || '')) : shuffle;
-  const found = drawQuestions(pickQuestions(packs, filter, context), parts, count, order);
+  const { levels = {}, rank, near } = context;
+  const order = rank ? inTurn(rank, Object.hasOwn(PERSONAL, level || '')) : shuffle;
+  const levelNow = (f) => levels[keyOf(f.packId, f.question.id)] || ownLevel(f.question) || near;
+  const found = drawQuestions(pickQuestions(packs, filter, context), parts, count, near ? closest(near, levelNow, rank, order) : order);
+  if (near) found.sort((a, b) => levelNow(a) - levelNow(b));
   if (!found.length) return false;
   const what = topic ? SUBJECTS[subject].topics[topic] : { mine: 'Câu khó với bạn', missed: 'Câu khó với bạn', star: 'Câu có sao', hard: 'Câu 8+ và 9+' }[level] || (level ? `Câu ${LEVELS[level].toLowerCase()}` : '');
   const kinds = parts.map((p) => PARTS[p]).join(' và ');

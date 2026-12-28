@@ -315,6 +315,13 @@ input[type=checkbox]:disabled { opacity: .5; cursor: default; }
 .tasks li > div { flex: 1; }
 .tasks .btn { flex: none; }
 .tasks p, .list p { color: var(--soft); font-size: 14px; line-height: 1.45; }
+/* The next exam of each subject: the text has the whole width, and the topic to practise is set apart below */
+.next li { align-items: flex-start; }
+.next .what { color: var(--ink); font-size: 15px; }
+.next .row { margin: 10px 0 0; }
+.next .drill { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 14px; }
+.next .drill p { flex: 1 1 130px; }
+.next .drill b { display: block; color: var(--ink); font-weight: 600; }
 .list .chip + div { flex: 1 1 0; }
 .list .exam h3 { font-weight: 400; }
 .list .exam.key h3 { font-weight: 800; }

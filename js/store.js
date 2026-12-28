@@ -1,12 +1,23 @@
 // The exam store: exams the owner put online in kho-de/. Unlike de-chung/, nothing is fetched until the user asks for it.
-// kho-de/danh-sach.json: [{ id, subject, title, count, bytes }], each exam is kho-de/<id>.json.
+// kho-de/danh-sach.json: [{ id, subject, title, count, bytes, rating }], each exam is kho-de/<id>.json. rating: the score of rateExam, not there when some question has no level.
 import * as db from './db.js';
 import { checkPack } from './pack.js';
 
+const LIST = 'kho-de/danh-sach.json';
+const readList = async (response) => (await response.json()).filter((e) => /^[\w-]+$/.test(e?.id) && e.title);
+
 export async function storeList() {
-  const response = await fetch('kho-de/danh-sach.json');
+  const response = await fetch(LIST);
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return (await response.json()).filter((e) => /^[\w-]+$/.test(e?.id) && e.title);
+  return readList(response);
+}
+
+// The list as it was last seen: at once and without a connection. Empty when the browser keeps no files for the app.
+export async function savedStoreList() {
+  try {
+    const saved = await caches.match(LIST);
+    return saved ? await readList(saved) : [];
+  } catch { return []; }
 }
 
 export async function takeExam({ id }) {

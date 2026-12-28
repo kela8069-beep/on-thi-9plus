@@ -3,6 +3,7 @@ import { shownSubjects, subjectOf } from '../chosen.js';
 import { SUBJECTS } from '../exam-format.js';
 import { KINDS, kindOf, titleMatches } from '../exam-kind.js';
 import { ask, esc, num, options, pageHead, pickSubject, toast } from '../html.js';
+import { ratingName } from '../level.js';
 import { storeList, takeExam } from '../store.js';
 
 const megabytes = (exams) => { const mb = exams.reduce((s, e) => s + e.bytes, 0) / 1e6; return `${num(mb < 10 ? Math.round(mb * 10) / 10 : Math.round(mb))} MB`; };
@@ -43,7 +44,7 @@ export async function storeView(root, params) {
     const added = all.length - left().length;
     box.querySelector('.filters').hidden = !left().length;
     $('#hidden').innerHTML = added ? `Đã ẩn ${added} đề có trong app. Xem ở <a href="#/luyen?mon=${subject}">Luyện đề</a>.` : '';
-    $('#exams').innerHTML = exams.map((e) => `<li><div><h3>${esc(e.title)}</h3><p>${e.count} câu, ${megabytes([e])}</p></div><button class="btn quiet small" data-take="${esc(e.id)}" aria-label="Thêm: ${esc(e.title)}"${busy ? ' disabled' : ''}>Thêm</button></li>`).join('');
+    $('#exams').innerHTML = exams.map((e) => `<li><div><h3>${esc(e.title)}</h3><p>${e.count} câu${e.rating ? `, mức ${ratingName(e.rating)}` : ''}, ${megabytes([e])}</p></div><button class="btn quiet small" data-take="${esc(e.id)}" aria-label="Thêm: ${esc(e.title)}"${busy ? ' disabled' : ''}>Thêm</button></li>`).join('');
     $('#all').hidden = !busy && exams.length < 2;
     $('#all').disabled = busy;
     if (!busy) $('#all').textContent = `Thêm cả ${exams.length} đề (${megabytes(exams)})`;

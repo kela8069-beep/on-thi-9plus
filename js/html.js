@@ -22,21 +22,15 @@ export function rich(text) {
 const KATEX = 'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/';
 let mathReady = false;
 
-function addScript(src) {
-  return new Promise((resolve, reject) => {
-    const s = document.createElement('script');
-    s.src = src;
-    s.crossOrigin = 'anonymous';
-    s.onload = resolve;
-    s.onerror = reject;
-    document.head.append(s);
-  });
-}
+const addToHead = (tag, attributes) => new Promise((resolve, reject) => {
+  document.head.append(Object.assign(document.createElement(tag), { crossOrigin: 'anonymous', onload: resolve, onerror: reject, ...attributes }));
+});
 
 export async function loadMath() {
   try {
-    await addScript(KATEX + 'katex.min.js');
-    await addScript(KATEX + 'contrib/mhchem.min.js');
+    // Without its styles KaTeX shows every formula twice.
+    await Promise.all([addToHead('link', { rel: 'stylesheet', href: `${KATEX}katex.min.css` }), addToHead('script', { src: `${KATEX}katex.min.js` })]);
+    await addToHead('script', { src: `${KATEX}contrib/mhchem.min.js` });
     mathReady = true;
     typeset(document.body);
   } catch { console.warn('KaTeX could not load; formulas stay as plain text.'); }
