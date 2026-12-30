@@ -312,7 +312,7 @@ input[type=checkbox]:disabled { opacity: .5; cursor: default; }
 .panel > .list:last-child > li:last-child, .panel > .tasks:last-child > li:last-child { padding-bottom: 0; }
 .panel > .list:first-child > li:first-child, .panel > .tasks:first-child > li:first-child { padding-top: 0; }
 .panel > h2 + .list > li:first-child, .panel > h2 + .tasks > li:first-child { padding-top: 4px; }
-.tasks li > div, .list li > div:not(.row) { flex: 1 1 150px; }
+.tasks li > div, .list li > div:not(.row):not(.peek) { flex: 1 1 150px; }
 .tasks li { flex-wrap: nowrap; }
 .tasks li > div { flex: 1; }
 .tasks .btn { flex: none; }
@@ -424,6 +424,7 @@ legend { padding: 0; }
 .sheet button { position: relative; min-height: 46px; padding: 0; font: inherit; font-weight: 600; border: 0; border-radius: 14px; background: var(--field); box-shadow: inset 0 0 0 1.5px var(--edge); color: var(--soft); cursor: pointer; transition: background .25s, color .25s, scale .12s; }
 .sheet .done { background: var(--violet); box-shadow: none; color: var(--on-violet); }
 .sheet .unsure { background: var(--red-bg); box-shadow: inset 0 0 0 1.5px var(--red); color: var(--red); }
+.sheet .off { background: var(--sunk); box-shadow: none; color: var(--soft); text-decoration: line-through; }
 .sheet [aria-current] { outline: 3px solid var(--ink); outline-offset: 2px; }
 
 /* The star on a hard question */
@@ -518,6 +519,11 @@ dialog .hint { margin-top: 8px; font-size: 14px; }
 .ways { display: grid; gap: 8px; }
 .ways small { display: block; margin-top: 2px; color: var(--soft); font-size: 14px; }
 .ways + .hint { margin-bottom: 20px; }
+.ways + .row { margin-top: 18px; }
+.way { min-height: 54px; padding: 11px 16px; border: 1.5px solid var(--edge); border-radius: 17px; background: var(--surface); color: inherit; font: inherit; font-weight: 600; line-height: 1.4; text-align: left; cursor: pointer; transition: border-color .15s, background .15s, scale .12s; }
+.way small { font-weight: 400; line-height: 1.45; }
+.way:active { scale: .98; background: var(--tint); }
+@media (hover: hover) { .way:hover { border-color: var(--violet); background: var(--tint); } }
 .lots { max-height: 46vh; margin-block: 14px 20px; overflow-y: auto; }
 .cards div .sent { margin-top: 8px; color: var(--ink); font-weight: 600; }
 .cards div .sent.bad { color: var(--red); }
@@ -675,7 +681,6 @@ dialog[open] { animation: rise .25s var(--ease); }
 .rows .crop-handle.t::after { margin-top: 18px; }
 .rows .crop-handle.b::after { margin-bottom: 18px; }
 .fixing .row { flex-wrap: wrap; }
-.fixing a { color: #cbbcff; }
 .fixing .crop-stage { position: relative; }
 .fixing .crop-stage > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: scale-down; }
 

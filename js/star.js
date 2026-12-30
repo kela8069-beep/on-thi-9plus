@@ -1,15 +1,9 @@
 // The star on a question the user finds hard, whether they got it right or wrong. It stays until they take it off.
-// Each one is a setting of its own, "star/<key>", so stars given on two devices add up in the sync. Taken off: value false.
-import * as db from './db.js';
+import { getFlags, setFlag } from './flags.js';
 import { esc } from './html.js';
 
-const START = 'star/';
-export const isStarId = (id) => typeof id === 'string' && id.startsWith(START);
-export const isStar = (setting) => isStarId(setting?.id) && typeof setting.value === 'boolean';
-
-// Keys of the questions with a star, see keyOf in level.js. For a question the user added it is the id of its card.
-export const getStars = async () => new Set((await db.startingWith('settings', START)).filter((s) => s.value).map((s) => s.id.slice(START.length)));
-export const setStar = (key, on) => db.setSetting(START + key, on);
+export const getStars = () => getFlags('star');
+export const setStar = (key, on) => setFlag('star', key, on);
 
 export const starIcon = '<svg class="star-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9L6.6 20l1-6.1-4.4-4.3 6.1-.9z"/></svg>';
 // Without a name only the star is shown.

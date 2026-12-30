@@ -57,22 +57,25 @@ export function toast(message, bad = false) {
   toastTimer = setTimeout(() => { el.className = ''; }, bad ? 9000 : 4000);
 }
 
-// Shows a small form over the page. Gives its data, or null when the user backs out.
-export function askForm(content, yes, danger = false) {
+// Shows a small form over the page. Gives what answerOf(form, button) makes of it, or null when the user backs out.
+function openForm(content, yes, answerOf) {
   const dialog = document.getElementById('ask');
-  dialog.innerHTML = `<form method="dialog">${content}<div class="row end">
-    <button type="button" class="btn quiet" value="no">Hủy</button><button class="btn${danger ? ' danger' : ''}" value="yes">${esc(yes)}</button></div></form>`;
+  dialog.innerHTML = `<form method="dialog">${content}<div class="row end"><button type="button" class="btn quiet" value="no">Hủy</button>${yes}</div></form>`;
   dialog.showModal();
   const form = dialog.querySelector('form');
   return new Promise((resolve) => {
     // The buttons answer at once. The close event covers Esc and dialog.close(); it can arrive late, even after the next question has opened.
-    const settle = (data) => { dialog.removeEventListener('close', closed); resolve(data); };
+    const settle = (answer) => { dialog.removeEventListener('close', closed); resolve(answer); };
     const closed = () => { if (!dialog.open) settle(null); };
     dialog.addEventListener('close', closed);
-    form.addEventListener('submit', () => settle(new FormData(form)));
+    form.addEventListener('submit', (e) => settle(answerOf(form, e.submitter)));
     form.querySelector('[value=no]').addEventListener('click', () => { dialog.close(); settle(null); });
   });
 }
+// Gives the data of the form.
+export const askForm = (content, yes, danger = false) => openForm(content, `<button class="btn${danger ? ' danger' : ''}" value="yes">${esc(yes)}</button>`, (form) => new FormData(form));
+// A few ways to go on, one tap each: [value, name, what it does]. Gives the value.
+export const choose = (title, ways) => openForm(`<h2>${title}</h2><div class="ways">${ways.map(([value, name, about]) => `<button class="way" value="${esc(value)}">${name}<small>${about}</small></button>`).join('')}</div>`, '', (_, button) => button.value);
 
 export const ask = async (message, yes, danger) => Boolean(await askForm(`<p>${esc(message)}</p>`, yes, danger));
 

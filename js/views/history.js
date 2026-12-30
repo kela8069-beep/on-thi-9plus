@@ -6,6 +6,7 @@ import { esc, num, openWork, options, pageHead, signed } from '../html.js';
 import { icon } from '../icons.js';
 import { askExamTime } from '../exam-time.js';
 import { WORK_KINDS, byMonth, examScores, hasScore, minutesOf, pickRows, withTries } from '../history.js';
+import { countedWork, getOff } from '../off.js';
 import { isSolved } from '../pack.js';
 import { getRun, startExam } from '../runs.js';
 import { outOfTen } from '../scoring.js';
@@ -13,7 +14,8 @@ import { outOfTen } from '../scoring.js';
 const PAGE = 30;
 
 export async function historyView(root, params) {
-  const [allPacks, attempts, run] = await Promise.all([db.all('packs'), db.all('attempts'), getRun()]);
+  const [allPacks, saved, run, off] = await Promise.all([db.all('packs'), db.all('attempts'), getRun(), getOff()]);
+  const attempts = countedWork(saved, off);
   const packs = new Map(allPacks.map((p) => [p.id, p]));
   const packId = params.get('de') || '';
   const subject = Object.hasOwn(SUBJECTS, params.get('mon') || '') ? params.get('mon') : '';
@@ -29,12 +31,12 @@ export async function historyView(root, params) {
     const right = a.answers.filter((x) => x.points === x.max).length;
     const facts = [
       SUBJECTS[a.subject].name, WORK_KINDS[a.kind].toLowerCase(), a.answers.length ? `đúng trọn ${right}/${a.answers.length} câu` : '',
-      a.waiting?.length ? `${a.waiting.length} câu chờ đáp án` : '', minutes ? `${minutes} phút` : '', a.sample ? 'đề mẫu' : '',
+      a.waiting?.length ? `${a.waiting.length} câu chờ đáp án` : '', a.out ? `${a.out.length} câu không tính điểm` : '', minutes ? `${minutes} phút` : '', a.sample ? 'đề mẫu' : '',
     ].filter(Boolean).join(', ');
     const again = no > 1 ? `Lần ${no}${change === null ? '' : change === 0 ? ', bằng lần trước' : `, ${signed(change)} điểm so với lần trước`}.` : '';
     return `<li><strong class="mark-small${hasScore(a) ? '' : ' none'}">${hasScore(a) ? num(outOfTen(a)) : 'Chưa có điểm'}</strong>
       <div><h3><a href="#/ket-qua?id=${encodeURIComponent(a.id)}">${esc(a.title)}</a></h3><p>${dayName(a.on)}. ${facts}.${again ? ` <b>${again}</b>` : ''}</p></div>${icon('next')}
-      ${pack && isSolved(pack) ? `<div class="row"><button class="btn quiet small" data-again="${esc(pack.id)}">Làm lại đề</button></div>` : ''}</li>`;
+      ${pack && isSolved(pack, off) ? `<div class="row"><button class="btn quiet small" data-again="${esc(pack.id)}">Làm lại đề</button></div>` : ''}</li>`;
   };
 
   const title = packId ? packs.get(packId)?.title || rows[0]?.attempt.title : '';

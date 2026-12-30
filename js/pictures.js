@@ -20,7 +20,8 @@ export async function putPictures(packId, images, { isOwn = false, rev = 0 } = {
   // The page on screen shows them at once. One that holds copies of the questions listens, too.
   document.querySelectorAll('[data-fix]').forEach((button) => {
     const [key] = [...images.keys()].filter((id) => button.dataset.fix === keyOf(packId, id));
-    if (key) button.closest('.asked').querySelector('img').src = images.get(key);
+    const shown = key && button.closest('.asked')?.querySelector('img');
+    if (shown) shown.src = images.get(key);
   });
   dispatchEvent(new CustomEvent('pictures', { detail: change }));
 }

@@ -23,6 +23,7 @@ import { syncDaily } from './daily.js';
 import { settings } from './views/settings.js';
 import { addressOf, dataChanged, leavePlace, newPlace, restore, takePlace } from './places.js';
 import { fixQuestion } from './fix-question.js';
+import { setOff } from './off.js';
 import { repairExams } from './repair.js';
 import { ERRORS, syncView } from './views/sync.js';
 import { startSync, watchStatus } from './sync.js';
@@ -39,8 +40,10 @@ let tabNow = '';
 let turn = 0;
 let shownAt = 0;
 
-async function show({ keepScroll = false } = {}) {
+// keepScroll: the same page once more. keepOpen: with the same rows open, too.
+async function show({ keepScroll = false, keepOpen = false } = {}) {
   const mine = ++turn;
+  const before = keepOpen && current ? { screen: current.screen, top: scrollY } : null;
   const [path, query = ''] = location.hash.replace(/^#\/?/, '').split('?');
   const [view, tab] = Object.hasOwn(ROUTES, path) ? ROUTES[path] : ROUTES[''];
   if (keepScroll) current?.stop?.();
@@ -64,7 +67,7 @@ async function show({ keepScroll = false } = {}) {
   if (mine !== turn) { place.stop?.(); return; }     // another screen was opened meanwhile
   put(place, keepScroll);
   typeset(screen);
-  if (old) restore(screen, old);
+  if (old || before) restore(screen, old || before);
   else if (!keepScroll) window.scrollTo(0, 0);
 }
 
@@ -100,12 +103,16 @@ history.scrollRestoration = 'manual';
 // "Hủy" and other links inside a screen: whoever leaves a form that way is done with it.
 document.addEventListener('click', (e) => { const link = e.target.closest('#app a[data-cancel]'); if (link) current.screen.dataset.done = link.getAttribute('href'); });
 
-// Every zoomable picture, and every question whose picture is reported as wrong, on any screen.
+// Every zoomable picture, every question that is reported as wrong, and every one that shall count again, on any screen.
 document.addEventListener('click', (e) => {
   e.target.closest('.zoom')?.classList.toggle('big');
-  const button = e.target.closest('[data-fix]');
-  if (button) fixQuestion(button.dataset.fix);
+  const [wrong, again] = ['[data-fix]', '[data-count]'].map((which) => e.target.closest(which));
+  // Not where the answers are changed anyway, and not before a question is answered.
+  if (wrong) fixQuestion(wrong.dataset.fix, { withAnswer: !/^#\/nhap-de/.test(location.hash) && !document.querySelector('#show') });
+  if (again) setOff(again.dataset.count, false);
 });
+// A question was left out or counts again: scores and lists change. The other pages take care of it themselves.
+addEventListener('off', () => { if (/^#\/(ket-qua|loi-sai)/.test(location.hash)) show({ keepScroll: true, keepOpen: true }); });
 
 addEventListener('hashchange', () => show());
 // A phone keeps the app in memory, so the home page is redrawn on coming back: a new day, new papers.

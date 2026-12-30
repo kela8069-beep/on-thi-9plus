@@ -91,8 +91,9 @@ function weakTopic(answers, questions, levels) {
   return first ? { ...first, level: levelToWork(answers, levels, first.id) } : null;
 }
 
-// store: the list of the exam store, empty when it could not be read. busy: the exam that is open now. picked: subject -> the exam the user wants next.
-export function suggest({ subjects, packs, attempts, store = [], levels = {}, today, target, examDate, busy = null, picked = new Map() }) {
+// attempts: as they count, see off.js. off: keys of the questions the user left out. store: the list of the exam store, empty when it could not be read.
+// busy: the exam that is open now. picked: subject -> the exam the user wants next.
+export function suggest({ subjects, packs, attempts, off = new Set(), store = [], levels = {}, today, target, examDate, busy = null, picked = new Map() }) {
   const left = daysBetween(today, examDate);
   const isFinal = left > 0 && left <= FINAL_WEEKS;
 
@@ -115,7 +116,7 @@ export function suggest({ subjects, packs, attempts, store = [], levels = {}, to
     const seen = new Set(work.flatMap((a) => a.answers.map((x) => keyOf(x.packId, x.questionId))));
     const open = own.filter((p) => !done.has(p.id) && !isDaily(p));
     const all = [
-      ...open.filter(isSolved).sort((a, b) => b.addedAt - a.addedAt).map((pack) => ({
+      ...open.filter((p) => isSolved(p, off)).sort((a, b) => b.addedAt - a.addedAt).map((pack) => ({
         id: pack.id, title: pack.title, rate: rates.get(pack.id) ?? null, pack,
         cost: costOfLength(isFullExam(subject, pack.questions), pointsOf(pack) >= HALF_EXAM) + COST.seen * (pack.questions.filter((q) => seen.has(keyOf(pack.id, q.id))).length / pack.questions.length),
       })),
@@ -129,7 +130,7 @@ export function suggest({ subjects, packs, attempts, store = [], levels = {}, to
     const next = choices.find((c) => c.id === picked.get(subject)) || choices[0] || null;
 
     // For practice: what is in the app besides the next exam, which stays unseen, and how the last weeks went.
-    const questions = own.filter((p) => p.id !== next?.id).flatMap((p) => p.questions.filter((q) => !q.unsolved));
+    const questions = own.filter((p) => p.id !== next?.id).flatMap((p) => p.questions.filter((q) => !q.unsolved && !off.has(keyOf(p.id, q.id))));
     const since = addDays(today, -RECENT_DAYS);
     const answers = work.filter((a) => a.on >= since)
       .flatMap((a) => a.answers.map((x) => ({ ...x, weight: 0.5 ** (Math.max(0, daysBetween(a.on, today)) / TOPIC_HALF_LIFE) })));
@@ -142,7 +143,7 @@ export function suggest({ subjects, packs, attempts, store = [], levels = {}, to
       subject, next, choices, last, wanted, isFinal, isNew: !exams.length, turn: load / share,
       hasHarder: !!last && all.some((c) => c.rate > last.rate),
       recent: exams.filter((a) => a.on > addDays(today, -BALANCE_DAYS)).length,
-      unsolved: open.filter((p) => !isSolved(p)).length,
+      unsolved: open.filter((p) => !isSolved(p, off)).length,
       weak: weakTopic(answers, questions, levels),
       // Without an exam to do, a set of all topics keeps the subject going.
       mixed: !next && questions.length >= ENOUGH_TO_MIX ? { available: questions.length, level: levelToWork(answers, levels) } : null,

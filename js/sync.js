@@ -6,11 +6,11 @@
 import * as db from './db.js';
 import { isDaily } from './daily.js';
 import { SUBJECTS, isSchool } from './exam-format.js';
+import { isFlag, isFlagId } from './flags.js';
 import { SyncError, blobSha, findRepo, gitHub } from './git-hub.js';
 import { checkPack } from './pack.js';
 import { repairExam } from './repair.js';
 import { gradeWaiting } from './runs.js';
-import { isStar, isStarId } from './star.js';
 import { storeList } from './store.js';
 import { planSync } from './sync-plan.js';
 
@@ -23,14 +23,14 @@ const AFTER_CHANGE = 15000;
 const BETWEEN_LOOKS = 120000;
 const TRIES = 4;
 
-const isShareable = (s) => SETTINGS.includes(s?.id) || isStar(s);
+const isShareable = (s) => SETTINGS.includes(s?.id) || isFlag(s);
 const stampOf = { packs: (p) => p.updatedAt || 0, attempts: (a) => a.updatedAt || a.finishedAt || 0, cards: (c) => c.updatedAt || 0, settings: (s) => s.at || 0 };
 const isShared = { packs: (p) => p.updatedAt > 0 && !isDaily(p), attempts: () => true, cards: () => true, settings: (s) => isShareable(s) && s.at > 0 };
 // The subjects for school tests have files of their own. A device with an older app does not know them, and would write the shared files without their records.
 const AT_SCHOOL = 'mon-truong/';
 const folderOf = (r) => (isSchool(r.subject) ? AT_SCHOOL : '');
 const isCardFile = (path) => path.endsWith('cau-sai.json');
-const KNOWS = 2;      // which files this version reads: after an update from a version that knew fewer, all of them are read again
+const KNOWS = 3;      // what this version reads: after an update from a version that knew less, all files are read again
 const pathOf = { packs: () => PACK_LIST, attempts: (a) => `${folderOf(a)}bai-lam/${/^\d{4}-\d\d/.exec(a.on || '')?.[0] || 'khac'}.json`, cards: (c) => `${folderOf(c)}cau-sai.json`, settings: () => 'cai-dat.json' };
 const storeOf = (key) => key.slice(0, key.indexOf('/'));
 const idOf = (key) => key.slice(key.indexOf('/') + 1);
@@ -175,7 +175,9 @@ async function exchange(git, isDirty) {
     if (sha) nextFiles[path] = sha; else delete nextFiles[path];
   };
   const items = new Map(shared);
-  const sendSmall = [...new Set([...plan.send, ...plan.both.filter((k) => k === 'settings/levels')])].filter((key) => here.has(key));
+  // A setting is never deleted. One that is missing there was lost in a file written by an older app, which does not know it.
+  const lost = plan.drop.filter((key) => storeOf(key) === 'settings');
+  const sendSmall = [...new Set([...plan.send, ...lost, ...plan.both.filter((k) => k === 'settings/levels')])].filter((key) => here.has(key));
   const eraseSmall = plan.erase.filter((key) => !here.has(key));
   // An exam moved to another subject can take its records to another file, so the one they were in is written too.
   const touched = new Set([...sendSmall.flatMap((key) => [pathOf[storeOf(key)](here.get(key)), shared.get(key)?.[1] || []].flat()), ...eraseSmall.map((key) => shared.get(key)[1])]);
@@ -295,7 +297,7 @@ export async function startSync(changed) {
   let looked = 0;
   const look = () => { looked = Date.now(); return syncNow(); };
   db.onWrite(async (store, ids) => {
-    if (store === 'settings' && !ids.some((id) => SETTINGS.includes(id) || isStarId(id))) return;
+    if (store === 'settings' && !ids.some((id) => SETTINGS.includes(id) || isFlagId(id))) return;
     flag.dirty = true;
     clearTimeout(timer);
     timer = setTimeout(look, AFTER_CHANGE);

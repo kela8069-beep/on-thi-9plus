@@ -1,5 +1,6 @@
 // An exam pack is one JSON file. checkPack() returns a clean copy, or the list of problems in it.
 import { PARTS, SUBJECTS } from './exam-format.js';
+import { keyOf } from './level.js';
 
 export const PACK_FORMAT = 'on-thi-9plus/1';
 const IMAGE = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/;
@@ -71,4 +72,5 @@ export function checkPack(raw) {
   return errors.length ? { errors, warnings } : { pack, errors, warnings };
 }
 
-export const isSolved = (pack) => !pack.questions.some((q) => q.unsolved);
+// Whether it can be done as an exam. off: questions the user left out, see off.js; those need no answer.
+export const isSolved = (pack, off = new Set()) => !pack.questions.some((q) => q.unsolved && !off.has(keyOf(pack.id, q.id)));

@@ -6,14 +6,16 @@ import { isBlank, normalizeShort } from './scoring.js';
 
 const LETTERS = ['A', 'B', 'C', 'D'];
 
-// The picture of a question, with a button for the case that it is wrong: see fix-question.js. key: see keyOf in level.js.
-export const askedPicture = (src, alt, key) => `<div class="asked">${figure(src, alt)}<div class="under"><span>Bấm vào ảnh để phóng to</span><button type="button" class="fix" data-fix="${esc(key)}">${icon('flag')}Báo lỗi câu này</button></div></div>`;
+// For a question with a mistake in it: see fix-question.js. key: see keyOf in level.js.
+const reportButton = (key) => `<button type="button" class="fix" data-fix="${esc(key)}">${icon('flag')}Báo lỗi câu này</button>`;
+export const askedPicture = (src, alt, key) => `<div class="asked">${figure(src, alt)}<div class="under"><span>Bấm vào ảnh để phóng to</span>${reportButton(key)}</div></div>`;
 
 // key: only for a question of an exam in the app.
 export function questionBody(q, key = null) {
   const table = q.table ? `<div class="scroll"><table class="data">${q.table.map((row, i) => `<tr>${row.map((c) => (i ? `<td>${rich(c)}</td>` : `<th>${rich(c)}</th>`)).join('')}</tr>`).join('')}</table></div>` : '';
-  const picture = !q.image ? '' : !q.inImage ? figure(q.image, 'Hình của câu hỏi') : key ? askedPicture(q.image, `Nội dung câu ${q.id}`, key) : figure(q.image, `Nội dung câu ${q.id}`);
-  return `<div class="stem">${rich(q.stem)}</div>${table}${picture}`;
+  const isAsked = !!q.image && q.inImage;
+  const picture = !q.image ? '' : !isAsked ? figure(q.image, 'Hình của câu hỏi') : key ? askedPicture(q.image, `Nội dung câu ${q.id}`, key) : figure(q.image, `Nội dung câu ${q.id}`);
+  return `<div class="stem">${rich(q.stem)}</div>${table}${picture}${key && !isAsked ? `<div class="under">${reportButton(key)}</div>` : ''}`;
 }
 
 const radio = (name, value, checked, label) => `<label class="pick"><input type="radio" name="${name}" value="${value}"${checked ? ' checked' : ''}><span>${label}</span></label>`;

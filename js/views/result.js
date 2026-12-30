@@ -6,6 +6,7 @@ import { localDate, showDate } from '../dates.js';
 import { LEVELS, getLevels, isSlow, showTime } from '../level.js';
 import { bindLevelFields, levelField } from '../level-field.js';
 import { bindNotes, noteField } from '../note-field.js';
+import { countedWork, getOff, offNote } from '../off.js';
 import { answerKept, answerReview, keyPicture, pointsText, questionBody } from '../question.js';
 import { bareQuestion } from '../paper-work.js';
 import { hasExtraTime } from '../exam-time.js';
@@ -17,9 +18,11 @@ import { wholeExams } from '../stats.js';
 const JUST_NOW = 15000;
 
 export async function result(root, params) {
-  const attempt = await db.get('attempts', params.get('id') || '');
-  if (!attempt) { location.replace('#/luyen'); return; }
-  const [packs, cards, levels, attempts, target, stars] = await Promise.all([db.all('packs'), db.all('cards'), getLevels(), db.all('attempts'), db.getSetting('target'), getStars()]);
+  const saved = await db.get('attempts', params.get('id') || '');
+  if (!saved) { location.replace('#/luyen'); return; }
+  const [packs, cards, levels, allAttempts, target, stars, off] = await Promise.all([db.all('packs'), db.all('cards'), getLevels(), db.all('attempts'), db.getSetting('target'), getStars(), getOff()]);
+  const attempts = countedWork(allAttempts, off);
+  const [attempt] = countedWork([saved], off);
   const questionOf = new Map(packs.flatMap((p) => p.questions.map((q) => [`${p.id}/${q.id}`, q])));
   const cardOf = new Map(cards.map((c) => [c.id, c]));
   const list = attempt.answers.map((a, i) => ({ ...a, no: a.place || i + 1, at: i, key: a.cardId || `${a.packId}/${a.questionId}` }));
@@ -69,9 +72,18 @@ export async function result(root, params) {
       <div class="body">${q ? `${questionBody(q, `${a.packId}/${a.questionId}`)}${answerKept(q, a.answer)}${keyPicture(q)}<div class="row"><a class="btn quiet small" href="#/nhap-de?id=${encodeURIComponent(a.packId)}">Điền đáp án</a></div>` : '<p>Đề này đã bị xóa.</p>'}</div></details>`;
   };
 
+  const out = attempt.out || [];
+  const outRow = (a) => {
+    const key = `${a.packId}/${a.questionId}`;
+    const q = questionOf.get(key) || cardOf.get(key)?.question;
+    return `<details class="qa"><summary><b class="no"><span class="sr">Câu </span>${a.place}</b><span>${PARTS[a.part]}<small>${a.topic ? esc(topicName(attempt.subject, a.topic)) : ''}</small></span><em>Không tính</em></summary>
+      <div class="body">${offNote(key)}${q ? questionBody(q, key) + (q.unsolved ? answerKept(q, a.answer) + keyPicture(q) : answerReview(q, a.answer)) : '<p>Đề này đã bị xóa.</p>'}</div></details>`;
+  };
+  const noScore = waiting.length ? 'Chưa có điểm vì các câu này chưa có đáp án' : 'Không có câu nào được tính điểm';
+
   root.innerHTML = `<main class="inner">${pageHead('Kết quả', ['#/lich-su?mon=' + attempt.subject, 'Lịch sử làm đề'])}
     <section class="panel"><div class="mark">${attempt.max ? `<p class="big"><span id="score">${num(score)}</span>${circled(fresh)}</p>` : ''}<div><h2>${esc(attempt.title)}</h2>
-      <p>${SUBJECTS[attempt.subject].name}, ${showDate(attempt.on)}${time}${!attempt.max ? '. Chưa có điểm vì các câu này chưa có đáp án' : attempt.max === 10 ? '' : `. Được ${pointsText(attempt.score, attempt.max)}, quy về thang 10`}${attempt.sample ? '. Đề mẫu, không tính vào thống kê' : ''}</p>${extraTime && attempt.full && !attempt.sample ? '<p>Đặt nhiều hơn giờ chuẩn nên không tính vào tổng điểm.</p>' : ''}${attempt.leftOut ? `<p>Còn ${attempt.leftOut} câu chưa làm, không tính điểm.</p>` : ''}${praise ? `<p class="praise">${praise}</p>` : ''}</div></div>
+      <p>${SUBJECTS[attempt.subject].name}, ${showDate(attempt.on)}${time}${!attempt.max ? `. ${noScore}` : attempt.max === 10 ? '' : `. Được ${pointsText(attempt.score, attempt.max)}, quy về thang 10`}${attempt.sample ? '. Đề mẫu, không tính vào thống kê' : ''}</p>${extraTime && attempt.full && !attempt.sample ? '<p>Đặt nhiều hơn giờ chuẩn nên không tính vào tổng điểm.</p>' : ''}${attempt.leftOut ? `<p>Còn ${attempt.leftOut} câu chưa làm, không tính điểm.</p>` : ''}${praise ? `<p class="praise">${praise}</p>` : ''}</div></div>
     ${list.length ? `<ul class="shares">${PART_ORDER.map((part) => {
       const mine = list.filter((a) => a.part === part);
       if (!mine.length) return '';
@@ -86,6 +98,7 @@ export async function result(root, params) {
     ${hard.length ? `<section class="panel"><h2>${hard.length} câu đúng nhưng bạn thấy khó</h2><p class="hint">Đúng đáp án chưa chắc đúng cách làm. So bài của bạn với lời giải, các câu này cũng vào sổ lỗi sai để làm lại.</p>${hard.map(row).join('')}</section>` : ''}
     ${slow.length ? `<section class="panel"><h2>${slow.length} câu đúng nhưng chậm</h2><p class="hint">Lâu hơn gấp rưỡi thời gian dự kiến. Xem lời giải để tìm cách ngắn hơn.</p>${slow.map(row).join('')}</section>` : ''}
     ${right.length ? `<section class="panel"><h2>${right.length} câu làm tốt</h2>${right.map(row).join('')}</section>` : ''}
+    ${out.length ? `<section class="panel"><h2>${out.length} câu không tính điểm</h2><p class="hint">Điểm ở trên chỉ tính các câu còn lại.</p>${out.map(outRow).join('')}</section>` : ''}
     <div class="row"><a class="btn" href="#/">Về hôm nay</a><a class="btn quiet" href="#/luyen?mon=${attempt.subject}">Luyện tiếp</a><button class="btn text" id="remove">Xóa bài này</button></div>
   </main>`;
   typeset(root);

@@ -1,5 +1,5 @@
 // Adds exams from PDF, Word or photos: picks out exams and answer keys, cuts the questions, fills in the answers, saves. Every guess can be changed.
-// With ?id= it edits the answers, topics and levels of an exam added this way. With ?nhan=1 it takes files shared from another app.
+// With ?id= it edits the answers, topics and levels of an exam added this way, and then goes back to the page in ?ve=. With ?nhan=1 it takes files shared from another app.
 // With toBook the questions the user ticks go to the mistake book instead, see mistake-form.js.
 import { answerPad } from '../answer-pad.js';
 import { withoutSeen } from '../closer-look.js';
@@ -29,7 +29,7 @@ import { areCollected, areMixed, collectedParts, isCutShort, lostNumbers, partBy
 import { withPicture } from '../pictures.js';
 import { askedPicture } from '../question.js';
 import { findHeads } from '../question-lines.js';
-import { gradeWaiting, getRun } from '../runs.js';
+import { getRun, gradeAgain, gradeWaiting } from '../runs.js';
 import { readImageWords, stopReading } from '../photo-text.js';
 import { guessSubject } from '../subject-guess.js';
 import { keepGoing } from '../keep-going.js';
@@ -86,6 +86,7 @@ export async function importView(root, params, refresh, toBook = null) {
     guess: q.part === 'truefalse' && ownLevel(q) ? levelsOf(q) : q.level,
   })) : [];
   const asked = subject;          // the subject this page was opened for, used when an exam does not show its own
+  const from = /^#\//.test(params.get('ve') || '') ? params.get('ve') : null;
   let job = null;                 // the exam on screen: { files, key, subject, title, range, seen, looked }. seen: what a closer look at its pages found. looked: the pages that had one
   let jobs = [];                  // all exams of this round, when there are several
   let busy = false;
@@ -119,7 +120,7 @@ export async function importView(root, params, refresh, toBook = null) {
   if (saved) PART_ORDER.forEach((part) => saved.questions.filter((q) => q.part === part).forEach((q, i) => answers.set(`${part}-${i + 1}`, { value: part === 'truefalse' ? q.statements.map((s) => s.answer ?? null) : q.answer || null, by: q.answerBy || null })));
 
   root.innerHTML = `<main class="inner">
-    ${pageHead(saved ? 'Sửa đề' : toBook ? 'Thêm câu sai từ file' : 'Nhập đề', toBook ? null : [`#/luyen?mon=${subject}`, 'Luyện đề'])}
+    ${pageHead(saved ? 'Sửa đề' : toBook ? 'Thêm câu sai từ file' : 'Nhập đề', toBook ? null : from ? [from, 'trang trước'] : [`#/luyen?mon=${subject}`, 'Luyện đề'])}
     ${saved ? '' : `<section class="panel" id="choose"><div class="drop">${chip('add')}
       <p>${toBook ? 'File có nhiều câu thì app tự tách từng câu để bạn chọn, file có một câu thì điền sẵn vào ô nhập.' : 'Chọn một lượt cả đề lẫn đáp án, nhiều đề cùng lúc cũng được. App tự ghép đáp án với đề và tách từng câu.'}</p>
       <div class="picks"><label class="btn" for="paper">${icon('file')}Chọn file hoặc ảnh</label><input class="sr" id="paper" type="file" accept="${DOCS},image/*,.json,.txt" multiple>
@@ -813,9 +814,13 @@ export async function importView(root, params, refresh, toBook = null) {
     const fresh = new Map(pack.questions.map((q) => [`${pack.id}/${q.id}`, q]));
     const allCards = saved ? await db.all('cards') : [];
     const cards = allCards.filter((c) => fresh.has(c.id)).map((c) => ({ ...c, question: fresh.get(c.id), topic: fresh.get(c.id).topic, part: fresh.get(c.id).part, updatedAt: Date.now() }));
-    const work = saved && pack.subject !== saved.subject ? moveWork(pack, saved.subject, { attempts: await db.all('attempts'), cards: allCards, run: await getRun() }) : null;
+    const run = saved ? await getRun() : null;
+    const work = saved && pack.subject !== saved.subject ? moveWork(pack, saved.subject, { attempts: await db.all('attempts'), cards: allCards, run }) : null;
+    // So does the set that is open.
+    const isOpen = !work && run?.items.some((i) => i.packId === pack.id);
+    const open = isOpen ? { ...run, items: run.items.map((i) => (i.packId === pack.id ? { ...i, question: fresh.get(keyOf(pack.id, i.question.id)) || i.question } : i)) } : work?.run;
     try {
-      await db.commit({ put: { packs: [{ ...pack, addedAt: saved?.addedAt || Date.now(), updatedAt: Date.now() }], cards: work?.cards || cards, attempts: work?.attempts || [], settings: work?.run ? [{ id: 'run', value: work.run }] : [] }, ...(work?.run === null && { remove: { settings: ['run'] } }) });
+      await db.commit({ put: { packs: [{ ...pack, addedAt: saved?.addedAt || Date.now(), updatedAt: Date.now() }], cards: work?.cards || cards, attempts: work?.attempts || [], settings: open ? [{ id: 'run', value: open }] : [] }, ...(open === null && { remove: { settings: ['run'] } }) });
       if (saved) for (const q of pack.questions) if (overrides[keyOf(pack.id, q.id)]) await setLevel(keyOf(pack.id, q.id), null);     // now part of the paper itself
     } catch { toast('Chưa lưu được, có thể máy đã hết chỗ trống.', true); return null; }
     return pack;
@@ -1157,7 +1162,7 @@ export async function importView(root, params, refresh, toBook = null) {
   });
   $('#cancel').addEventListener('click', () => {
     if (jobs.length < 2 && toBook) { toBook.back(); return; }
-    if (jobs.length < 2) { if (!saved) clearUnfinished(); leaveTo(root, `#/luyen?mon=${subject}`); return; }
+    if (jobs.length < 2) { if (!saved) clearUnfinished(); leaveTo(root, from || `#/luyen?mon=${subject}`); return; }
     round += 1;
     closeJob();
     drawBatch();
@@ -1215,8 +1220,9 @@ export async function importView(root, params, refresh, toBook = null) {
     const pack = await savePack(makePack());
     if (!pack) return;
     if (!saved) keepOriginal(pack.id, job.files, { ...job, places: placesOf() });
+    const again = saved ? await gradeAgain(pack, saved.questions) : 0;
     const graded = saved ? await gradeWaiting() : 0;
-    toast(`${saved ? `Đã lưu thay đổi.${graded ? ` App vừa chấm ${graded} câu bạn đã làm.` : ''}` : `Đã thêm đề ${pack.questions.length} câu.`}${open ? ` Còn ${open} câu chờ đáp án.` : ''}`);
+    toast(`${saved ? `Đã lưu thay đổi.${graded ? ` App vừa chấm ${graded} câu bạn đã làm.` : ''}${again ? ` Điểm của ${again} câu đã làm được chấm lại.` : ''}` : `Đã thêm đề ${pack.questions.length} câu.`}${open ? ` Còn ${open} câu chờ đáp án.` : ''}`);
     if (jobs.length > 1) {
       job.title = pack.title;
       summary();
@@ -1225,7 +1231,7 @@ export async function importView(root, params, refresh, toBook = null) {
       if (jobs.some((j) => j.raw && !j.saved && !j.skip)) { drawBatch(); showForm(false); return; }
     }
     if (!saved) await clearUnfinished();
-    leaveTo(root, `#/luyen?mon=${subject}`);
+    leaveTo(root, from || `#/luyen?mon=${subject}`);
   });
 
   $('#ticks')?.addEventListener('click', (e) => {

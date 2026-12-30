@@ -7,6 +7,7 @@ import { esc, num } from '../html.js';
 import { chip, icon } from '../icons.js';
 import { aboutUnfinished } from '../unfinished.js';
 import { getLevels } from '../level.js';
+import { countedCards, countedWork, getOff } from '../off.js';
 import { getStars } from '../star.js';
 import { averageScore } from '../stats.js';
 import { hasReason } from '../card.js';
@@ -23,10 +24,11 @@ import { paperRow } from './news.js';
 
 export async function today(root) {
   const day = localDate();
-  const [allPacks, allAttempts, allCards, run, examDate, target, lastBackup, levels, limit, reminder, inkedOn, stars, store] = await Promise.all([
-    db.all('packs'), db.all('attempts'), db.all('cards'), getRun(), db.getSetting('examDate'), db.getSetting('target'), db.getSetting('lastBackup'), getLevels(), db.getSetting('dailyLimit'), db.getSetting('reminder'), db.getSetting('inkedOn'), getStars(), savedStoreList(),
+  const [allPacks, saved, allCards, run, examDate, target, lastBackup, levels, limit, reminder, inkedOn, stars, off, store] = await Promise.all([
+    db.all('packs'), db.all('attempts'), db.all('cards'), getRun(), db.getSetting('examDate'), db.getSetting('target'), db.getSetting('lastBackup'), getLevels(), db.getSetting('dailyLimit'), db.getSetting('reminder'), db.getSetting('inkedOn'), getStars(), getOff(), savedStoreList(),
   ]);
-  const [packs, attempts, cards] = [allPacks, allAttempts, allCards].map((list) => list.filter(isChosen));
+  const allAttempts = countedWork(saved, off);
+  const [packs, attempts, cards] = [allPacks, allAttempts, countedCards(allCards, off)].map((list) => list.filter(isChosen));
   const subjects = mainIds();
   const { now: due, later, done, final } = reviewQueue({ cards, attempts, today: day, examDate, limit, stars, levels });
   const scored = scoreDays(attempts, subjects);
@@ -101,7 +103,7 @@ export async function today(root) {
     </div>
   </main>`;
 
-  nextExams(root.querySelector('#next'), { packs, attempts, cards, stars, levels, today: day, target, examDate, subjects, run, store });
+  nextExams(root.querySelector('#next'), { packs, attempts, cards, off, stars, levels, today: day, target, examDate, subjects, run, store });
 
   const drawNews = async (news) => {
     const fresh = await unseenPapers(news);

@@ -5,6 +5,7 @@ import { SUBJECTS, subjectNames } from '../exam-format.js';
 import { num, pageHead, signed } from '../html.js';
 import { countUp } from '../effects.js';
 import { lineChart } from '../line-chart.js';
+import { countedWork, getOff } from '../off.js';
 import { scoreDays, streakOf, studyDays, totalNow, workDays } from '../progress.js';
 
 // On a phone the table has no room for the year.
@@ -13,7 +14,8 @@ const ROWS = 30;
 
 export async function progress(root) {
   const today = localDate();
-  const [attempts, cards, target] = await Promise.all([db.all('attempts'), db.all('cards'), db.getSetting('target')]);
+  const [saved, cards, target, off] = await Promise.all([db.all('attempts'), db.all('cards'), db.getSetting('target'), getOff()]);
+  const attempts = countedWork(saved, off);
   const subjects = mainIds();
   const outOf = subjects.length * 10;
   const days = scoreDays(attempts, subjects);

@@ -65,9 +65,10 @@ export function addressOf(tab) {
 
 // For a list that was drawn again: opens what was open and goes to the same height.
 export async function restore(screen, place) {
-  const heads = (root, which) => [...root.querySelectorAll(which)];
-  const open = new Set(heads(place.screen, 'details[open] > summary').map((s) => s.textContent));
-  heads(screen, 'details > summary').forEach((s) => { if (open.has(s.textContent)) s.parentElement.open = true; });
+  // [row, its words], with a number for rows that read the same
+  const rows = (root) => { const seen = new Map(); return [...root.querySelectorAll('details > summary')].map((s) => { const n = (seen.get(s.textContent) || 0) + 1; seen.set(s.textContent, n); return [s.parentElement, `${s.textContent} ${n}`]; }); };
+  const open = new Set(rows(place.screen).filter(([row]) => row.open).map(([, words]) => words));
+  rows(screen).forEach(([row, words]) => { if (open.has(words)) row.open = true; });
   await new Promise((resolve) => { setTimeout(resolve, 60); });     // opened parts are filled a moment later
   if (screen.isConnected) scrollTo(0, place.top);
 }

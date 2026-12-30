@@ -8,6 +8,7 @@ import { esc, toast, typeset } from '../html.js';
 import { chip } from '../icons.js';
 import { cardBack, cardFront, saidLine, wrongAnswers, wrongOf } from '../card.js';
 import { bindNotes, noteAbove, noteField } from '../note-field.js';
+import { countedCards, countedWork, followOff, getOff } from '../off.js';
 import { answerInputs, readAnswer } from '../question.js';
 import { celebrate, circled, cross, tick } from '../effects.js';
 import { streakOf, studyDays } from '../progress.js';
@@ -18,8 +19,9 @@ import { bindStars, getStars, starButton } from '../star.js';
 
 export async function review(root, params, refresh) {
   const day = localDate();
-  const [cards, attempts, examDate, limit, stars, levels] = await Promise.all([db.all('cards'), db.all('attempts'), db.getSetting('examDate'), db.getSetting('dailyLimit'), getStars(), getLevels()]);
-  const { now, later } = reviewQueue({ cards: cards.filter(isChosen), attempts, today: day, examDate, limit, stars, levels });
+  const [cards, allAttempts, examDate, limit, stars, levels, off] = await Promise.all([db.all('cards'), db.all('attempts'), db.getSetting('examDate'), db.getSetting('dailyLimit'), getStars(), getLevels(), getOff()]);
+  const attempts = countedWork(allAttempts, off);
+  const { now, later } = reviewQueue({ cards: countedCards(cards.filter(isChosen), off), attempts, today: day, examDate, limit, stars, levels });
   bindStars(root, stars);
   bindNotes(root);
   const extra = params.has('them');     // more than today's share, on request
@@ -29,6 +31,7 @@ export async function review(root, params, refresh) {
   const found = wrongAnswers(attempts);
   const before = (card) => saidLine(card, wrongOf(card, found)).replace('Bạn đã trả lời', 'Lần trước bạn trả lời sai');
   const marks = [];     // true or false for each card done
+  let asked = null;     // id of the card on screen while it waits for an answer
   const steps = () => `<ol class="steps" aria-hidden="true">${Array.from({ length: total }, (_, i) => `<li class="${marks[i] === undefined ? (i === marks.length ? 'now' : '') : marks[i] ? 'right' : 'wrong'}"></li>`).join('')}</ol>`;
 
   async function finish() {
@@ -50,8 +53,9 @@ export async function review(root, params, refresh) {
 
   async function next() {
     let card = queue.shift();
-    // The card may have been changed or deleted while this page waited in another tab.
-    while (card && !(card = await db.get('cards', card.id))) { total -= 1; card = queue.shift(); }
+    // The card may have been changed, deleted or left out while this page waited in another tab.
+    while (card && (!(card = await db.get('cards', card.id)) || off.has(card.id))) { total -= 1; card = queue.shift(); }
+    asked = card?.id || null;
     if (!card) { finish(); return; }
     root.innerHTML = `<main class="inner narrow">${steps()}<div class="qhead"><p class="hint">Câu ${total - queue.length}/${total}. ${SUBJECTS[card.subject].name}, ${esc(topicName(card.subject, card.topic))}</p>${starButton(card.id, stars.has(card.id), 'Câu khó')}</div>
       <article class="panel paper${marks.length ? ' slide-next' : ''}">${noteAbove(card)}${cardFront(card)}<form id="answer">${card.question ? answerInputs(card.question, null) : '<p class="hint">Làm ra giấy trước, rồi mở đáp án.</p>'}</form>
@@ -64,6 +68,7 @@ export async function review(root, params, refresh) {
     const record = async (correct) => {
       const updated = { ...afterReview((await db.get('cards', card.id)) || card, correct, day, examDate), ...(!correct && card.question ? { wrong: { answer: readAnswer(form, card.question), on: day } } : {}), updatedAt: Date.now() };
       await db.put('cards', updated);
+      asked = null;
       marks.push(!!correct);
       root.querySelector('.steps').outerHTML = steps();
       return updated;
@@ -99,4 +104,7 @@ export async function review(root, params, refresh) {
     });
   }
   await next();
+
+  // The question on screen was left out: on to the next one.
+  return followOff(off, () => { if (off.has(asked) && root.isConnected) { total -= 1; next(); } });
 }

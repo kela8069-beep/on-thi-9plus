@@ -14,6 +14,7 @@ import { isDaily } from '../daily.js';
 import { KINDS, isRecent, kindOf, plainText } from '../exam-kind.js';
 import { looksMisfiled } from '../move-exam.js';
 import { savedNews, unseenPapers } from '../news.js';
+import { countedCards, countedPacks, countedWork, getOff } from '../off.js';
 import { tidyOriginals } from '../originals.js';
 import { isSolved } from '../pack.js';
 import { hasScore } from '../history.js';
@@ -27,7 +28,8 @@ const levelMark = (name) => `<span class="lv l${Object.keys(LEVELS).find((id) =>
 export async function practice(root, params, refresh) {
   const subject = subjectOf(params);
   const sort = SORTS[params.get('xep')] ? params.get('xep') : 'moi';
-  const [allPacks, attempts, cards, run, levels, stars] = await Promise.all([db.all('packs'), db.all('attempts'), db.all('cards'), getRun(), getLevels(), getStars()]);
+  const [allPacks, saved, allCards, run, levels, stars, off] = await Promise.all([db.all('packs'), db.all('attempts'), db.all('cards'), getRun(), getLevels(), getStars(), getOff()]);
+  const [attempts, cards] = [countedWork(saved, off), countedCards(allCards, off)];
   const fresh = (await unseenPapers(await savedNews())).filter((i) => i.subject === subject).length;
   const packs = allPacks.filter((p) => p.subject === subject).sort((a, b) => b.addedAt - a.addedAt);
   const allExams = packs.filter((p) => !isDaily(p));
@@ -81,8 +83,8 @@ export async function practice(root, params, refresh) {
         const rated = rating.get(p.id);
         return `<li>${levelMark(rated?.name)}<h3>${esc(p.title)}</h3>${best === undefined ? '' : `<p class="best">${num(best)}<small>cao nhất</small></p>`}
           <div><p>${p.questions.length} câu, ${minutesFor(subject, p.questions)} phút${isFullExam(subject, p.questions) ? '' : ', chưa đủ đề'}${tries.length ? `, <a href="#/lich-su?de=${encodeURIComponent(p.id)}">đã làm ${tries.length} lần</a>` : ''}${p.source && p.source !== p.title ? `. Nguồn: ${esc(p.source)}` : ''}</p>
-          ${looksMisfiled(p) ? `<p class="warn">Có thể không phải đề ${SUBJECTS[subject].name}. <a href="#/nhap-de?id=${encodeURIComponent(p.id)}">Đổi môn</a></p>` : ''}<p>${isSolved(p) ? '' : `Chờ đáp án ${p.questions.filter((q) => q.unsolved).length} câu. `}${rated ? `${num(rated.hardPoints)} điểm ở câu 8+ và 9+, làm hết khoảng ${rated.minutes} phút${p.questions.some((q) => q.guessed) ? '. App ước tính' : ''}` : 'Chưa xếp độ khó'}</p></div>
-          <div class="row">${isSolved(p) ? `<button class="btn quiet small" data-exam="${esc(p.id)}">Vào thi</button>` : `<a class="btn quiet small" href="#/nhap-de?id=${encodeURIComponent(p.id)}">Điền đáp án</a>`}<a class="btn text small" href="#/chon-cau?id=${encodeURIComponent(p.id)}">Chọn câu</a>${isSolved(p) && p.questions.every((q) => q.inImage) ? `<a class="btn text small" href="#/nhap-de?id=${encodeURIComponent(p.id)}">Sửa</a>` : ''}
+          ${looksMisfiled(p) ? `<p class="warn">Có thể không phải đề ${SUBJECTS[subject].name}. <a href="#/nhap-de?id=${encodeURIComponent(p.id)}">Đổi môn</a></p>` : ''}<p>${isSolved(p, off) ? '' : `Chờ đáp án ${p.questions.filter((q) => q.unsolved && !off.has(keyOf(p.id, q.id))).length} câu. `}${rated ? `${num(rated.hardPoints)} điểm ở câu 8+ và 9+, làm hết khoảng ${rated.minutes} phút${p.questions.some((q) => q.guessed) ? '. App ước tính' : ''}` : 'Chưa xếp độ khó'}</p></div>
+          <div class="row">${isSolved(p, off) ? `<button class="btn quiet small" data-exam="${esc(p.id)}">Vào thi</button>` : `<a class="btn quiet small" href="#/nhap-de?id=${encodeURIComponent(p.id)}">Điền đáp án</a>`}<a class="btn text small" href="#/chon-cau?id=${encodeURIComponent(p.id)}">Chọn câu</a>${isSolved(p, off) && p.questions.every((q) => q.inImage) ? `<a class="btn text small" href="#/nhap-de?id=${encodeURIComponent(p.id)}">Sửa</a>` : ''}
             <span class="tools"><button class="btn text small" data-share="${esc(p.id)}" aria-label="Chia sẻ" title="Chia sẻ">${icon('share')}</button><button class="btn text small" data-remove="${esc(p.id)}" aria-label="Xóa" title="Xóa">${icon('trash')}</button></span></div></li>`;
       }).join('')}</ul></section>`
       : isSchool(subject) ? `<div class="blank"><h3>Chưa có đề ${SUBJECTS[subject].name}</h3><p>Nhập đề giữa kì, cuối kì từ file PDF, Word hoặc ảnh. App tách câu, chấm và đưa câu sai vào sổ như các môn khác. Điểm môn này không tính vào tổng điểm thi tốt nghiệp.</p>
@@ -105,9 +107,10 @@ export async function practice(root, params, refresh) {
 
   const drill = root.querySelector('#drill');
   if (drill) {
+    const toDraw = countedPacks(packs, off);
     const filter = () => ({ subject, topic: drill.topic.value, parts: drill.part.value.split(' ').filter(Boolean), level: drill.level.value });
     const count = () => {
-      const found = pickQuestions(packs, filter(), context);
+      const found = pickQuestions(toDraw, filter(), context);
       const n = found.length;
       const { level } = filter();
       const open = found.filter((f) => f.question.unsolved).length;
@@ -123,7 +126,7 @@ export async function practice(root, params, refresh) {
       const minutes = readLimit(drill.minutes.value);
       if (Number.isNaN(minutes)) { toast(TIME_ERROR, true); return; }
       if (!(await okToReplace(run))) return;
-      if (await startPractice(packs, filter(), Number(drill.count.value), context, minutes)) location.hash = '#/lam';
+      if (await startPractice(toDraw, filter(), Number(drill.count.value), context, minutes)) location.hash = '#/lam';
     });
   }
 
@@ -170,7 +173,7 @@ export async function practice(root, params, refresh) {
     const removed = { packs: [pack.id] };
     if (pack.sample) {
       removed.cards = (await db.all('cards')).filter((c) => c.packId === pack.id).map((c) => c.id);
-      removed.attempts = attempts.filter((a) => a.sample && a.answers.every((x) => x.packId === pack.id)).map((a) => a.id);
+      removed.attempts = saved.filter((a) => a.sample && a.answers.every((x) => x.packId === pack.id)).map((a) => a.id);
     }
     await db.commit({ remove: removed });
     tidyOriginals();

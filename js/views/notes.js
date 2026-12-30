@@ -7,12 +7,13 @@ import { esc, options, pageHead, typeset } from '../html.js';
 import { chip } from '../icons.js';
 import { cardBack, cardFront, cardTitle, hasNote, noteText, saidLine, wrongAnswers, wrongOf } from '../card.js';
 import { bindNotes, noteField } from '../note-field.js';
+import { followOff, getOff, offNote } from '../off.js';
 
 const PAGE = 30;
 
 export async function notesView(root, params) {
   const subject = Object.hasOwn(SUBJECTS, params.get('mon') || '') ? params.get('mon') : '';
-  const [cards, attempts] = await Promise.all([db.all('cards'), db.all('attempts')]);
+  const [cards, attempts, off] = await Promise.all([db.all('cards'), db.all('attempts'), getOff()]);
   const noted = cards.filter((c) => hasNote(c) && (isChosen(c) || c.subject === subject));
   const found = wrongAnswers(attempts);
   const subjects = subjectEntries(subject).filter(([id]) => id === subject || noted.some((c) => c.subject === id));
@@ -46,16 +47,17 @@ export async function notesView(root, params) {
       const card = await db.get('cards', d.parentElement.dataset.of);
       if (!card || body.innerHTML) return;
       const wrong = wrongOf(card, found);
-      body.innerHTML = `${cardFront(card)}${saidLine(card, wrong)}${cardBack(card, wrong)}${noteField(card)}`;
+      body.innerHTML = `<div data-off>${off.has(card.id) ? offNote(card.id) : ''}</div>${cardFront(card)}${saidLine(card, wrong)}${cardBack(card, wrong)}${noteField(card)}`;
       typeset(body);
     }));
   };
   draw();
+  const rowOf = (id) => [...root.querySelectorAll('[data-of]')].find((li) => li.dataset.of === id);
 
   bindNotes(root, (card) => {
     const mine = all.find(({ c }) => c.id === card.id);
     if (mine) mine.c = card;
-    const memo = [...root.querySelectorAll('[data-of]')].find((li) => li.dataset.of === card.id)?.querySelector('.my-note');
+    const memo = rowOf(card.id)?.querySelector('.my-note');
     if (!memo) return;
     memo.innerHTML = noteText(card) || '<p>Đã bỏ ghi chú.</p>';
     typeset(memo);
@@ -63,4 +65,9 @@ export async function notesView(root, params) {
   $('#subject')?.addEventListener('change', (e) => { location.hash = `#/ghi-chu${e.target.value ? `?mon=${e.target.value}` : ''}`; });
   $('#find')?.addEventListener('input', () => { shown = PAGE; draw(); });
   $('#notes').addEventListener('click', (e) => { if (e.target.id === 'more') { shown += PAGE; draw(); } });
+
+  return followOff(off, (key, on) => {
+    const box = rowOf(key)?.querySelector('[data-off]');
+    if (box) box.innerHTML = on ? offNote(key) : '';
+  });
 }

@@ -5,8 +5,8 @@ import { localDate } from './dates.js';
 import { LEVELS, LEVEL_IDS, expectedMs, getLevels, keyOf, ownLevel, splitByLevel } from './level.js';
 import { rightAnswer } from './paper-work.js';
 import { forgetClock, timeTaken } from './run-clock.js';
-import { packCard, starCard } from './card.js';
-import { isBlank, round2, scoreQuestion } from './scoring.js';
+import { hasNote, packCard, starCard } from './card.js';
+import { isBlank, round2, scoreQuestion, totalOf } from './scoring.js';
 import { getStars } from './star.js';
 
 export const getRun = () => db.getSetting('run');
@@ -101,9 +101,7 @@ export async function startPractice(packs, filter, count, context = {}, minutes)
   return true;
 }
 
-const sumOf = ({ subject, sample }, answers) => ({
-  subject, sample: !!sample, answers, score: round2(answers.reduce((s, a) => s + a.points, 0)), max: round2(answers.reduce((s, a) => s + a.max, 0)),
-});
+const sumOf = ({ subject, sample }, answers) => ({ subject, sample: !!sample, answers, ...totalOf(answers) });
 
 // Scores each answer and makes a mistake card for every missed or unsure one, and for a right one with a star. today: the day the cards count from.
 async function markItems(run, items, today) {
@@ -152,6 +150,49 @@ export async function gradeWaiting() {
     await db.commit({ put: { attempts: [{ ...attempt, ...sumOf(attempt, all), waiting: attempt.waiting.filter((w) => !ready.includes(w)), updatedAt: Date.now() }], cards } });
     count += ready.length;
   }
+  return count;
+}
+
+const hasSameAnswer = (a, b) => JSON.stringify(rightAnswer(a)) === JSON.stringify(rightAnswer(b));
+
+// The right answer of some questions was corrected: work scored with the old one gets its points again, and the mistake book follows.
+// before: the questions of this exam as they were. Gives how many answers are worth more or less than they were.
+export async function gradeAgain(pack, before) {
+  const old = new Map(before.map((q) => [q.id, q]));
+  const changed = new Map(pack.questions.filter((q) => { const was = old.get(q.id); return was?.part === q.part && !was.unsolved && !q.unsolved && !hasSameAnswer(was, q); }).map((q) => [q.id, q]));
+  if (!changed.size) return 0;
+  const [attempts, cards, stars] = await Promise.all([db.all('attempts'), db.all('cards'), getStars()]);
+  const isHere = (x) => x.packId === pack.id && changed.has(x.questionId);
+  const tries = new Map([...changed.keys()].map((id) => [id, []]));      // the user's answers to each of them, the oldest first
+  let count = 0;
+  const work = attempts.filter((a) => a.answers.some(isHere)).sort((a, b) => a.finishedAt - b.finishedAt).map((a) => {
+    const answers = a.answers.map((x) => {
+      if (!isHere(x)) return x;
+      const question = changed.get(x.questionId);
+      const { points, max } = scoreQuestion(pack.subject, question, x.answer);
+      const now = { ...x, points: round2((points / max) * x.max), ...(x.split && { split: splitByLevel(pack.subject, question, x.answer) }) };
+      tries.get(x.questionId).push({ ...now, on: a.on });
+      if (now.points !== x.points) count += 1;
+      return now;
+    });
+    return { ...a, answers, ...totalOf(answers), updatedAt: Date.now() };
+  });
+
+  const book = new Map(cards.map((c) => [c.id, c]));
+  const [put, remove] = [[], []];
+  for (const [id, question] of changed) {
+    const key = keyOf(pack.id, id);
+    const card = book.get(key);
+    const missed = tries.get(id).filter((x) => x.points < x.max).at(-1);
+    const isStillWrong = card?.wrong && !scoreQuestion(pack.subject, question, card.wrong.answer).correct;
+    const wrong = isStillWrong ? card.wrong : missed ? { answer: missed.answer, on: missed.on } : null;
+    // Nothing speaks for a card any more that was only there because of the wrong key.
+    const isWanted = () => hasNote(card) || stars.has(key) || tries.get(id).some((x) => x.unsure) || card.history?.some((h) => !h.inRun);
+    if (!card) { if (wrong) put.push({ ...packCard({ packId: pack.id, sample: pack.sample, subject: pack.subject, question }, localDate()), wrong }); }
+    else if (wrong || isWanted()) put.push({ ...card, wrong, updatedAt: Date.now() });
+    else remove.push(key);
+  }
+  await db.commit({ put: { attempts: work, cards: put }, remove: { cards: remove } });
   return count;
 }
 

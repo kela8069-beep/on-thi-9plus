@@ -6,6 +6,7 @@ import { askExamTime } from '../exam-time.js';
 import { ask, esc, num, toast } from '../html.js';
 import { chip } from '../icons.js';
 import { LEVELS, ratingName } from '../level.js';
+import { countedPacks } from '../off.js';
 import { rankFor } from '../rank.js';
 import { startExam, startPractice } from '../runs.js';
 import { storeList, takeExam } from '../store.js';
@@ -30,10 +31,10 @@ function reason({ next: { rate }, last, wanted, isFinal, isNew, weak, hasHarder 
   return `${got}. Đề này ${Math.abs(more) <= ABOUT_EQUAL ? 'khó tương đương' : more > 0 ? 'khó hơn một chút để lên dần' : 'dễ hơn cho vừa sức'}.`;
 }
 
-// data: { packs, attempts, cards, stars, levels, today, target, examDate, subjects, run, store }. store: the list of the exam store as it was last seen.
+// data: { packs, attempts, cards, off, stars, levels, today, target, examDate, subjects, run, store }. attempts, cards, off: see off.js. store: the list of the exam store as it was last seen.
 // Resolves once the newest list was looked at.
 export async function nextExams(box, data) {
-  const { attempts, cards, stars, levels, today, subjects, run } = data;
+  const { attempts, cards, off, stars, levels, today, subjects, run } = data;
   let { packs, store } = data;
   let isLooking = !store.length;      // on a new device nothing is known about the store until its list arrives
   let list = [];
@@ -70,7 +71,7 @@ export async function nextExams(box, data) {
     if (run && !(await ask(`Bài "${run.title}" đang làm dở sẽ bị bỏ. Bắt đầu bài mới?`, 'Bắt đầu bài mới', true))) return;
     const { next } = at(subject);
     const rank = rankFor(subject, { attempts, cards, stars, levels, today });
-    if (await startPractice(packs.filter((p) => !p.sample && p.id !== next?.id), { subject, topic }, count, { levels, rank, near })) location.hash = '#/lam';
+    if (await startPractice(countedPacks(packs.filter((p) => !p.sample && p.id !== next?.id), off), { subject, topic }, count, { levels, rank, near })) location.hash = '#/lam';
   }
 
   const go = {

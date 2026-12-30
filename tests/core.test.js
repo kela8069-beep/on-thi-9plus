@@ -51,6 +51,8 @@ import { takeMarkedOptions } from '../js/marked-options.js';
 import { rankFor, troubleOf } from '../js/rank.js';
 import { averageScore, lossesByLevel, lossesByTopic } from '../js/stats.js';
 import { nextLevel, strengthOf, suggest } from '../js/suggest.js';
+import { countedCards, countedPacks, countedWork } from '../js/off.js';
+import { isFlag, isFlagId } from '../js/flags.js';
 
 const lines = [];
 let failed = 0;
@@ -159,6 +161,8 @@ lines.push(`     ${JSON.stringify([easy, usual, tough])}`);
   const ids = (s) => s.choices.map((c) => c.id).join('');
   is('next exam: a harder one after a good score, an easier one after a weak score', [ids(next([did('b', 9, '2027-01-08')])), ids(next([did('b', 5, '2027-01-08')]))], ['ac', 'ca']);
   is('next exam: nothing that was done, is open, waits for answers or is a sample', [ids(next([did('b', 9, '2027-01-08')], { busy: 'a' })), ids(next([], { packs: [paper('a', 'usual', { sample: true }), { ...packs[1], questions: [{ part: 'choice', unsolved: true }] }] })), next([], { packs: [{ ...packs[1], questions: [{ part: 'choice', unsolved: true }] }] }).unsolved], ['c', '', 1]);
+  const held = paper('w', 'usual', { questions: [...packs[1].questions.slice(1), { ...packs[1].questions[0], id: 'u', unsolved: true }] });
+  is('next exam: a question without an answer holds it back until the user leaves it out', [new Set(), new Set(['w/u'])].map((off) => next([], { packs: [held], off })).map((s) => [ids(s), s.unsolved]), [['', 1], ['w', 0]]);
   is('next exam: with extra time it counts as done, but not for the level', (({ last, recent }) => [last, recent])(next([did('b', 9, '2027-01-08', { minutes: 120, standard: 90 })])), [null, 1]);
   is('next exam: the second term only from February on', [ids(next([], { packs: [paper('x', 'usual', { title: 'Cuối kì 2, THPT A' }), packs[0]] })), ids(next([], { today: '2027-02-10', packs: [paper('x', 'usual', { title: 'Cuối kì 2, THPT A' }), packs[0]] }))], ['ax', 'xa']);
   is('next exam: close to the final exam only like the real one', [next([did('a', 9.5, '2027-05-30')], { today: '2027-06-01' }).wanted, next([did('a', 9.5, '2027-05-30')], { today: '2027-05-01' }).wanted > 3], [2.8, true]);
@@ -779,6 +783,26 @@ is('"phản ứng" is not pH', [guessTopic('hoa', 'Phản ứng của glucose v�
   is('history by month', byMonth(rows).map(([m, list]) => [m, list.length]), [['2026-12', 5], ['2026-11', 1]]);
   is('scores of whole exams', examScores(pickRows(rows, { subject: 'sinh' })), { count: 3, average: 7.5, best: 8 });
   is('no whole exam, no average', examScores(pickRows(rows, { kind: 'practice' })), null);
+}
+
+{ // Questions the user left out of the score
+  const said = (questionId, points, more = {}) => ({ packId: 'p', questionId, part: 'choice', topic: 'este', answer: 'A', points, max: 0.25, ...more });
+  const exam = { id: 'a', kind: 'exam', subject: 'hoa', full: true, packId: 'p', on: '2027-01-05', finishedAt: 5, score: 0.5, max: 1, answers: ['1', '2', '3', '4'].map((id, i) => said(id, i % 2 ? 0 : 0.25)), waiting: [{ ...said('5'), answer: 'B', place: 5 }] };
+  const [without] = countedWork([exam], new Set(['p/2', 'p/5']));
+  is('left out: neither won nor lost', [without.score, without.max, without.answers.map((x) => x.questionId).join('')], [0.5, 0.75, '134']);
+  is('left out: the others keep their place in the exam', without.answers.map((x) => x.place), [1, 3, 4]);
+  is('left out: what waited for an answer waits no more', [without.waiting.length, without.out.map((x) => x.place)], [0, [2, 5]]);
+  is('left out: what is saved stays as it was', [exam.answers.length, exam.max, exam.waiting.length, 'out' in exam], [4, 1, 1, false]);
+  is('left out: other work is not touched', [countedWork([exam], new Set(['q/2']))[0] === exam, countedWork([exam], new Set())[0] === exam], [true, true]);
+  is('left out: an exam still counts as a whole one until half of it is gone', [['p/2'], ['p/2', 'p/3'], ['p/1', 'p/2', 'p/3', 'p/4']].map((keys) => countedWork([exam], new Set(keys))[0].full), [true, false, false]);
+  is('left out: answers on paper without the exam in the app always count', countedWork([{ ...exam, answers: [said('1', 0, { packId: null })], waiting: undefined }], new Set(['null/1']))[0].max, 1);
+  is('left out: the average rises', [[exam], countedWork([exam], new Set(['p/2']))].map((list) => averageScore(list, 'hoa').value), [5, 6.67]);
+  is('left out: the day still shows the work', [[exam], countedWork([exam], new Set(['p/2', 'p/5']))].map((list) => workDays(list, [])[0]).map((d) => [d.questions, d.rate]), [[5, 50], [5, 67]]);
+  is('left out: not in the mistake book', countedCards([{ id: 'p/1' }, { id: 'p/2' }], new Set(['p/2'])).map((c) => c.id), ['p/1']);
+  const packs = [{ id: 'p', questions: [{ id: '1' }, { id: '2', unsolved: true }] }, { id: 'q', questions: [{ id: '2' }] }];
+  is('left out: not among the questions to practise', countedPacks(packs, new Set(['p/2'])).map((p, i) => [p.questions.map((q) => q.id).join(), p === packs[i]]), [['1', false], ['2', true]]);
+  is('left out: needs no answer before an exam can be done', [isSolved(packs[0]), isSolved(packs[0], new Set(['p/1'])), isSolved(packs[0], new Set(['p/2']))], [false, false, true]);
+  is('stars and left out questions are settings of their own', [isFlagId('star/p/2'), isFlagId('off/p/2'), isFlagId('offer'), isFlagId(3), isFlag({ id: 'off/p/2', value: false }), isFlag({ id: 'off/p/2', value: 'x' }), isFlag(null)], [true, true, false, false, true, false, false]);
 }
 
 lines.push('', failed ? `${failed} FAILED` : `All passed`);

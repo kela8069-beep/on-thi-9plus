@@ -5,13 +5,14 @@ import { localDate, showDate } from '../dates.js';
 import { ask, esc, num, pageHead, pickSubject, typeset } from '../html.js';
 import { icon } from '../icons.js';
 import { LEVELS, getLevels, keyOf, showTime } from '../level.js';
+import { countedCards, countedPacks, countedWork, getOff } from '../off.js';
 import { rankFor } from '../rank.js';
 import { RECENT_DAYS, lossesByLevel, lossesByPart, lossesByTopic, real } from '../stats.js';
 import { bindStars, getStars, starButton } from '../star.js';
 import { getRun, pickQuestions, startPractice } from '../runs.js';
 import { cardTitle } from '../card.js';
 import { outOfTen } from '../scoring.js';
-import { WORK_KINDS } from '../history.js';
+import { WORK_KINDS, hasScore } from '../history.js';
 
 const RECENT_WORK = 10;
 const FEW = 8;              // questions shown first in a long list, and how many more at a time
@@ -38,8 +39,9 @@ const bars = (rows, unit) => {
 export async function topics(root, params) {
   const subject = subjectOf(params);
   const day = localDate();
-  const [packs, attempts, cards, run, levels, stars] = await Promise.all([db.all('packs'), db.all('attempts'), db.all('cards'), getRun(), getLevels(), getStars()]);
-  const own = packs.filter((p) => !p.sample);
+  const [packs, saved, allCards, run, levels, stars, off] = await Promise.all([db.all('packs'), db.all('attempts'), db.all('cards'), getRun(), getLevels(), getStars(), getOff()]);
+  const [attempts, cards] = [countedWork(saved, off), countedCards(allCards, off)];
+  const own = countedPacks(packs.filter((p) => !p.sample), off);
   const byTopic = lossesByTopic(attempts, subject, day);
   const lost = byTopic.filter((t) => t.lost > 0);
   const byPart = lossesByPart(attempts, subject, day);
@@ -75,7 +77,7 @@ export async function topics(root, params) {
     ${reasons.length ? `<section class="panel"><h2>Theo lý do sai</h2>${bars(reasons, 'câu')}</section>` : ''}
     ${open.size ? `<section class="panel"><h2>Câu sai đang ôn</h2><p>${[...open].sort((a, b) => b[1] - a[1]).map(([t, n]) => `${esc(topicName(subject, t))}: ${n}`).join('. ')}.</p></section>` : ''}
     ${byTopic.length && untouched.length ? `<section class="panel"><h2>Chưa luyện trong ${RECENT_DAYS} ngày</h2><p>${untouched.map((t) => esc(topicName(subject, t))).join('. ')}.</p></section>` : ''}
-    ${history.length ? `<section class="panel"><div class="head"><h2>Bài làm gần đây</h2><a class="btn text small" href="#/lich-su?mon=${subject}">Xem toàn bộ lịch sử</a></div><table class="parts"><thead><tr><th>Ngày</th><th>Bài</th><th>Loại</th><th>Điểm</th></tr></thead><tbody>${history.slice(0, RECENT_WORK).map((a) => `<tr><td>${showDate(a.on)}</td><td><a href="#/ket-qua?id=${encodeURIComponent(a.id)}">${esc(a.title)}</a></td><td>${WORK_KINDS[a.kind] || ''}</td><td>${a.max || !a.waiting?.length ? num(outOfTen(a)) : 'Chờ đáp án'}</td></tr>`).join('')}</tbody></table></section>` : ''}
+    ${history.length ? `<section class="panel"><div class="head"><h2>Bài làm gần đây</h2><a class="btn text small" href="#/lich-su?mon=${subject}">Xem toàn bộ lịch sử</a></div><table class="parts"><thead><tr><th>Ngày</th><th>Bài</th><th>Loại</th><th>Điểm</th></tr></thead><tbody>${history.slice(0, RECENT_WORK).map((a) => `<tr><td>${showDate(a.on)}</td><td><a href="#/ket-qua?id=${encodeURIComponent(a.id)}">${esc(a.title)}</a></td><td>${WORK_KINDS[a.kind] || ''}</td><td>${hasScore(a) || !(a.waiting?.length || a.out) ? num(outOfTen(a)) : a.waiting?.length ? 'Chờ đáp án' : 'Không tính'}</td></tr>`).join('')}</tbody></table></section>` : ''}
   </main>`;
 
   let shown = FEW;

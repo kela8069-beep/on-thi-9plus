@@ -28,6 +28,14 @@ export const originalOf = (id) => quietly(async () => {
   return files?.length ? { ...found, files } : null;
 });
 
+// The files of another exam that stood in the same file, for an exam without files of its own. The titles of such exams differ only in their number: "Bộ 15 đề, đề 5".
+const setOf = (title) => { const [, before, after] = /^(.*đề )\d+(.*)$/i.exec(title) || []; return before && before + after; };
+export const filesOfSet = (pack) => quietly(async () => {
+  const several = setOf(pack.title) ? (await run('readonly', (about) => about.getAll())).filter(({ range }) => range.from > 1 || range.to < Infinity) : [];
+  for (const { id } of several) if (setOf((await db.get('packs', id))?.title) === setOf(pack.title)) return (await originalOf(id))?.files || null;
+  return null;
+});
+
 // Takes away the files of exams that are not here any more, and the oldest ones when there are too many.
 export const tidyOriginals = () => quietly(async () => {
   const here = new Set(await db.keys('packs'));

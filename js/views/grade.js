@@ -7,19 +7,22 @@ import { esc, figure, num, options, pageHead, toast } from '../html.js';
 import { icon } from '../icons.js';
 import { leaveTo } from '../places.js';
 import { isDaily } from '../daily.js';
+import { keyOf } from '../level.js';
+import { followOff, getOff } from '../off.js';
 import { isSolved } from '../pack.js';
 import { matchAnswers, promptFor, readReply, rightAnswer, showAnswer } from '../paper-work.js';
 import { cropPhotos } from '../crop.js';
 import { shrink } from '../photo.js';
 import { savePaper } from '../runs.js';
-import { isBlank, outOfTen, round2, scoreQuestion } from '../scoring.js';
+import { isBlank, outOfTen, scoreQuestion, totalOf } from '../scoring.js';
 
 const DRAFT = 'cham-bai';     // typed text only, so a trip to the Claude app loses nothing
 const HINTS = { choice: 'BACDADBCBDAC', truefalse: 'ĐSĐĐ ĐSĐS SĐSĐ ĐĐSS', short: '4,8; 0,88; 540; 21; 13; 2,4' };
 const PHOTO_SIDE = 2000;
 
 export async function gradeView(root, params) {
-  const packs = (await db.all('packs')).filter((p) => isSolved(p) && !isDaily(p)).sort((a, b) => b.addedAt - a.addedAt);
+  const [allPacks, off] = await Promise.all([db.all('packs'), getOff()]);
+  const packs = allPacks.filter((p) => isSolved(p) && !isDaily(p)).sort((a, b) => b.addedAt - a.addedAt);
   let draft = {};
   try { draft = JSON.parse(sessionStorage.getItem(DRAFT)) || {}; } catch { /* a broken draft is no draft */ }
   const asked = packs.find((p) => p.id === params.get('de'));
@@ -71,14 +74,14 @@ export async function gradeView(root, params) {
     const pack = packNow();
     const { items, problems } = matchAnswers(texts(), pack);
     const done = items.some((i) => !isBlank(i.question, i.answer));
-    const scored = items.map((i) => ({ ...i, ...scoreQuestion(subject, i.question, i.answer) }));
-    const sum = (key) => round2(scored.reduce((s, i) => s + i[key], 0));
+    const scored = items.map((i) => ({ ...i, ...scoreQuestion(subject, i.question, i.answer), isOff: !!pack && off.has(keyOf(pack.id, i.question.id)) }));
+    const counted = scored.filter((i) => !i.isOff);
     const total = $('#total');
     total.textContent = problems.length ? problems.join(' ') : !items.length ? 'Điền bài làm và đáp án để xem điểm.' : !done ? `Đề có ${items.length} câu. Điền bài làm của bạn để xem điểm.`
-      : `${num(outOfTen({ score: sum('points'), max: sum('max') }))} điểm, đúng ${scored.filter((i) => i.correct).length}/${items.length} câu.${isFullExam(subject, items.map((i) => i.question)) ? '' : ` Đề chưa đủ số câu của đề ${SUBJECTS[subject].name} nên điểm không tính vào tổng điểm.`}`;
+      : `${num(outOfTen(totalOf(counted)))} điểm, đúng ${counted.filter((i) => i.correct).length}/${counted.length} câu.${counted.length < items.length ? ` ${items.length - counted.length} câu không tính điểm.` : ''}${isFullExam(subject, items.map((i) => i.question)) ? '' : ` Đề chưa đủ số câu của đề ${SUBJECTS[subject].name} nên điểm không tính vào tổng điểm.`}`;
     $('#answers').innerHTML = done ? PART_ORDER.map((part) => {
       const mine = scored.filter((i) => i.question.part === part);
-      return mine.length ? `<table class="parts compare"><caption>${PARTS[part]}</caption><thead><tr><th>Câu</th><th>Bài làm</th><th>Đáp án</th><th>Điểm</th></tr></thead><tbody>${mine.map((i) => `<tr><td>${i.place}</td><td${i.correct ? '' : ' class="lost"'}>${isBlank(i.question, i.answer) ? 'bỏ trống' : esc(showAnswer(part, i.answer))}</td><td>${esc(showAnswer(part, rightAnswer(i.question)))}</td><td>${num(i.points)}/${num(i.max)}</td></tr>`).join('')}</tbody></table>` : '';
+      return mine.length ? `<table class="parts compare"><caption>${PARTS[part]}</caption><thead><tr><th>Câu</th><th>Bài làm</th><th>Đáp án</th><th>Điểm</th></tr></thead><tbody>${mine.map((i) => `<tr><td>${i.place}</td><td${i.correct ? '' : ' class="lost"'}>${isBlank(i.question, i.answer) ? 'bỏ trống' : esc(showAnswer(part, i.answer))}</td><td>${esc(showAnswer(part, rightAnswer(i.question)))}</td><td>${i.isOff ? 'không tính' : `${num(i.points)}/${num(i.max)}`}</td></tr>`).join('')}</tbody></table>` : '';
     }).join('') : '';
     return { pack, items, problems, done };
   }
@@ -158,4 +161,5 @@ export async function gradeView(root, params) {
       leaveTo(root, `#/ket-qua?id=${encodeURIComponent(attempt.id)}`);
     } catch (error) { console.error(error); button.disabled = false; toast('Chưa lưu được, có thể máy đã hết chỗ trống.', true); }
   });
+  return followOff(off, draw);
 }

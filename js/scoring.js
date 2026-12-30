@@ -26,6 +26,9 @@ export function scoreQuestion(subject, question, answer) {
   return { points, max, correct: points === max };
 }
 
+// What some answers bring together, and the most they could have brought
+export const totalOf = (answers) => ({ score: round2(answers.reduce((s, a) => s + a.points, 0)), max: round2(answers.reduce((s, a) => s + a.max, 0)) });
+
 export const outOfTen = (attempt) => (attempt.max ? round2((attempt.score / attempt.max) * 10) : 0);
 
 // A true/false question with one statement left open still needs work.
