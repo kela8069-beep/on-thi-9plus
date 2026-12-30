@@ -1,10 +1,11 @@
 import * as db from '../db.js';
-import { PARTS, PART_ORDER, REASONS, SUBJECTS, isSchool, topicName } from '../exam-format.js';
-import { ask, esc, num, options, pageHead, toast, typeset } from '../html.js';
-import { isOnlyStar, starCard } from '../card.js';
+import { PARTS, PART_ORDER, SUBJECTS, isSchool, topicName } from '../exam-format.js';
+import { ask, esc, num, pageHead, toast, typeset } from '../html.js';
+import { hasNote, isOnlyStar, noteLine, starCard } from '../card.js';
 import { localDate, showDate } from '../dates.js';
 import { LEVELS, getLevels, isSlow, showTime } from '../level.js';
 import { bindLevelFields, levelField } from '../level-field.js';
+import { bindNotes, noteField } from '../note-field.js';
 import { answerKept, answerReview, keyPicture, pointsText, questionBody } from '../question.js';
 import { bareQuestion } from '../paper-work.js';
 import { hasExtraTime } from '../exam-time.js';
@@ -32,15 +33,20 @@ export async function result(root, params) {
   const timed = list.some((a) => a.ms);
   const bare = !attempt.packId && list.some((a) => a.right !== undefined);     // a paper that is not in the app: only answers
 
+  // What the user writes down about a question that went wrong, that has a star, or that has a note from before
+  const cardToNote = (a) => { const card = cardOf.get(a.key); return card && (!isRight(a) || stars.has(a.key) || hasNote(card)) ? card : null; };
+  const lineOf = (a) => { const card = cardToNote(a); return card ? noteLine(card) || 'Chưa ghi lý do' : ''; };
+  const fieldOf = (a) => { const card = cardToNote(a); return card ? noteField(card) : ''; };
+
   const row = (a) => {
     const card = cardOf.get(a.key);
     const q = questionOf.get(a.key) || card?.question || (a.right === undefined ? null : bareQuestion(a.part, a.place, a.right));
     const level = levels[a.key] || a.level;
     const facts = [level ? LEVELS[level] : '', a.ms ? `${showTime(a.ms)}${isSlow(a) ? `, dự kiến ${showTime(a.expectedMs)}` : ''}` : ''].filter(Boolean).join('. ');
-    return `<details class="qa"><summary><b class="no ${a.points === a.max ? 'right' : 'wrong'}"><span class="sr">Câu </span>${a.no}</b><span>${PARTS[a.part]}<small>${[a.topic ? esc(topicName(attempt.subject, a.topic)) : '', facts].filter(Boolean).join('<br>')}</small></span><em>${a.points < a.max ? pointsText(a.points, a.max) : a.unsure ? 'Đúng, chưa chắc' : isSlow(a) ? 'Đúng, chậm' : 'Đúng'}</em>${a.packId || a.cardId ? starButton(a.key, stars.has(a.key)) : ''}</summary>
-      <div class="body">${q ? (bare ? '' : questionBody(q)) + answerReview(q, a.answer) : '<p>Đề này đã bị xóa.</p>'}
+    return `<details class="qa"><summary><b class="no ${a.points === a.max ? 'right' : 'wrong'}"><span class="sr">Câu </span>${a.no}</b><span>${PARTS[a.part]}<small>${[a.topic ? esc(topicName(attempt.subject, a.topic)) : '', facts].filter(Boolean).join('<br>')}</small><small data-line="${a.at}">${lineOf(a)}</small></span><em>${a.points < a.max ? pointsText(a.points, a.max) : a.unsure ? 'Đúng, chưa chắc' : isSlow(a) ? 'Đúng, chậm' : 'Đúng'}</em>${a.packId || a.cardId ? starButton(a.key, stars.has(a.key)) : ''}</summary>
+      <div class="body">${q ? (bare ? '' : questionBody(q, a.packId && a.key)) + answerReview(q, a.answer) : '<p>Đề này đã bị xóa.</p>'}
       ${bare ? `<div class="row">${card ? '<p class="hint">Đã có trong sổ lỗi sai.</p>' : `<a class="btn quiet small" href="#/them-loi?bai=${encodeURIComponent(attempt.id)}&cau=${a.at}">Chụp câu này vào sổ lỗi sai</a>`}</div>` : ''}
-      <div class="filters">${card && !isRight(a) ? `<label class="field">Lý do sai<select data-reason="${esc(a.key)}"><option value="">Chọn lý do</option>${options(Object.entries(REASONS), card.reason)}</select></label>` : ''}${q && !bare ? levelField(a.key, q, levels[a.key]) : ''}</div></div></details>`;
+      <div data-field="${a.at}">${fieldOf(a)}</div>${q && !bare ? `<div class="filters">${levelField(a.key, q, levels[a.key])}</div>` : ''}</div></details>`;
   };
 
   const score = outOfTen(attempt);
@@ -60,7 +66,7 @@ export async function result(root, params) {
   const waitingRow = (a) => {
     const q = questionOf.get(`${a.packId}/${a.questionId}`);
     return `<details class="qa"><summary><b class="no"><span class="sr">Câu </span>${a.place}</b><span>${PARTS[a.part]}<small>${esc(topicName(attempt.subject, a.topic))}</small></span><em>Chờ đáp án</em>${starButton(`${a.packId}/${a.questionId}`, stars.has(`${a.packId}/${a.questionId}`))}</summary>
-      <div class="body">${q ? `${questionBody(q)}${answerKept(q, a.answer)}${keyPicture(q)}<div class="row"><a class="btn quiet small" href="#/nhap-de?id=${encodeURIComponent(a.packId)}">Điền đáp án</a></div>` : '<p>Đề này đã bị xóa.</p>'}</div></details>`;
+      <div class="body">${q ? `${questionBody(q, `${a.packId}/${a.questionId}`)}${answerKept(q, a.answer)}${keyPicture(q)}<div class="row"><a class="btn quiet small" href="#/nhap-de?id=${encodeURIComponent(a.packId)}">Điền đáp án</a></div>` : '<p>Đề này đã bị xóa.</p>'}</div></details>`;
   };
 
   root.innerHTML = `<main class="inner">${pageHead('Kết quả', ['#/lich-su?mon=' + attempt.subject, 'Lịch sử làm đề'])}
@@ -76,7 +82,7 @@ export async function result(root, params) {
     }).join('')}</ul>` : ''}</section>
     ${bare ? '' : `<p class="hint about-star">${starIcon}<span>Bấm sao ở câu bạn thấy khó, kể cả câu đúng. App xếp câu đó lên trước và cho làm lại.</span></p>`}
     ${waiting.length ? `<section class="panel"><h2>${waiting.length} câu chờ đáp án</h2><p class="hint">Bài làm đã lưu, chưa tính điểm. Điền đáp án cho đề rồi lưu là app chấm các câu này.</p>${waiting.map(waitingRow).join('')}</section>` : ''}
-    ${review.length ? `<section class="panel"><h2>${review.length} câu cần xem lại</h2><p class="hint">${bare ? 'Đề này không có trong app. Mở từng câu và chụp câu hỏi để app nhắc bạn làm lại.' : 'Các câu này đã vào sổ lỗi sai và sẽ quay lại từ ngày mai. Chọn lý do sai để biết nên sửa thói quen nào.'}</p>${review.map(row).join('')}</section>` : list.length ? '<p class="note">Không mất điểm câu nào.</p>' : ''}
+    ${review.length ? `<section class="panel"><h2>${review.length} câu cần xem lại</h2><p class="hint">${bare ? 'Đề này không có trong app. Mở từng câu và chụp câu hỏi để app nhắc bạn làm lại.' : 'Các câu này đã vào sổ lỗi sai và sẽ quay lại từ ngày mai. Mở từng câu, ghi lý do và điều cần nhớ, lúc làm lại câu đó app hiện ghi chú cho bạn xem.'}</p>${review.map(row).join('')}</section>` : list.length ? '<p class="note">Không mất điểm câu nào.</p>' : ''}
     ${hard.length ? `<section class="panel"><h2>${hard.length} câu đúng nhưng bạn thấy khó</h2><p class="hint">Đúng đáp án chưa chắc đúng cách làm. So bài của bạn với lời giải, các câu này cũng vào sổ lỗi sai để làm lại.</p>${hard.map(row).join('')}</section>` : ''}
     ${slow.length ? `<section class="panel"><h2>${slow.length} câu đúng nhưng chậm</h2><p class="hint">Lâu hơn gấp rưỡi thời gian dự kiến. Xem lời giải để tìm cách ngắn hơn.</p>${slow.map(row).join('')}</section>` : ''}
     ${right.length ? `<section class="panel"><h2>${right.length} câu làm tốt</h2>${right.map(row).join('')}</section>` : ''}
@@ -84,30 +90,35 @@ export async function result(root, params) {
   </main>`;
   typeset(root);
   bindLevelFields(root);
+  const paintLine = (a) => { const line = root.querySelector(`[data-line="${a.at}"]`); line.innerHTML = lineOf(a); typeset(line); };
+  bindNotes(root, (card) => { cardOf.set(card.id, card); list.filter((a) => a.key === card.id).forEach(paintLine); });
   // With a star a right answer comes back for review like an unsure one. Without the star that review is not needed any more.
   bindStars(root, stars, async (key, on) => {
     const answer = list.find((a) => a.key === key);
-    const pack = answer && packs.find((p) => p.id === answer.packId);
     const card = await db.get('cards', key);
-    if (on && !card && pack && questionOf.has(key)) {
-      await db.put('cards', starCard({ packId: pack.id, sample: attempt.sample, subject: pack.subject, question: questionOf.get(key) }, localDate()));
+    const pack = on && !card && answer?.packId && await db.get('packs', answer.packId);
+    const question = pack && pack.questions.find((q) => q.id === answer.questionId);
+    if (question) {
+      await db.put('cards', starCard({ packId: pack.id, sample: attempt.sample, subject: pack.subject, question }, localDate()));
       toast('Đã gắn sao. Câu này sẽ quay lại để ôn từ ngày mai.');
     } else if (!on && card && isOnlyStar(card)) {
       await db.remove('cards', key);
       toast('Đã bỏ sao. Câu này không quay lại nữa.');
     }
+    const now = await db.get('cards', key);
+    if (now) cardOf.set(key, now); else cardOf.delete(key);
+    list.filter((a) => a.key === key).forEach((a) => {
+      const field = root.querySelector(`[data-field="${a.at}"]`);
+      if (!cardToNote(a) !== !field.innerHTML) field.innerHTML = fieldOf(a);     // what is being typed there stays
+      paintLine(a);
+    });
   });
   if (fresh && attempt.max) {
     requestAnimationFrame(() => countUp(root.querySelector('#score'), score));
     if ((best !== null && score > best) || (counts && score >= target) || allRight) setTimeout(celebrate, 900);
   }
 
-  root.addEventListener('change', async (e) => {
-    const id = e.target.dataset?.reason;
-    if (!id) return;
-    const card = await db.get('cards', id);
-    if (card) await db.put('cards', { ...card, reason: e.target.value || null, updatedAt: Date.now() });
-  });
+
   root.querySelector('#remove').addEventListener('click', async () => {
     if (!(await ask('Xóa điểm của bài này khỏi thống kê? Câu sai đã lưu vẫn được giữ.', 'Xóa bài', true))) return;
     await db.remove('attempts', attempt.id);

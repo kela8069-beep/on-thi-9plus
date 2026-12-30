@@ -14,15 +14,14 @@ import { RECENT_DAYS, averageScore, newestFirst, real } from './stats.js';
 
 // How hard an exam is, in the numbers of rateExam
 const OFFICIAL = 2.4;               // an official exam, and one whose questions are not in the app
-const FIRST = 2;                    // a subject without results starts a little easier
-const STEP = 0.3;
-const RANGE = [1.2, 3.8];
-const LIKE_OFFICIAL = [2, 2.8];
+const FIRST = 2.2;                  // a subject without results starts a little easier
+const FOR_AN_8 = 2.5;               // what helps somebody who gets 8 at an official exam, and how much more for every point above
+const PER_POINT = 0.4;
+const STEP = 0.3;                   // at most this much harder than the hardest of the last exams
+const EASIEST = 1.7;
+const LIKE_OFFICIAL = [2.2, 2.8];
 const FINAL_WEEKS = 30;             // days before the final exam in which only exams like the real one are useful
-
-// Points below the target
-const NEARLY = 0.5;                 // from here on the next exam is harder
-const WEAK = 2.5;                   // below this it is easier
+const LAST_EXAMS = 3;               // those that say how strong the user is now, each half as much as the one after it
 
 const BALANCE_DAYS = 14;
 const HALF_LIFE = 7;                // days until an exam counts half as much for the balance
@@ -35,27 +34,26 @@ const SAFE = 0.8;                   // share of the points at which a level need
 const FEW = 2;                      // points that weigh as much as what is usual
 
 // Added to the distance from the wanted level. The exam with the lowest sum is suggested.
-const COST = { download: 0.3, short: 0.3, tiny: 3, seen: 1, firstTerm: 0.4, notTaught: 3 };      // tiny: less than half an exam
+const COST = { download: 0.1, short: 0.2, tiny: 3, seen: 1, firstTerm: 0.2, notTaught: 3 };      // tiny: less than half an exam
 const WRONG_WAY = 1.5;              // times the distance: an easier exam after a good score, a harder one after a weak score
 
 const within = (value, [low, high]) => Math.min(high, Math.max(low, value));
-const sum = (list, of) => list.reduce((s, x) => s + of(x), 0);
+const sum = (list, of) => list.reduce((s, x, i) => s + of(x, i), 0);
+const round1 = (value) => Math.round(value * 10) / 10;
 const isExam = (a) => a.kind !== 'practice';
 const partsOf = (subject) => SUBJECTS[subject].parts;
 const pointsOf = (pack) => sum(pack.questions, (q) => partsOf(pack.subject)[q.part].points);
 const fullCount = (subject) => sum(PART_ORDER, (part) => partsOf(subject)[part].count);
 
-// 1 for a score close to the target, -1 for a weak one
-export const directionOf = (score, target) => (score >= target - NEARLY ? 1 : score < target - WEAK ? -1 : 0);
+// The score to expect at an official exam. What somebody loses grows with how hard the exam is, so 7,75 at a hard one is worth more than at an easy one.
+export const strengthOf = ({ score, rate }) => 10 - (10 - score) * (OFFICIAL / rate);
 
-// How hard the next exam should be. results: [{ score, rate }], the oldest first.
-// A good score at an easier exam than wanted proves nothing new, and neither does a weak one at a harder exam.
-export function nextLevel(results, target) {
-  const level = results.reduce((now, { score, rate }) => {
-    const direction = directionOf(score, target);
-    return direction > 0 ? Math.max(now, rate + STEP) : direction < 0 ? Math.min(now, rate - STEP) : rate;
-  }, FIRST);
-  return within(Math.round(level * 10) / 10, RANGE);
+// How hard the next exam should be: a little above what the user can do now, one small step at a time. results: [{ score, rate }], the oldest first.
+export function nextLevel(results) {
+  const last = results.slice(-LAST_EXAMS).reverse();
+  if (!last.length) return FIRST;
+  const strength = sum(last, (r, i) => strengthOf(r) * 0.5 ** i) / sum(last, (_, i) => 0.5 ** i);
+  return Math.max(EASIEST, round1(Math.min(FOR_AN_8 + (strength - 8) * PER_POINT, Math.max(...last.map((r) => r.rate)) + STEP)));
 }
 
 const costOfLength = (isWhole, isHalf) => (isWhole ? 0 : isHalf ? COST.short : COST.tiny);
@@ -108,9 +106,9 @@ export function suggest({ subjects, packs, attempts, store = [], levels = {}, to
     const results = exams.filter((a) => hasScore(a) && a.max >= HALF_EXAM && !hasExtraTime(a))
       .map((a) => ({ on: a.on, score: outOfTen(a), rate: rates.get(a.packId) ?? OFFICIAL, isRated: (rates.get(a.packId) ?? null) !== null }));
     const [last = null] = results;
-    const level = nextLevel([...results].reverse(), target);
+    const level = nextLevel([...results].reverse());
     const wanted = isFinal ? within(level, LIKE_OFFICIAL) : level;
-    const direction = last && !isFinal ? directionOf(last.score, target) : 0;
+    const direction = last && !isFinal ? Math.sign(round1(wanted - last.rate)) : 0;
     const distance = (rate) => { const by = (rate ?? OFFICIAL) - wanted; return Math.abs(by) * (by * direction < 0 ? WRONG_WAY : 1); };
 
     const done = new Set([...exams.map((a) => a.packId), busy]);

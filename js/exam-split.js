@@ -2,7 +2,7 @@
 // Titles are not enough, many files have none or put the next exam in the middle of a page. So this looks at the questions themselves:
 // the numbers start again, and multiple choice comes back after the true/false or short questions.
 import { plainText } from './exam-kind.js';
-import { examNumber, partByWords, sectionOf } from './paper-parts.js';
+import { examNumber, isShare, partByWords, sectionOf } from './paper-parts.js';
 
 export const KEY_START = /^(bảng\s+)?(đáp án|hướng dẫn giải|hướng dẫn chấm|lời giải)/i;
 export const QUESTION = /^c[âa]u\s*(\d{1,2})(?!\d)\s*[.:)\]([](?!\s*mỗi câu)/i;
@@ -33,7 +33,7 @@ function runsOf(rows) {
   rows.forEach(({ text }, i) => {
     const n = Number(QUESTION.exec(text)?.[1]);
     if (!n) {
-      const section = sectionOf(text);
+      const section = isShare(text, question?.words, rows[i + 1]?.text) ? null : sectionOf(text);
       if (section) { essay = section.kind === 'essay'; above.section = section; above.sectionAt = i; }
       else if (KEY_START.test(text) && text.length < 70 && !/^(đáp án|lời giải)\s*[:.]/i.test(text)) above.key ??= i;
       else if (PAPER_HEAD.test(text) || examNumber(text) !== null) { above.head ??= i; above.lastHead = i; essay = false; }

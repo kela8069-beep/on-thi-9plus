@@ -1,13 +1,19 @@
 // How one question looks: while answering, and afterwards with the right answer shown.
 import { esc, figure, num, rich } from './html.js';
-import { LEVELS } from './level.js';
+import { icon } from './icons.js';
+import { LEVELS, isByPlace } from './level.js';
 import { isBlank, normalizeShort } from './scoring.js';
 
 const LETTERS = ['A', 'B', 'C', 'D'];
 
-export function questionBody(q) {
+// The picture of a question, with a button for the case that it is wrong: see fix-question.js. key: see keyOf in level.js.
+export const askedPicture = (src, alt, key) => `<div class="asked">${figure(src, alt)}<div class="under"><span>Bấm vào ảnh để phóng to</span><button type="button" class="fix" data-fix="${esc(key)}">${icon('flag')}Báo lỗi câu này</button></div></div>`;
+
+// key: only for a question of an exam in the app.
+export function questionBody(q, key = null) {
   const table = q.table ? `<div class="scroll"><table class="data">${q.table.map((row, i) => `<tr>${row.map((c) => (i ? `<td>${rich(c)}</td>` : `<th>${rich(c)}</th>`)).join('')}</tr>`).join('')}</table></div>` : '';
-  return `<div class="stem">${rich(q.stem)}</div>${table}${q.image ? `${figure(q.image, q.inImage ? `Nội dung câu ${q.id}` : 'Hình của câu hỏi')}` : ''}`;
+  const picture = !q.image ? '' : !q.inImage ? figure(q.image, 'Hình của câu hỏi') : key ? askedPicture(q.image, `Nội dung câu ${q.id}`, key) : figure(q.image, `Nội dung câu ${q.id}`);
+  return `<div class="stem">${rich(q.stem)}</div>${table}${picture}`;
 }
 
 const radio = (name, value, checked, label) => `<label class="pick"><input type="radio" name="${name}" value="${value}"${checked ? ' checked' : ''}><span>${label}</span></label>`;
@@ -54,7 +60,7 @@ export function answerReview(q, answer) {
   } else if (q.part === 'truefalse') {
     body = `<ul class="review">${q.statements.map((s, i) => {
       const ok = !known || answer?.[i] === s.answer;
-      return `<li class="${ok ? 'right' : 'wrong'}"><b>${'abcd'[i]})</b><span>${rich(s.text)}${s.level ? `<small>${LEVELS[s.level]}</small>` : ''}</span><em>${word(s.answer)}${ok ? '' : typeof answer?.[i] === 'boolean' ? `, bạn chọn ${word(answer[i]).toLowerCase()}` : ', bạn bỏ trống'}</em></li>`;
+      return `<li class="${ok ? 'right' : 'wrong'}"><b>${'abcd'[i]})</b><span>${rich(s.text)}${s.level && !isByPlace(q) ? `<small>${LEVELS[s.level]}</small>` : ''}</span><em>${word(s.answer)}${ok ? '' : typeof answer?.[i] === 'boolean' ? `, bạn chọn ${word(answer[i]).toLowerCase()}` : ', bạn bỏ trống'}</em></li>`;
     }).join('')}</ul>`;
   } else {
     const ok = !isBlank(q, answer) && normalizeShort(answer) === normalizeShort(q.answer);

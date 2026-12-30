@@ -4,7 +4,7 @@ import { PARTS, PART_ORDER, REASONS, SUBJECTS, topicName } from '../exam-format.
 import { daysBetween, localDate, showDate } from '../dates.js';
 import { ask, askForm, esc, options, pageHead, toast, typeset } from '../html.js';
 import { chip } from '../icons.js';
-import { cardBack, cardFront, cardTitle, hasReason, isWaiting, lotsOf, saidLine, wrongAnswers, wrongOf } from '../card.js';
+import { cardBack, cardFront, cardTitle, hasNote, hasReason, isWaiting, lotsOf, noteLine, noteText, saidLine, wrongAnswers, wrongOf } from '../card.js';
 import { LEVELS, getLevels, levelOf } from '../level.js';
 import { bindLevelFields, levelField } from '../level-field.js';
 import { rankCards, reviewQueue } from '../review-queue.js';
@@ -69,6 +69,7 @@ export async function mistakes(root, params, refresh) {
     .sort((a, b) => a.on.localeCompare(b.on) || b.score - a.score).map(({ c }) => c);
   const due = reviewQueue({ cards: cards.filter(isChosen), attempts, today: day, examDate, limit, stars, levels }).now.length;
   const waiting = cards.filter(isWaiting).length;
+  const notes = cards.filter((c) => hasNote(c) && (!subject || c.subject === subject)).length;
 
   const when = (c) => {
     const on = dueDay(c, day, examDate);
@@ -79,7 +80,8 @@ export async function mistakes(root, params, refresh) {
 
   root.innerHTML = `<main class="inner">
     ${pageHead('Sổ lỗi sai', null, `<a class="btn quiet" href="${esc(`#/them-loi?${new URLSearchParams([['mon', subject], ['dang', part], ['ve', here]].filter(([, v]) => v))}`)}">Thêm câu sai</a>`)}
-    ${due ? `<section class="panel"><ul class="tasks"><li>${chip('again')}<div><h3>${due} câu cần ôn hôm nay</h3><p>Làm lại đúng lịch thì nhớ lâu hơn</p></div><a class="btn small" href="#/on-lai">Ôn ngay</a></li></ul></section>` : ''}
+    ${due || notes ? `<section class="panel"><ul class="tasks">${due ? `<li>${chip('again')}<div><h3>${due} câu cần ôn hôm nay</h3><p>Làm lại đúng lịch thì nhớ lâu hơn</p></div><a class="btn small" href="#/on-lai">Ôn ngay</a></li>` : ''}
+      ${notes ? `<li>${chip('pencil')}<div><h3>${notes} ghi chú</h3><p>Đọc lại những điều cần nhớ</p></div><a class="btn quiet small" href="#/ghi-chu${subject ? `?mon=${subject}` : ''}">Xem</a></li>` : ''}</ul></section>` : ''}
     ${cards.length ? `<nav class="tabs split" aria-label="Dạng câu">${PART_ORDER.map((p) => `<a href="${esc(linkTo({ dang: p, ...(view === 'chua' && { xem: '' }) }))}"${p === part ? ' aria-current="true"' : ''}><span>${PARTS[p]}</span> <span>(${book[p].het.length})</span></a>`).join('')}</nav>
     <nav class="row views" aria-label="Lý do sai">${Object.entries(VIEWS).map(([id, name]) => `<a class="btn quiet small" href="${esc(linkTo({ xem: id, ...(id !== view && { 'ly-do': '' }) }))}"${id === view ? ' aria-current="true"' : ''}>${name} (${inView[id].length})</a>`).join('')}</nav>
     <form id="filter" class="filters${isFiltered ? ' all' : ''}"><input type="hidden" name="dang" value="${part}"><input type="hidden" name="xem" value="${view}">
@@ -107,18 +109,20 @@ export async function mistakes(root, params, refresh) {
   const draw = () => {
     if (!shown.length) { list.innerHTML = cards.length ? `<p class="hint">${nothing()}</p>` : ''; return; }
     list.innerHTML = shown.slice(0, visible).map((c) => `<details class="qa"><summary>${chip(c.subject)}
-      <span>${cardTitle(c)}<small>${SUBJECTS[c.subject].name}, ${esc(topicName(c.subject, c.topic))}<br>${levelOfCard(c) ? `${LEVELS[levelOfCard(c)]}. ` : ''}${c.reason ? esc(REASONS[c.reason] || '') : hasReason(c) ? 'Đã ghi chú' : 'Chưa ghi lý do'}${isWaiting(c) ? '. Chưa có đáp án' : ''}</small></span><em>${when(c)}</em>${starButton(c.id, stars.has(c.id))}</summary>
+      <span>${cardTitle(c)}<small>${SUBJECTS[c.subject].name}, ${esc(topicName(c.subject, c.topic))}<br>${levelOfCard(c) ? `${LEVELS[levelOfCard(c)]}. ` : ''}${noteLine(c) || 'Chưa ghi lý do'}${isWaiting(c) ? '. Chưa có đáp án' : ''}</small></span><em>${when(c)}</em>${starButton(c.id, stars.has(c.id))}</summary>
       <div class="body" data-card="${esc(c.id)}"></div></details>`).join('')
       + (shown.length > visible ? `<button class="btn quiet" id="more">Xem thêm ${Math.min(PAGE, shown.length - visible)} câu</button>` : '');
     typeset(list);
     list.querySelector('#more')?.addEventListener('click', () => { visible += PAGE; draw(); });
     // Filled on opening, so a long list of photos stays light.
-    list.querySelectorAll('details').forEach((d) => d.addEventListener('toggle', () => {
+    list.querySelectorAll('details').forEach((d) => d.addEventListener('toggle', async () => {
       const body = d.querySelector('.body');
       if (!d.open || body.innerHTML) return;
-      const card = shown.find((c) => c.id === body.dataset.card);
+      // Read again, its picture may have been replaced meanwhile.
+      const card = await db.get('cards', body.dataset.card);
+      if (!card || body.innerHTML) return;
       const wrong = wrongOf(card, found);
-      body.innerHTML = `${cardFront(card)}${saidLine(card, wrong)}<details class="answer"><summary>Xem đáp án</summary>${cardBack(card, wrong)}</details>${card.question ? levelField(card.id, card.question, levels[card.id]) : ''}
+      body.innerHTML = `${hasNote(card) ? `<div class="my-note"><h3>Ghi chú của bạn</h3>${noteText(card)}</div>` : ''}${cardFront(card)}${saidLine(card, wrong)}<details class="answer"><summary>Xem đáp án</summary>${cardBack(card, wrong)}</details>${card.question ? levelField(card.id, card.question, levels[card.id]) : ''}
         <div class="row"><a class="btn quiet" href="#/them-loi?id=${encodeURIComponent(card.id)}&ve=${encodeURIComponent(here)}">${hasReason(card) ? 'Sửa' : 'Ghi lý do'}</a><button class="btn text" data-remove>Xóa</button></div>`;
       typeset(body);
       body.querySelector('[data-remove]').addEventListener('click', async () => {

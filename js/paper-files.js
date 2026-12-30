@@ -7,6 +7,11 @@ import { readTextPages } from './paper-pages.js';
 import { findHeads, withHeads } from './question-lines.js';
 import { guessSubject } from './subject-guess.js';
 
+export const DOCS = 'application/pdf,.pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.doc';
+export const OLD_WORD = 'File .doc đời cũ hoặc file Word có mật khẩu thì app chưa đọc được. Hãy mở file đó, lưu lại thành .docx hoặc PDF rồi chọn lại.';
+// What to tell the user when a file could not be read. other: when nothing is known about it.
+export const whyNot = (error, other) => (error?.name === 'OldWord' ? OLD_WORD : error?.name === 'PasswordException' ? 'File PDF này có mật khẩu nên app không mở được.' : navigator.onLine ? other : 'Lần đầu đọc file cần có mạng. Hãy thử lại khi có mạng.');
+
 const KEY_NAME = /\b(dap an|loi giai|huong dan (giai|cham)|hdg|hdc|giai chi tiet|viet tay|bvt|key)\b/;      // bvt: bản viết tay
 const BOTH = /\bde\b.*\b(va|kem|co|\+)\s+(dap an|loi giai|da)\b/;
 

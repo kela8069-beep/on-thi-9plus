@@ -7,6 +7,7 @@ import { runView } from './views/run.js';
 import { result } from './views/result.js';
 import { mistakes } from './views/mistakes.js';
 import { mistakeForm } from './views/mistake-form.js';
+import { notesView } from './views/notes.js';
 import { review } from './views/review.js';
 import { topics } from './views/topics.js';
 import { paper } from './views/paper.js';
@@ -21,13 +22,15 @@ import { publishView } from './views/publish.js';
 import { syncDaily } from './daily.js';
 import { settings } from './views/settings.js';
 import { addressOf, dataChanged, leavePlace, newPlace, restore, takePlace } from './places.js';
+import { fixQuestion } from './fix-question.js';
+import { repairExams } from './repair.js';
 import { ERRORS, syncView } from './views/sync.js';
 import { startSync, watchStatus } from './sync.js';
 
 // path: [screen, tab it belongs to]
 const ROUTES = {
   '': [today, ''], luyen: [practice, 'luyen'], lam: [runView, 'luyen'], 'ket-qua': [result, 'luyen'], 'diem-giay': [paper, 'luyen'], 'cham-bai': [gradeView, 'luyen'], 'lich-su': [historyView, 'luyen'], 'nhap-de': [importView, 'luyen'], 'de-moi': [newsView, 'luyen'], 'kho-de': [storeView, 'luyen'], 'chon-cau': [pickView, 'luyen'],
-  'loi-sai': [mistakes, 'loi-sai'], 'them-loi': [mistakeForm, 'loi-sai'], 'on-lai': [review, 'loi-sai'],
+  'loi-sai': [mistakes, 'loi-sai'], 'them-loi': [mistakeForm, 'loi-sai'], 'on-lai': [review, 'loi-sai'], 'ghi-chu': [notesView, 'loi-sai'],
   'chuyen-de': [topics, 'chuyen-de'], 'tien-bo': [progress, ''], 'cai-dat': [settings, 'cai-dat'], 'dong-bo': [syncView, 'cai-dat'], 'dua-de': [publishView, 'cai-dat'],
 };
 
@@ -97,8 +100,12 @@ history.scrollRestoration = 'manual';
 // "Hủy" and other links inside a screen: whoever leaves a form that way is done with it.
 document.addEventListener('click', (e) => { const link = e.target.closest('#app a[data-cancel]'); if (link) current.screen.dataset.done = link.getAttribute('href'); });
 
-// Every zoomable picture, on any screen.
-document.addEventListener('click', (e) => e.target.closest('.zoom')?.classList.toggle('big'));
+// Every zoomable picture, and every question whose picture is reported as wrong, on any screen.
+document.addEventListener('click', (e) => {
+  e.target.closest('.zoom')?.classList.toggle('big');
+  const button = e.target.closest('[data-fix]');
+  if (button) fixQuestion(button.dataset.fix);
+});
 
 addEventListener('hashchange', () => show());
 // A phone keeps the app in memory, so the home page is redrawn on coming back: a new day, new papers.
@@ -106,6 +113,8 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden && /^#?\/?$/.test(location.hash) && Date.now() - shownAt > 30 * 60000) show({ keepScroll: true });
 });
 addEventListener('unhandledrejection', (e) => { console.error(e.reason); toast('Có lỗi khi lưu dữ liệu. Hãy tải lại trang.', true); });
+// After records changed in the background: a page that only lists them is drawn again.
+const showLists = () => { if (/^#?\/?(luyen|lich-su|loi-sai|chuyen-de|tien-bo|\?|$)/.test(location.hash)) show({ keepScroll: true }); };
 show();
 loadMath();
 Promise.all([addBuiltIn(), syncDaily()]).then((added) => {
@@ -118,8 +127,14 @@ Promise.all([addBuiltIn(), syncDaily()]).then((added) => {
     stopSaying();
     toast(`Đồng bộ đang dừng. ${ERRORS[error]}`, true);
   });
-  return startSync(() => { dataChanged(); if (/^#?\/?(luyen|lich-su|loi-sai|chuyen-de|tien-bo|\?|$)/.test(location.hash)) show({ keepScroll: true }); });
-}).catch((e) => console.warn('Sync did not start:', e.message));
+  return startSync(() => { dataChanged(); showLists(); });
+}).catch((e) => console.warn('Sync did not start:', e.message)).then(repairExams).then(({ pictures, hasNewLevels }) => {
+  if (pictures.length || hasNewLevels) dataChanged();
+  if (hasNewLevels) showLists();
+  if (!pictures.length) return;
+  const count = pictures.reduce((sum, r) => sum + r.count, 0);
+  toast(`Đã thay ảnh ${count} câu bị cắt thiếu trong ${pictures.length > 1 ? `${pictures.length} đề lấy từ Kho đề` : `đề ${pictures[0].title}`}.`);
+}).catch((e) => console.warn('The exams were not compared with the store:', e.message));
 
 navigator.storage?.persist?.();     // asks the browser not to clear the data when space runs low
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch((e) => console.warn('Offline mode is off:', e.message));

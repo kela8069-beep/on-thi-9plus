@@ -8,6 +8,7 @@ import { isDaily } from './daily.js';
 import { SUBJECTS, isSchool } from './exam-format.js';
 import { SyncError, blobSha, findRepo, gitHub } from './git-hub.js';
 import { checkPack } from './pack.js';
+import { repairExam } from './repair.js';
 import { gradeWaiting } from './runs.js';
 import { isStar, isStarId } from './star.js';
 import { storeList } from './store.js';
@@ -157,6 +158,7 @@ async function exchange(git, isDirty) {
       known.missing = known.missing.filter((k) => k !== key);
       await db.commit({ put: { packs: [{ ...pack, addedAt: file.addedAt || at, updatedAt: at }], settings: [saveBase(known)] } }, { quiet: true });
       changed = true;
+      await repairExam(pack.id).catch(() => null);
     } catch (error) {
       if (error instanceof SyncError && error.code !== 'missing') throw error;
       console.warn(`Exam ${idOf(key)} was not copied:`, error.message);

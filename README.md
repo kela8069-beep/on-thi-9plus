@@ -4,14 +4,16 @@ Web app ôn thi tốt nghiệp THPT bốn môn Toán, Lý, Hóa, Sinh. HTML, CSS
 
 - `js/exam-format.js`: cấu trúc đề, thang điểm, danh sách chuyên đề
 - `js/scoring.js`, `schedule.js`, `stats.js`: chấm điểm, lịch ôn, thống kê
-- `js/suggest.js`, `js/views/next-exams.js`: mục Đề nên làm ở trang Hôm nay. Môn ít làm đề trong hai tuần lên trước, mức khó của đề sau tính từ điểm các đề trước, kèm một chuyên đề cần luyện
-- `js/level.js`: mức độ khó, thời gian dự kiến, cách xếp hạng đề
+- `js/suggest.js`, `js/views/next-exams.js`: mục Đề nên làm ở trang Hôm nay. Môn ít làm đề trong hai tuần lên trước, kèm một chuyên đề cần luyện. Sức làm bài tính từ điểm và độ khó của ba đề gần nhất (7,75 ở đề 9+ hơn 7,75 ở đề 7+), đề sau khó hơn sức đó một chút và không vượt đề khó nhất vừa làm quá một bậc nhỏ
+- `js/level.js`: mức độ khó, thời gian dự kiến, cách xếp hạng đề: số điểm trên thang 10 mà người ở mức 8 thường mất ở đề đó. `js/level-guess.js`: đoán mức của câu từ nội dung câu hỏi. Số thứ tự câu chỉ dùng khi câu là ảnh không đọc được chữ, và không bao giờ dùng để xếp các ý Đúng/Sai
 - `js/rank.js`: độ khó của từng câu với riêng người dùng, từ 0 đến 1, tính từ chuyên đề, dạng câu và mức hay sai, các lần làm câu đó, thời gian làm và dấu sao. Dùng cho danh sách câu khó, thứ tự ôn lại và cách chọn câu luyện
 - `js/star.js`: dấu sao người dùng gắn cho câu khó, mỗi sao là một dòng cài đặt `star/<mã câu>` nên đồng bộ và sao lưu được
 - `js/views/`: mỗi màn hình một tệp. Sổ lỗi sai (`mistakes.js`, `#/loi-sai`) chia theo dạng câu (`dang`), trong mỗi dạng chia câu chưa ghi và đã ghi lý do (`xem`). Nút "Xóa nhiều câu" xóa theo từng đợt đã thêm: cùng ngày, cùng môn, cùng đề hoặc file (`lotsOf` trong `js/card.js`)
+- `js/note-field.js`: lý do sai, ghi chú và ảnh của một câu, tự lưu khi gõ. Ghi ngay ở trang kết quả hoặc sau khi ôn lại, hiện trên đầu câu khi làm lại (thi thử thì không). `js/views/notes.js`: mọi ghi chú theo môn và chuyên đề ở `#/ghi-chu`
+- "Báo lỗi câu này": `js/fix-question.js` mở khung chọn, `js/question-again.js` tìm lại câu trong file gốc và cắt lại, `js/pictures.js` thay ảnh ở đề, sổ lỗi sai và bài đang làm. File gốc của đề tự nhập nằm trên máy đó (`js/originals.js`, `js/own-db.js`), không vào sao lưu và đồng bộ
 - `de-tu-soan/`: đề do Claude soạn, tự thêm vào app một lần (`js/built-in.js`). Mỗi đề có tệp `tests/*.check.js` tính lại đáp án
 - `de-chung/`: đề chủ app chia sẻ công khai, ai mở app cũng tự có. Chép tệp từ nút Chia sẻ vào đây (đổi đuôi thành .json), thêm dòng `{ "id", "path" }` vào `danh-sach.json` rồi đẩy lên
-- `kho-de/`: kho đề công khai ở `#/kho-de`, chỉ tải khi người dùng bấm Thêm (`js/store.js`). Tệp đặt tên `<id>.json`, mỗi đề một dòng trong `danh-sach.json`. Đáp án do Claude giải, riêng `hoa-tinh-hoa-01` lấy từ bản viết tay của thầy
+- `kho-de/`: kho đề công khai ở `#/kho-de`, chỉ tải khi người dùng bấm Thêm (`js/store.js`). Tệp đặt tên `<id>.json`, mỗi đề một dòng trong `danh-sach.json`. Đáp án do Claude giải, riêng `hoa-tinh-hoa-01` lấy từ bản viết tay của thầy. Trong `danh-sach.json`, `rev` tăng một mỗi lần sửa ảnh của đề (tệp đề ghi cùng số), `levels` là mức của từng câu (câu Đúng/Sai bốn số), `rating` là mức của đề. Máy đã thêm đề tự nhận ảnh và mức mới (`js/repair.js`)
 - `js/paper-source.js`: đọc nơi ra đề từ tên đề, tô đậm nơi nằm trong danh sách `closePlaces` (người dùng sửa được), gộp các trang cùng đăng một đề
 - `js/subject-guess.js`, `js/move-exam.js`: nhận môn của đề từ nội dung câu hỏi; chuyển đề đã lưu sang môn khác, kèm bài làm và câu sai của đề đó
 - `js/run-clock.js`: đồng hồ làm bài, chỉ chạy khi bài đang mở trước mặt
@@ -60,7 +62,7 @@ Trong app, mỗi đề là một gói JSON theo định dạng dưới đây. Đ
 
 - Đề: `format` (`on-thi-9plus/1`), `id`, `subject` (`toan`, `ly`, `hoa`, `sinh`, `su`, `dia`, `ktpl`, `tin`, `cn`), `title`, `source`, `questions`
 - Mọi câu: `id`, `part`, `topic` (mã trong `exam-format.js`), `stem`, và nếu có `explain`, `table`, `image` (data URL), `origin` (`goc` hoặc `ai`)
-- Độ khó: `level` từ 1 đến 4, app hiện là Cơ bản, 7+, 8+, 9+ (nhận biết, thông hiểu, vận dụng, vận dụng cao), `hard` là một dòng nói khó ở đâu. Câu `truefalse` đặt `level` ở từng ý. Đề chỉ được xếp hạng khi mọi câu đều có mức
+- Độ khó: `level` từ 1 đến 4, app hiện là Cơ bản, 7+, 8+, 9+ (nhận biết, thông hiểu, vận dụng, vận dụng cao), `hard` là một dòng nói khó ở đâu. Câu `truefalse` đặt `level` ở từng ý. `guessed`: mức do app đoán, `byWords`: đoán từ nội dung. Đề chỉ được xếp hạng khi mọi câu đều có mức
 - `choice`: `options` gồm 4 phương án, `answer` là `A` đến `D`
 - `truefalse`: `statements` gồm 4 ý `{ "text", "answer": true/false, "level" }`
 - `short`: `answer` là chuỗi, ví dụ `"0,71"`

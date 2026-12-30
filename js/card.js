@@ -4,7 +4,7 @@
 // reason, note, noteImages: why it went wrong.
 import { cleanText } from './clean-text.js';
 import { newId } from './db.js';
-import { PARTS } from './exam-format.js';
+import { PARTS, REASONS } from './exam-format.js';
 import { esc, figure, rich } from './html.js';
 import { keyOf, levelOf } from './level.js';
 import { rightAnswer, showAnswer } from './paper-work.js';
@@ -45,7 +45,8 @@ export function lotsOf(cards, titles = new Map()) {
 
 // Added by the user and still without an answer.
 export const isWaiting = (card) => !card.question && !card.answer && !card.answerImage;
-export const hasReason = (card) => !!(card.reason || card.note || card.noteImages?.length);
+export const hasNote = (card) => !!(card.note || card.noteImages?.length);
+export const hasReason = (card) => !!card.reason || hasNote(card);
 // Older notes were saved as they were pasted, so the text is repaired when shown too.
 const text = (value) => rich(cleanText(value));
 
@@ -62,20 +63,24 @@ export const saidLine = (card, answer) => {
   return said ? `<p class="said">Bạn đã trả lời: <strong>${rich(said)}</strong></p>` : '';
 };
 
-export const cardFront = (card) => (card.question ? questionBody(card.question)
+export const cardFront = (card) => (card.question ? questionBody(card.question, card.packId && card.id)
   : `${card.text ? `<div class="stem">${text(card.text)}</div>` : ''}${card.image ? `${figure(card.image, 'Ảnh câu hỏi')}` : ''}`);
 
-export const cardBack = (card, answer) => `${card.question ? answerReview(card.question, answer)
-  : `<div class="explain"><h3>Đáp án</h3>${isWaiting(card) ? '<p>Câu này chưa có đáp án. Vào Lỗi sai, bấm Sửa để điền.</p>' : ''}${card.answer ? `<p>${text(card.answer)}</p>` : ''}${card.answerImage ? figure(card.answerImage, 'Ảnh đáp án') : ''}</div>`}
-  ${card.note || card.noteImages?.length ? `<div class="explain"><h3>Lý do sai bạn đã ghi</h3>${card.note ? `<p>${text(card.note)}</p>` : ''}${(card.noteImages || []).map((src) => figure(src, 'Ảnh kèm lý do sai')).join('')}</div>` : ''}`;
+export const cardBack = (card, answer) => (card.question ? answerReview(card.question, answer)
+  : `<div class="explain"><h3>Đáp án</h3>${isWaiting(card) ? '<p>Câu này chưa có đáp án. Vào Lỗi sai, bấm Sửa để điền.</p>' : ''}${card.answer ? `<p>${text(card.answer)}</p>` : ''}${card.answerImage ? figure(card.answerImage, 'Ảnh đáp án') : ''}</div>`);
+// What the user wrote down about it: the reason, the words and the pictures.
+export const noteText = (card) => `${REASONS[card.reason] ? `<p class="why">${REASONS[card.reason]}</p>` : ''}${card.note ? `<p>${text(card.note)}</p>` : ''}${(card.noteImages || []).map((src) => figure(src, 'Ảnh kèm ghi chú')).join('')}`;
 
 // "short-3" is how the exams of the store count, "25" the ones the user imported.
 const placeOf = ({ id }) => { const [, part, n] = /^(choice|truefalse|short)-(\d+)$/.exec(id) || []; return part ? `${PARTS[part]} câu ${n}` : `Câu ${id}`; };
 
-// HTML for a list. A long question is cut short, but never inside a formula.
-export const cardTitle = (card) => {
-  const text = cleanText(card.question?.stem || card.text || '').replace(/\$\$/g, '$').replace(/\s+/g, ' ').trim();
-  let end = 90;
-  if (text.slice(0, end).split('$').length % 2 === 0) end = text.indexOf('$', end) + 1 || end;
-  return text ? rich(text.length > end ? `${text.slice(0, end)}…` : text) : card.question?.inImage ? `${esc(placeOf(card.question))}` : 'Câu hỏi bằng ảnh';
-};
+// HTML of a text for a list: one line that is cut short, but never inside a formula.
+const IN_A_LIST = 90;
+function inShort(value) {
+  const line = cleanText(value).replace(/\$\$/g, '$').replace(/\s+/g, ' ').trim();
+  const end = line.slice(0, IN_A_LIST).split('$').length % 2 === 0 ? line.indexOf('$', IN_A_LIST) + 1 || IN_A_LIST : IN_A_LIST;
+  return rich(line.length > end ? `${line.slice(0, end)}…` : line);
+}
+export const cardTitle = (card) => inShort(card.question?.stem || card.text) || (card.question?.inImage ? esc(placeOf(card.question)) : 'Câu hỏi bằng ảnh');
+// The reason and the beginning of the note. Empty when nothing is written down.
+export const noteLine = (card) => [REASONS[card.reason] || '', card.note ? inShort(card.note) : hasNote(card) ? 'có ảnh ghi chú' : ''].filter(Boolean).join(': ');

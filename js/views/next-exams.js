@@ -9,25 +9,25 @@ import { LEVELS, ratingName } from '../level.js';
 import { rankFor } from '../rank.js';
 import { startExam, startPractice } from '../runs.js';
 import { storeList, takeExam } from '../store.js';
-import { directionOf, suggest } from '../suggest.js';
+import { suggest } from '../suggest.js';
 
 const QUESTIONS = { drill: 10, mixed: 20 };
-const ABOUT_EQUAL = 0.25;       // two exams this close count as equally hard
+const ABOUT_EQUAL = 0.15;       // two exams this close count as equally hard
+const WEAK = 6.5;               // below this score a topic helps more than the next exam
 const picked = new Map();       // subject -> the exam the user went on to with "Đề khác", until the app is closed
 
 const daysAgo = (n) => (n <= 0 ? 'hôm nay' : n === 1 ? 'hôm qua' : `${n} ngày trước`);
 
 // What the last score means for the next exam. Says only what is true of the exam that is offered.
-function reason({ next: { rate }, last, isFinal, isNew, weak, hasHarder }, { today, target }) {
+function reason({ next: { rate }, last, wanted, isFinal, isNew, weak, hasHarder }, { today }) {
   if (isFinal && rate !== null && ratingName(rate) === '8+') return 'Sát ngày thi nên làm đề ngang đề thật.';
   if (!last) return isNew ? 'Đề đầu tiên của môn này, để app biết sức của bạn.' : 'Làm đúng giờ chuẩn để app biết sức của bạn.';
-  const got = `Đề làm ${daysAgo(daysBetween(last.on, today))} được ${num(last.score)}`;
+  const got = `Đề làm ${daysAgo(daysBetween(last.on, today))}${last.isRated ? ` (mức ${ratingName(last.rate)})` : ''} được ${num(last.score)}`;
   if (rate === null || !last.isRated) return `${got}.`;
   const more = Math.round((rate - last.rate) * 10) / 10;
-  const direction = directionOf(last.score, target);
-  if (direction > 0 && !hasHarder) return `${got}. Chưa có đề khó hơn để làm tiếp.`;
-  if (direction < 0 && more >= 0) return `${got}.${weak ? ' Nên luyện chuyên đề trước khi làm đề này.' : ''}`;
-  return `${got}, đề này ${!more || (!direction && Math.abs(more) <= ABOUT_EQUAL) ? 'khó tương đương' : more > 0 ? 'khó hơn' : 'dễ hơn'}.`;
+  if (wanted - last.rate > ABOUT_EQUAL && !hasHarder) return `${got}. Chưa có đề khó hơn để làm tiếp.`;
+  if (last.score < WEAK && more >= 0) return `${got}.${weak ? ' Nên luyện chuyên đề trước khi làm đề này.' : ''}`;
+  return `${got}. Đề này ${Math.abs(more) <= ABOUT_EQUAL ? 'khó tương đương' : more > 0 ? 'khó hơn một chút để lên dần' : 'dễ hơn cho vừa sức'}.`;
 }
 
 // data: { packs, attempts, cards, stars, levels, today, target, examDate, subjects, run, store }. store: the list of the exam store as it was last seen.
@@ -60,9 +60,9 @@ export async function nextExams(box, data) {
     const counts = subjects.map((id) => [id, at(id).recent]);
     const about = [
       subjects.length > 1 && counts.some(([, n]) => n) && `Hai tuần qua: ${counts.map(([id, n]) => `${SUBJECTS[id].name} ${n} đề`).join(', ')}.`,
-      `${subjects.length > 1 ? 'Môn làm ít hoặc còn xa mục tiêu xếp trước, đ' : 'Đ'}iểm càng cao thì đề sau càng khó.`,
+      `${subjects.length > 1 ? 'Môn làm ít hoặc còn xa mục tiêu xếp trước. ' : ''}Đề sau khó hơn sức hiện tại một chút, điểm lên thì đề khó dần lên.`,
     ].filter(Boolean).join(' ');
-    box.innerHTML = `<h2>Đề nên làm</h2><p class="hint">${about}</p><ul class="tasks next">${list.map(row).join('')}</ul>`;
+    box.innerHTML = `<h2>Đề nên làm</h2><p class="hint">${about}</p><ul class="tasks suggested">${list.map(row).join('')}</ul>`;
   }
   draw();
 

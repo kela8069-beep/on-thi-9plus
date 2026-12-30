@@ -27,10 +27,12 @@ import { guessLevel, guessLevelAlone } from '../js/level-guess.js';
 import { SHOW, readChoices, readShorts, readTrueFalse, showTrueFalse } from '../js/answer-key.js';
 import { paperKind } from '../js/news.js';
 import { DEFAULT_PLACES, byInterest, isTestSeason, isTrusted, joinCopies, placeOf } from '../js/paper-source.js';
-import { areCollected, areMixed, collectedParts, examFilter, examNumber, findMissed, fitParts, lostNumbers, partByHeading, partByWords, partOfHeading, planParts, sectionOf, wholeParts } from '../js/paper-parts.js';
+import { areCollected, areMixed, collectedParts, examFilter, examNumber, findMissed, fitParts, goesOn, isCutShort, isEndedEarly, isShare, lostNumbers, partByHeading, partByWords, partOfHeading, planParts, sectionOf, wholeParts } from '../js/paper-parts.js';
 import { guessTopic } from '../js/topic-guess.js';
 import { checkPack, isSolved } from '../js/pack.js';
-import { expectedMs, isSlow, ownLevel, rateExam, showTime, splitByLevel } from '../js/level.js';
+import { expectedMs, isSlow, levelsOf, ownLevel, rateExam, readLevels, relevel, showTime, splitByLevel } from '../js/level.js';
+import { withPicture } from '../js/pictures.js';
+import { alike } from '../js/question-again.js';
 import { drawQuestions, pickQuestions } from '../js/runs.js';
 import { countOn, openClock, stopwatch, timeTaken } from '../js/run-clock.js';
 import { looksMisfiled, moveWork } from '../js/move-exam.js';
@@ -48,7 +50,7 @@ import { cutSolutions, gapAbove, kindOf, linesOf, readKeyFile, readPaper } from 
 import { takeMarkedOptions } from '../js/marked-options.js';
 import { rankFor, troubleOf } from '../js/rank.js';
 import { averageScore, lossesByLevel, lossesByTopic } from '../js/stats.js';
-import { nextLevel, suggest } from '../js/suggest.js';
+import { nextLevel, strengthOf, suggest } from '../js/suggest.js';
 
 const lines = [];
 let failed = 0;
@@ -130,17 +132,24 @@ const usual = rateExam(exam([8, 4, 0, 0], [5, 6, 4, 1], [0, 2, 3, 1]));
 const tough = rateExam(exam([6, 4, 2, 0], [3, 4, 5, 4], [0, 0, 3, 3]));
 is('ratings', [easy.name, usual.name, tough.name], ['7+', '8+', '9+']);
 is('hard points', usual.hardPoints, 3.25);
+{
+  const questions = [{ id: '1', part: 'choice', guessed: true, level: 1 }, { id: '2', part: 'truefalse', guessed: true, level: null, statements: [1, 2, 2, 4].map((l) => ({ answer: true, level: l })) }, { id: '3', part: 'short', level: 3 }];
+  const better = (digits) => questions.map((q) => relevel(q, readLevels(questions, digits)));
+  is('a guess by the place says nothing about the statements', [levelsOf(questions[1]), ownLevel(questions[1])], [[2, 2, 2, 2], 2]);
+  is('levels from the list of the store, but not for what the user chose', [better('312142').map(levelsOf), better('312142').map(ownLevel)], [[[3], [1, 2, 1, 4], [3]], [3, 4, 3]]);
+  is('levels for another version of the exam', [better('31214').map(ownLevel), better('').map(ownLevel)], [[1, 2, 3], [1, 2, 3]]);
+}
 is('unleveled exam has no rating', rateExam({ id: 'e', subject: 'toan', questions: [{ id: '1', part: 'choice' }] }), null);
 lines.push(`     ${JSON.stringify([easy, usual, tough])}`);
 
 // What to do next: the level follows the scores, and no subject falls behind
 {
-  const level = (...results) => nextLevel(results.map(([score, rate]) => ({ score, rate })), 9);
-  is('next level: start, up, the same, down', [level(), level([8.5, 2.4]), level([8.25, 2.4]), level([6.25, 1.8])], [2, 2.7, 2.4, 1.5]);
-  is('next level: step by step', [level([9, 2.4], [9, 2.7]), level([9, 2.4], [9, 2.7], [6, 3])], [3, 2.7]);
-  is('next level: a good score at an easy exam and a weak one at a hard exam change nothing', [level([8, 3], [9.5, 2]), level([8, 2], [4, 3.2])], [3, 2]);
-  is('next level: a hard exam done well moves on at once', level([9, 3.2]), 3.5);
-  is('next level: has a floor and a top', [level([3, 1.3]), level([10, 3.8])], [1.2, 3.8]);
+  const level = (...results) => nextLevel(results.map(([score, rate]) => ({ score, rate })));
+  is('the same score is worth more at a harder exam', [strengthOf({ score: 7.75, rate: 2.4 }), strengthOf({ score: 7.75, rate: 3 })], [7.75, 8.2]);
+  is('next level: start, up, the same, down', [level(), level([8.75, 2.4]), level([8, 2.5]), level([7.75, 3]), level([6, 2.4])], [2.2, 2.7, 2.5, 2.6, 1.7]);
+  is('next level: up in small steps', [level([10, 1.8]), level([10, 1.8], [10, 2.1]), level([9, 2.4], [9, 2.7])], [2.1, 2.4, 2.9]);
+  is('next level: one bad day does not undo everything', level([9, 2.4], [9, 2.7], [6, 3]), 2.4);
+  is('next level: never easier than the easiest exams there are', level([3, 1.7]), 1.7);
 
   const made = { easy: [[10, 2, 0, 0], [8, 6, 2, 0], [3, 3, 0, 0]], usual: [[8, 4, 0, 0], [5, 6, 4, 1], [0, 2, 3, 1]], tough: [[6, 4, 2, 0], [3, 4, 5, 4], [0, 0, 3, 3]] };
   const paper = (id, kind, more = {}) => ({ ...exam(...made[kind]), id, title: id, addedAt: 1, ...more });
@@ -269,7 +278,7 @@ is('trusted places chosen by the user', ['Sở Phú Thọ', 'sở', 'Lê Xoay', 
 is('a school number is not a Sở', ['Đề Kiểm Tra Cuối Học Kì 1 Toán 12 Năm 2026 – 2027 Trường THPT Quế Võ Số 2', 'Đề kiểm tra giữa học kì 1 môn Sinh học lớp 12 THPT Số 1 Ngô Gia Tự năm 2026 - 2027'].map((t) => isTrusted(placeOf(t), 'Sở')), [false, false]);
 is('two ways to write one city', placeOf('Đề cuối học kỳ 1 Toán 12 sở GD&ĐT TPHCM'), 'so ho chi minh');
 const store = await (await fetch('../kho-de/danh-sach.json')).json();
-is('exam store list', [new Set(store.map((e) => e.id)).size === store.length, store.every((e) => SUBJECTS[e.subject] && e.title && e.count > 0 && e.bytes > 0)], [true, true]);
+is('exam store list', [new Set(store.map((e) => e.id)).size === store.length, store.every((e) => SUBJECTS[e.subject] && e.title && e.count > 0 && e.bytes > 0), store.every((e) => !e.levels || /^[1-4]+$/.test(e.levels))], [true, true, true]);
 const copies = joinCopies(PAPERS.slice(0, 5).map((title, i) => ({ subject: 'toan', title, url: `u${i}`, date: `2026-12-2${i}`, host: `h${i}` })));
 is('copies of one exam are joined', copies.map((c) => [c.url, c.hosts.length, c.term]), [['u4', 1, 'thu'], ['u3', 1, 'ck1'], ['u2', 1, 'thu'], ['u1', 2, 'ck1']]);
 is('exams of interest first', [...copies].sort(byInterest).map((c) => c.url), ['u1', 'u4', 'u2', 'u3']);
@@ -409,11 +418,30 @@ is('pasted text: signs', cleanText('𝑥² \uf0ae 𝟐, H₂O\u200b\u00a0ﬁ \\(
 is('a note or a picture is a reason too', [{}, { reason: 'doc-au' }, { note: 'x' }, { noteImages: ['a'] }].map(hasReason), [false, true, true, true]);
 is('last wrong answer of a question', wrongOf({ id: 'p/1' }, wrongAnswers([{ finishedAt: 2, answers: [{ packId: 'p', questionId: '1', points: 0, max: 1, answer: 'B' }] }, { finishedAt: 1, answers: [{ packId: 'p', questionId: '1', points: 0, max: 1, answer: 'C' }] }])), 'B');
 is('crop frame stays inside the photo', [moveFrame({ l: 0, t: 0, r: 1, b: 1 }, 'lt', 0.2, -0.3), moveFrame({ l: 0.5, t: 0.5, r: 0.9, b: 0.9 }, 'move', 0.4, -0.9), moveFrame({ l: 0, t: 0, r: 0.5, b: 1 }, 'r', -0.9, 0)].map((f) => [f.l, f.t, f.r, f.b].map((v) => Math.round(v * 100))), [[20, 0, 100, 100], [60, 0, 100, 40], [0, 0, 6, 100]]);
-is('levels follow the place and the wording', [guessLevel('toan', 'choice', 0, 12, 'Câu 1. Họ nguyên hàm của hàm số là'), guessLevel('hoa', 'choice', 17, 18, 'Câu 18. Cho các phát biểu sau'), guessLevel('toan', 'truefalse', 3, 4), guessLevel('toan', 'short', 5, 6)], [1, 3, [1, 2, 2, 4], 4]);
+{
+  const glucose = 'Câu 4. Glucose có nhiều trong quả nho chín. a) Glucose là một monosaccharide. b) Glucose tan tốt trong nước vì phân tử có nhiều nhóm OH. c) Lên men 180 gam glucose với hiệu suất 75% thu được 69 gam ethanol. d) Glucose có vị ngọt.';
+  is('statements are as hard as what they say, not harder the later they come', [guessLevel('hoa', 'truefalse', glucose, 0, 4), guessLevel('hoa', 'truefalse', glucose, 3, 4)], [[1, 2, 3, 1], [1, 2, 3, 1]]);
+  is('to know, to judge, to work out', ['Câu 18. Chất nào sau đây thuộc loại monosaccharide? A. Cellulose. B. Tinh bột. C. Saccharose. D. Fructose.', 'Câu 1. Phát biểu nào sau đây về glucose là đúng? A. Không tan trong nước. B. Là polymer. C. Có phản ứng tráng bạc. D. Có vị đắng.',
+    'Câu 1. Lên men 45 gam glucose với hiệu suất 80%, hấp thụ hết khí sinh ra vào nước vôi trong dư, thu được m gam kết tủa. Giá trị của m là A. 40. B. 50. C. 20. D. 25.'].map((t) => guessLevel('hoa', 'choice', t, 0, 18)), [1, 2, 3]);
+  is('a short answer is never plain recall', [guessLevel('hoa', 'short', 'Câu 6. Phân tử saccharose có bao nhiêu nguyên tử oxygen?'), guessLevel('hoa', 'short', 'Câu 1. Đun 6 gam acetic acid với 9,2 gam ethanol, hiệu suất 60%, thu được bao nhiêu gam ester?')], [2, 3]);
+  is('comparing is harder than naming', ['Câu 9. Chiến dịch nào mở đầu cuộc Tổng tiến công năm 1975?', 'Câu 1. Điểm giống nhau giữa hai cuộc kháng chiến là gì?'].map((t) => guessLevel('su', 'choice', t)), [1, 3]);
+  is('only a picture without words goes by its place', [guessLevel('toan', 'choice', '', 0, 12), guessLevel('toan', 'choice', '', 11, 12), guessLevel('toan', 'truefalse', '', 3, 4), guessLevel('toan', 'short', '', 5, 6)], [1, 3, [2, 2, 2, 2], 4]);
+}
+{
+  const { pack } = checkPack({ ...scan, rev: 2, questions: [{ ...scan.questions[0], ownImage: true, byWords: true }, scan.questions[1]] });
+  is('an exam keeps which correction it holds, and what comes from the user', [pack.rev, pack.questions.map((x) => [!!x.ownImage, !!x.byWords])], [2, [[true, true], [false, false]]]);
+  const change = { images: new Map([['1', 'new']]) };
+  is('a new picture does not replace one from the user', [withPicture({ id: '1', image: 'old' }, change), withPicture({ id: '1', image: 'mine', ownImage: true }, change), withPicture({ id: '1', image: 'mine', ownImage: true }, { ...change, isOwn: true }), withPicture({ id: '2', image: 'old' }, change)].map((x) => x.image), ['new', 'mine', 'new', 'old']);
+  const print = (seed, rows) => Uint8Array.from({ length: rows * 48 }, (_, i) => ((i * 7919 + seed * i * i) % 97 < 30 ? (i * 31 + seed) % 9 : 0));
+  const [whole, other] = [print(1, 60), print(5, 60)];
+  const { score, shift } = alike(whole.subarray(0, 40 * 48), whole);
+  is('a picture that was cut short is found in the whole one', [Math.round(score * 1000), shift, alike(whole, other).score < 0.9], [1000, 0, true]);
+}
+is('the frame around one line of a question can be low', moveFrame({ l: 0, t: 0.5, r: 1, b: 0.55 }, 't', 0, 0.2, 0.01).t.toFixed(2), '0.54');
 is('paper without answers can be practised', (() => { const p = checkPack({ ...scan, questions: [{ ...scan.questions[0], answer: '', unsolved: true, guessed: true, level: 2 }, scan.questions[1]] }); return [p.errors, isSolved(p.pack), pickQuestions([p.pack], { subject: scan.subject }).map((f) => f.question.id)]; })(), [[], false, ['1', '2']]);
 is('work waiting for an answer counts as work, not as points', workDays([{ subject: 'toan', on: '2027-01-02', answers: [], waiting: [{}, {}] }], []).map((d) => [d.questions, d.max, d.rate]), [[2, 0, null]]);
 
-is('level of a question on its own', [guessLevelAlone('toan', 'choice'), guessLevelAlone('hoa', 'truefalse'), guessLevelAlone('sinh', 'short', 'Tính xác suất')], [2, 3, 3]);
+is('level of a question on its own', [guessLevelAlone('toan', 'choice'), guessLevelAlone('hoa', 'truefalse'), guessLevelAlone('sinh', 'short', 'Tính xác suất để con đầu lòng mắc bệnh')], [2, 2, 3]);
 
 // Review plan close to the exam, and a limited number a day
 {
@@ -586,6 +614,30 @@ is('a number split in two pieces', linesOf([{ x: 10, y: 50, str: 'Câu 1', w: 40
   const cut = gapAbove(line, { ink, lines: [above, line] });
   is('tight lines: the cut stays between them', cut > 80 && cut < 104, true);
 }
+{
+  const divided = 'Câu 1. Trung hòa acid dư trong X, sau đó chia dung dịch làm hai phần bằng nhau:';
+  is('"Phần 1" as a part of what a question divides', [
+    isShare('Phần 1: Cho tác dụng với lượng dư dung dịch AgNO3 trong NH3', divided), isShare('Phần 2: Cho tác dụng với Cu(OH)2 ở nhiệt độ thường.', divided),
+    isShare('Phần 1 Phần 2', 'Câu 17. Cho công thức của muối sau:'), isShare('Phần 2 phản ứng vừa đủ với 100 mL dung dịch HCl', 'Câu 5. Cho m gam X.'),
+  ], [true, true, true, true]);
+  is('headings of parts stay headings', [
+    isShare('PHẦN II. Câu trắc nghiệm đúng sai', divided), isShare('Phần II. Thí sinh trả lời từ câu 1 đến câu 4', divided), isShare('Phần 2', 'Câu 18. Ester nào sau đây no? A. X B. Y C. Z D. T'),
+    isShare('Phần III (1,5 điểm)', divided), isShare('Phần 1: Cho tác dụng với nước', ''), isShare('Phần trăm khối lượng của X là', divided),
+  ], [false, false, false, false, false, false]);
+  is('lines that go on with a sentence', ['hết.', 'đáp án đúng nhất trong các chất sau', 'Đáp án nào sau đây đúng?', 'Đáp án: B', 'đáp án B', 'HẾT', '--- Hết ---', 'Lời giải chi tiết', 'lời giải chi tiết'].map(goesOn),
+    [true, true, true, false, false, false, false, false, false]);
+  is('options behind a false end', [
+    isEndedEarly('Câu 3. Cho sơ đồ sau.', 'Đáp án đúng nhất: A. 1. B. 2. C. 3. D. 4.'), isEndedEarly('Câu 3. Chọn A. 1. B. 2. C. 3. D. 4.', 'Đáp án A. 1 B. 2 C. 3 D. 4'), isEndedEarly('Câu 3. Tính m.', 'Đáp số: 12'),
+  ], [true, false, false]);
+  const last = (text, under = 0.3) => ({ text, under });
+  is('questions that break off', [
+    isCutShort('short', divided, last('dịch X. sau đó chia dung dịch làm hai phần bằng nhau:')), isCutShort('truefalse', 'Câu 2. Glutamic acid có cấu trúc như hình', last('glutamic acid')), isCutShort('short', 'Câu 4.', last('vectơ nào vuông góc với')),
+  ], [true, true, true]);
+  is('questions that are whole', [
+    isCutShort('short', 'Câu 4.', last('Cho peptide có cấu trúc như sau:', 7)), isCutShort('short', 'Câu 4.', last('Giá trị của m là:')), isCutShort('short', 'Câu 4.', last('Đáp số:')), isCutShort('short', 'Câu 5.', last('Liệt kê phát biểu sai theo thứ tự tăng dần:')),
+    isCutShort('truefalse', 'Câu 1. a) Một. b) Hai. c) Ba. d) Bốn', last('d) Bốn')), isCutShort('choice', 'Câu 1.', last('Cho sơ đồ sau:')), isCutShort('short', 'Câu 4.', null),
+  ], [false, false, false, false, false, false, false]);
+}
 is('"phản ứng" is not pH', [guessTopic('hoa', 'Phản ứng của glucose với thuốc thử Tollens') === guessTopic('hoa', 'pH của dung dịch là'), guessTopic('hoa', 'pH của dung dịch là')], [false, 'can-bang-hoa-hoc']);
 
 {
@@ -653,7 +705,7 @@ is('"phản ứng" is not pH', [guessTopic('hoa', 'Phản ứng của glucose v�
   is('a school exam is whole from 12 questions on', [isFullExam('su', Array(12).fill({ part: 'choice' })), isFullExam('su', Array(11).fill({ part: 'choice' })), minutesFor('su', Array(28).fill({ part: 'choice' })), minutesFor('su', Array(50).fill({ part: 'choice' }))], [true, false, 32, 45]);
   const card = (id, packId, createdOn, subject, text) => ({ id, packId, createdOn, subject, text, updatedAt: 1 });
   is('the mistake book in lots', lotsOf([card('a/1', 'a', '2026-12-27', 'toan'), card('m1-x', null, '2026-12-26', 'hoa', 'Câu gõ tay'), card('m3-x', null, '2026-12-27', 'hoa', 'Trắc nghiệm câu 3, câu sai, đợt 2'), card('m2-x', null, '2026-12-27', 'hoa', 'Đúng/Sai câu 1, câu sai, đợt 2'), card('b/1', 'b', '2026-12-26', 'hoa')], new Map([['a', 'Đề A']])).map((l) => [l.on.slice(-2), l.subject, l.from, l.ids.length].join(' ')), ['27 hoa câu sai, đợt 2 2', '27 toan Đề A 1', '26 hoa Tự thêm từng câu 1', '26 hoa Đề đã xóa 1']);
-  for (const id of SCHOOL_IDS) is(`levels of ${id}`, [guessLevel(id, 'choice', 0, 24, ''), guessLevel(id, 'truefalse', 3, 4, '').length, guessLevelAlone(id, 'short', 'Tính tỉ lệ')].every(Boolean), true);
+  for (const id of SCHOOL_IDS) is(`levels of ${id}`, [guessLevel(id, 'choice', '', 0, 24), guessLevel(id, 'truefalse', '', 3, 4).length, guessLevelAlone(id, 'short', 'Tính tỉ lệ dân thành thị')].every(Boolean), true);
 
   const q = (id, part, topic, more) => ({ id, part, topic, inImage: true, guessed: true, level: 2, ...more });
   const list = [...Array(12)].map((_, i) => q(String(i + 1), i < 10 ? 'choice' : 'short', i < 8 ? 'khac' : 'luong-giac', { answer: i < 10 ? 'A' : '4' }));

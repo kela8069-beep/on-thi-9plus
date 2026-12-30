@@ -6,6 +6,7 @@ import { cleanSubjects, isChosen } from './chosen.js';
 import { SUBJECTS } from './exam-format.js';
 import { getLevels, isLevel } from './level.js';
 import { checkPack } from './pack.js';
+import { lookAgainAtAll } from './repair.js';
 import { gradeWaiting } from './runs.js';
 import { isStar } from './star.js';
 
@@ -13,7 +14,7 @@ const BACKUP_FORMAT = 'on-thi-9plus-backup/1';
 
 export async function exportBackup() {
   const [packs, attempts, cards, settings] = await Promise.all(db.STORES.map(db.all));
-  const data = { format: BACKUP_FORMAT, savedAt: Date.now(), packs, attempts, cards, settings: settings.filter((s) => !['news', 'newsSeen', 'lastBackup', 'inkedOn', 'sync', 'syncBase', 'publisher'].includes(s.id)) };
+  const data = { format: BACKUP_FORMAT, savedAt: Date.now(), packs, attempts, cards, settings: settings.filter((s) => !['news', 'newsSeen', 'lastBackup', 'inkedOn', 'sync', 'syncBase', 'publisher', 'storeRevs'].includes(s.id)) };
   download(new Blob([JSON.stringify(data)], { type: 'application/json' }), `on-thi-9plus-${localDate()}.json`);
   await db.setSetting('lastBackup', localDate());
 }
@@ -47,6 +48,7 @@ async function importBackup(data) {
   if (run?.value?.kind === 'practice' && !run.value.endsAt && known(run.value) && Array.isArray(run.value.items) && !settingsHere.has('run') && !finished) settings.push(run);
 
   await db.commit({ put: { packs, attempts, cards, settings } });
+  if (packs.length) await lookAgainAtAll();
   await gradeWaiting();
   const kept = allPacks.length - packs.length + allCards.length - cards.length;
   return { ok: true, message: `Đã khôi phục ${packs.length} đề, ${attempts.length} bài làm, ${cards.length} câu sai.${kept ? ` Giữ nguyên ${kept} mục trên máy này vì mới hơn.` : ''}` };

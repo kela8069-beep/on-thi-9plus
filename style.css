@@ -17,6 +17,7 @@
   --on-tint: #4424ad;
   --hero: #43269a;
   --marker: #ffe27a;
+  --memo: #fff4cc;                                                    /* the user's own notes */
   --red: #c4122f;
   --on-red: #ffffff;
   --red-bg: #fdecee;
@@ -62,6 +63,7 @@
     --on-tint: #d6ccff;
     --hero: #2c1f68;
     --marker: #5a4a12;
+    --memo: #3b3214;
     --red: #ff8b96;
     --on-red: #2c070d;
     --red-bg: #3a1a24;
@@ -142,7 +144,7 @@ main.inner > :empty { margin-top: 0; }
 .head.top h1 { flex: 1; }
 .head.top .row { flex: none; }
 .head + .list, .head + .hint { margin-top: 8px; }
-.back { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin-left: -4px; border-radius: 50%; background: var(--surface); color: var(--ink); }
+.head .back { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin-left: -4px; border-radius: 50%; background: var(--surface); color: var(--ink); }
 .chip { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; background: var(--tint); color: var(--on-tint); }
 .chip.toan { background: var(--toan-bg); color: var(--toan); }
 .chip.ly { background: var(--ly-bg); color: var(--ly); }
@@ -316,12 +318,12 @@ input[type=checkbox]:disabled { opacity: .5; cursor: default; }
 .tasks .btn { flex: none; }
 .tasks p, .list p { color: var(--soft); font-size: 14px; line-height: 1.45; }
 /* The next exam of each subject: the text has the whole width, and the topic to practise is set apart below */
-.next li { align-items: flex-start; }
-.next .what { color: var(--ink); font-size: 15px; }
-.next .row { margin: 10px 0 0; }
-.next .drill { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 14px; }
-.next .drill p { flex: 1 1 130px; }
-.next .drill b { display: block; color: var(--ink); font-weight: 600; }
+.suggested li { align-items: flex-start; }
+.suggested .what { color: var(--ink); font-size: 15px; }
+.suggested .row { margin: 10px 0 0; }
+.suggested .drill { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 14px; }
+.suggested .drill p { flex: 1 1 130px; }
+.suggested .drill b { display: block; color: var(--ink); font-weight: 600; }
 .list .chip + div { flex: 1 1 0; }
 .list .exam h3 { font-weight: 400; }
 .list .exam.key h3 { font-weight: 800; }
@@ -466,6 +468,7 @@ legend { padding: 0; }
 .qa > summary::-webkit-details-marker { display: none; }
 .qa > summary > span:not(.chip) { flex: 1; overflow-wrap: anywhere; line-height: 1.4; }
 .qa > summary small { display: block; margin-top: 2px; }
+.qa > summary small:empty { display: none; }
 .qa > summary em { flex: none; max-width: 38%; text-align: right; color: var(--on-tint); }
 .qa .body { padding: 4px 0 20px; }
 .qa .body > .field, .qa .body > .row, .qa .body > .filters { margin-top: 14px; }
@@ -547,6 +550,13 @@ dialog[open] { animation: rise .25s var(--ease); }
 .zoom.big { width: max(100%, 860px); cursor: zoom-out; }
 .zoom.big .figure { width: 100%; max-height: none; }
 @media (max-width: 759px) { .zoom:not(.big)::after { content: "Bấm vào ảnh để phóng to"; display: block; padding: 6px 0; text-align: left; font-size: 13px; color: var(--soft); } }
+/* The picture of a question, with the button for a wrong one */
+.asked .zoom:not(.big)::after { content: none; }
+.under { display: flex; gap: 10px; align-items: center; justify-content: space-between; min-height: 44px; font-size: 13px; color: var(--soft); }
+.fix { display: inline-flex; flex: none; gap: 6px; align-items: center; min-height: 44px; margin-right: -8px; padding: 0 8px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+.fix .ic { width: 17px; height: 17px; }
+@media (hover: hover) { .fix:hover { background: var(--tint); color: var(--violet); } }
+@media (min-width: 760px) { .under { justify-content: flex-end; } .under span { display: none; } }
 #key > .note, #key > .row, #key > .hint, #key > .field { margin-bottom: 14px; }
 #key > .note { margin-top: 8px; }
 [data-answer] { margin-top: 14px; }
@@ -655,6 +665,19 @@ dialog[open] { animation: rise .25s var(--ease); }
 .crop-handle.rt::after, .crop-handle.r::after, .crop-handle.rb::after { margin-right: 0; }
 .crop-handle.lt, .crop-handle.rb { cursor: nwse-resize; }
 .crop-handle.rt, .crop-handle.lb { cursor: nesw-resize; }
+/* The question on its paper: only the upper and the lower edge move, by a drag anywhere. The handles stand outside, so they hide nothing of it. */
+.rows .crop-photo { overflow: visible; clip-path: inset(-12px 0); touch-action: none; cursor: ns-resize; }
+.rows .crop-frame { cursor: ns-resize; }
+.rows .crop-handle { left: 0; width: 100%; }
+.rows .crop-handle.t { top: -30px; }
+.rows .crop-handle.b { bottom: -30px; }
+.rows .crop-handle::after { width: 72px; height: 12px; border-radius: 6px; }
+.rows .crop-handle.t::after { margin-top: 18px; }
+.rows .crop-handle.b::after { margin-bottom: 18px; }
+.fixing .row { flex-wrap: wrap; }
+.fixing a { color: #cbbcff; }
+.fixing .crop-stage { position: relative; }
+.fixing .crop-stage > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: scale-down; }
 
 /* Steps to follow outside the app */
 .howto { list-style: none; counter-reset: step; padding: 0; display: grid; gap: 12px; }
@@ -663,18 +686,38 @@ dialog[open] { animation: rise .25s var(--ease); }
 .howto h2::before { content: counter(step); flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 12px; background: var(--tint); color: var(--on-tint); font-size: 17px; }
 .howto form { width: 100%; }
 
-/* Why a question went wrong */
+/* Why a question went wrong: what the user wrote down stands on yellow everywhere */
 .said { margin: 12px 0; }
-#pictures { display: grid; gap: 12px; }
-#pictures figure { margin: 0; }
-#pictures .figure { max-height: 40vh; margin: 0; }
+.my-note, .note-field { padding: 12px 16px; border-radius: 16px; background: var(--memo); overflow-wrap: anywhere; }
+.my-note { margin: 0 0 14px; }
+.my-note > * + * { margin-top: 6px; }
+.my-note > summary { display: flex; gap: 12px; align-items: center; justify-content: space-between; min-height: 44px; margin: -10px 0; font-weight: 600; cursor: pointer; list-style: none; }
+.my-note > summary + * { margin-top: 8px; }
+.my-note > summary::-webkit-details-marker { display: none; }
+.my-note > summary::after { content: ""; flex: none; width: 9px; height: 9px; margin: -4px 4px 0 0; border: solid currentColor; border-width: 0 2.2px 2.2px 0; transform: rotate(45deg); }
+.my-note[open] > summary::after { margin-top: 5px; transform: rotate(-135deg); }
+.my-note .why { font-weight: 600; }
+.my-note .scroll { margin-bottom: 0; }
+.my-note .figure, .pictures .figure { max-height: 40vh; margin: 0; }
+.note-field { display: grid; gap: 12px; margin: 14px 0; }
+.note-field .row { align-items: center; }
+.note-field .btn.quiet { background: var(--surface); }
+.saved { color: var(--green); font-size: 14px; font-weight: 600; }
+.pictures { display: grid; gap: 12px; }
+.pictures:empty { display: none; }
+.pictures figure { margin: 0; }
+#notes > * + * { margin-top: 16px; }
+.notes { display: grid; gap: 18px; list-style: none; padding: 0; }
+.notes .my-note { margin: 0; }
+.notes .answer > summary { font-size: 14px; font-weight: 400; color: var(--soft); }
+.notes .answer > summary > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .photo > * + .hint { margin-top: 10px; }
 .photo .figure { margin-top: 0; }
 
 /* Motion and rewards */
 .enter > * { animation: rise .28s var(--ease); }
-.paper.next { animation: from-right .24s var(--ease); }
-.paper.back { animation: from-left .24s var(--ease); }
+.slide-next { animation: from-right .24s var(--ease); }
+.slide-back { animation: from-left .24s var(--ease); }
 @keyframes rise { from { opacity: 0; translate: 0 10px; } }
 @keyframes from-right { from { opacity: 0; translate: 28px 0; } }
 @keyframes from-left { from { opacity: 0; translate: -28px 0; } }

@@ -1,6 +1,8 @@
 // The exam store: exams the owner put online in kho-de/. Unlike de-chung/, nothing is fetched until the user asks for it.
-// kho-de/danh-sach.json: [{ id, subject, title, count, bytes, rating }], each exam is kho-de/<id>.json. rating: the score of rateExam, not there when some question has no level.
+// kho-de/danh-sach.json: [{ id, subject, title, count, bytes, rating, rev, levels }], each exam is kho-de/<id>.json. rating: the score of rateExam, not there when some question has no level.
+// rev: see repair.js. levels: better ones than those in the exam itself, see readLevels.
 import * as db from './db.js';
+import { readLevels, relevel } from './level.js';
 import { checkPack } from './pack.js';
 
 const LIST = 'kho-de/danh-sach.json';
@@ -20,11 +22,12 @@ export async function savedStoreList() {
   } catch { return []; }
 }
 
-export async function takeExam({ id }) {
+export async function takeExam({ id, levels }) {
   if (await db.get('packs', id)) return;      // an exam already here keeps the user's own changes
   const response = await fetch(`kho-de/${id}.json`);
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const { pack, errors } = checkPack(await response.json());
   if (pack?.id !== id) throw new Error(errors.join('. ') || 'the id does not match the list');
-  await db.put('packs', { ...pack, addedAt: Date.now(), updatedAt: Date.now() });
+  const found = readLevels(pack.questions, levels);
+  await db.put('packs', { ...pack, questions: pack.questions.map((q) => relevel(q, found)), addedAt: Date.now(), updatedAt: Date.now() });
 }

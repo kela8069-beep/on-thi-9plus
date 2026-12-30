@@ -35,6 +35,7 @@ export const all = (store) => run(store, 'readonly', (tx) => tx.objectStore(stor
 // The records whose id begins with these letters
 export const startingWith = (store, start) => run(store, 'readonly', (tx) => tx.objectStore(store).getAll(IDBKeyRange.bound(start, `${start}\uffff`)));
 export const get = (store, id) => run(store, 'readonly', (tx) => tx.objectStore(store).get(id));
+export const keys = (store) => run(store, 'readonly', (tx) => tx.objectStore(store).getAllKeys());
 export const put = (store, record) => told(run(store, 'readwrite', (tx) => tx.objectStore(store).put(record)), [[store, [record.id]]]);
 export const remove = (store, id) => told(run(store, 'readwrite', (tx) => tx.objectStore(store).delete(id)), [[store, [id]]]);
 // Looks at the records one by one, without holding all of them in memory.

@@ -143,6 +143,37 @@ export function partByHeading(text) {
   return /nhiều (phương án|lựa chọn)|một phương án/iu.test(text) ? 'choice' : null;
 }
 
+const SHARE = /^ph[ầa]n\s+(?:i{1,3}|iv|[1-4])(?![\p{L}\d])([\s.:)–—-]*)(.*)$/iu;
+const ON_QUESTIONS = /(?:^|[^\p{L}])(?:câu|trắc nghiệm|tự luận|trả lời|thí sinh|phương án|lựa chọn|đúng\s*(?:[,/–-]|hoặc|hay)?\s*sai)(?!\p{L})|\d\s*(?:điểm|đ)(?!\p{L})|^\d{1,2}\s*[.:)–-]?\s*[A-DĐS]{1,4}(?![\p{L}\d])/iu;
+const DIVIDES = /(?:^|[^\p{L}\d])(?:hai|ba|bốn|[2-4]|các|mỗi|từng|thành|làm)\s+phần(?!\s*(?:trăm|mười|nghìn|triệu|tử)|\p{L})|(?:^|[^\p{L}])phần\s+(?:bằng|đều|(?:i{1,3}|[1-4])(?![\p{L}\d]))/iu;
+const STEP = /[=→⇒]|\d\s*(?:g|gam|kg|mol|m?l|lít|M|%)(?!\p{L})/u;
+// "Phần 1: cho tác dụng với …" in a question that divides something, or a label under its figure: not the heading of a part.
+// before: the words of the question it stands in, '' outside of questions. after: the next line.
+export function isShare(text, before, after = '') {
+  const [, sign, rest] = SHARE.exec(text) || [];
+  if (rest === undefined || !before || /^PH/.test(text)) return false;
+  if (SHARE.test(rest)) return true;
+  if (ON_QUESTIONS.test(rest)) return false;
+  if (!rest) return DIVIDES.test(before) && !/^câu\s*\d/i.test(after) && !ON_QUESTIONS.test(after);
+  return DIVIDES.test(before) || /^p/.test(text) || (!sign.trim() && /^\p{Ll}/u.test(rest)) || STEP.test(rest) || rest.length > 40;
+}
+
+// "đáp án đúng trong các chất sau", "hết." as the last word of a sentence: a line in small letters goes on with the one above it and closes no question.
+const GOES_ON = /^(?:hết[.\s]*$|(?:đáp án|lời giải|hướng dẫn giải)\s+(?!chi tiết|[A-D](?!\p{L}))\p{Ll})|^Đáp án nào(?!\p{L})/u;
+export const goesOn = (text) => GOES_ON.test(text);
+
+// Whether a question has its options only after the line that was taken for its end. own, after: the words before and after that line, up to the next question.
+export const isEndedEarly = (own, after) => lettersIn(own, 'ABCD') < 2 && lettersIn(after, 'ABCD') === 4;
+
+const BREAKS_OFF = /(?:[:,;]|(?:^|[^\p{L}])(?:và|hoặc|hay|của|với|trong|thì|các|những|cho|từ|vào|theo|khi|nếu|để|ở|tại|do|bởi|như|sau|mỗi|về|gồm))$/iu;
+const WANTS_ANSWER = /(?:(?:^|[^\p{L}])(?:là|bằng|được|dần|số|án|đúng|sai)|=)\s*:$/iu;
+const ANSWER_PLACE = /^[^\p{L}]*(?:đáp\s*(?:số|án)|đá\s*p\s*(?:số|án)|trả lời|kết quả|đ[sa]|kq)(?!\p{L})/iu;
+// Whether a question breaks off in the middle of a sentence, or lacks its four statements. part: what it is. words, last: see cutQuestions.
+export function isCutShort(part, words, last) {
+  if (part === 'truefalse' && lettersIn(words, 'abcd') < 2) return true;
+  return part !== 'choice' && !!last && last.under < 0.9 && BREAKS_OFF.test(last.text) && !WANTS_ANSWER.test(last.text) && !ANSWER_PLACE.test(last.text);
+}
+
 const SECTION_NUMBER = /^ph[ầa]n\s+(i{1,3}|iv|[1-4])(?![\p{L}\d])\s*[.:)–—-]*\s*/iu;
 const SECTION_SIGN = /^(?:(?:[ivx]{1,4}|[a-d]|\d)\s*[.:)\/–—-]+|dạng\s+\d\s*[.:)–—-]*|phần\s+(?:thi\s+)?)\s*/iu;
 // The heading of a part, however it is written: "PHẦN II. …", "II. TRẮC NGHIỆM ĐÚNG SAI", "DẠNG 3. Trả lời ngắn", "B. TỰ LUẬN".

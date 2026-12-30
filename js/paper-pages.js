@@ -7,7 +7,7 @@ import { gridRows } from './key-grid.js';
 import { closed, joinBoxes } from './key-proof.js';
 import { signsOf } from './key-signs.js';
 import { byName, takeMarkedOptions } from './marked-options.js';
-import { examFilter, findMissed, fitParts, hasExams, partByHeading, partByWords, partOfHeading, planParts, sectionOf } from './paper-parts.js';
+import { examFilter, findMissed, fitParts, goesOn, hasExams, isEndedEarly, isShare, partByHeading, partByWords, partOfHeading, planParts, sectionOf } from './paper-parts.js';
 import { findRings, isPen } from './pen-marks.js';
 import { readPrinted } from './number-reader.js';
 import { pageOrder } from './page-order.js';
@@ -109,7 +109,7 @@ export function linesOf(items) {
 // It never goes past the text line above: on tightly set pages that line belongs to the question before.
 export function gapAbove(line, { ink, lines }) {
   const start = Math.round(line.y - line.height * 0.6);
-  const above = lines.filter((l) => l.y < line.y - line.height * 1.05 && l.text.length > 3).at(-1);
+  const above = lines.filter((l) => l.y < line.y - line.height * 0.95 && l.text.length > 3).at(-1);
   const stop = Math.max(0, start - 90, above ? Math.round(above.y) + 1 : 0);
   let clear = 0;
   let widest = 0;
@@ -342,6 +342,16 @@ function addMissed(pages, marks, parts, last, count) {
   }
 }
 
+// Takes away the marks that closed a question before its options came. A solution or the end of the paper stays what it is.
+function dropEarlyEnds(pages, marks) {
+  sortMarks(marks);
+  for (let i = marks.length - 2; i > 0; i--) {
+    const [question, end, next] = [marks[i - 1], marks[i], marks[i + 1]];
+    if (end.kind !== 'end' || end.isSolution || end.isSection || question.kind !== 'question' || next.kind !== 'question' || next.page - end.page > 1) continue;
+    if (isEndedEarly(cutBetween(pages, question, end).words, cutBetween(pages, end, next).words)) marks.splice(i, 1);
+  }
+}
+
 // Page headers and footers come back on most pages. Without this they end up inside questions that run over two pages.
 function wipeRepeats(pages) {
   const seen = new Map();
@@ -400,6 +410,7 @@ export async function readPaper(file, official, onProgress = () => {}, { from = 
   let isNewPart = false;   // a heading was seen since the last question
   let essay = false;       // inside a part the app does not use
   let opener = null;       // the last line that opened a key
+  let asked = '';          // the words of the question that is open
   let closed = false;
   const passes = [];       // a key can go through all questions twice, first the answers and then the solutions
   const ahead = new Map();        // page number -> photos that are read while the ones before them are
@@ -459,6 +470,10 @@ export async function readPaper(file, official, onProgress = () => {}, { from = 
       pages.push(sheet);
       for (const [at, line] of lines.entries()) {
         while (others[0]?.y < line.y) endAt(others.shift(), sheet);
+        const isStart = QUESTION.test(line.text);
+        line.isShare = !isStart && isShare(line.text, asked, lines[at + 1]?.text);
+        asked = isStart ? line.text : asked && `${asked} ${line.text}`;
+        if (line.isShare || (asked && !isStart && goesOn(line.text))) continue;
         const section = asKey || QUESTION.test(line.text) ? null : sectionOf(line.text);
         if (section && section.kind !== 'essay') essay = false;
         else if (section && found && !essay) { essay = true; marks.push({ page: pages.length - 1, y: gapAbove(line, sheet), kind: 'end' }); }
@@ -471,7 +486,7 @@ export async function readPaper(file, official, onProgress = () => {}, { from = 
         const under = QUESTION.test(lines[at + 1]?.text) ? '' : lines[at + 1]?.text || '';
         if (heading) says = partByHeading(line.text) || partByHeading(under);
         else if (section) { says = section.kind; part = Math.max(part ?? 0, PART_ORDER.indexOf(says)); }
-        if (heading || section) isNewPart = true;
+        if (heading || section) [isNewPart, asked] = [true, ''];
         const [, first, last] = (heading && COUNT.exec(`${line.text} ${under}`)) || [];
         if (last && Number(last) >= Number(first)) { printed[part] = Number(last) - Number(first) + 1; parts[PART_ORDER[part]].count = printed[part]; wanted = wantedNow(); }
         const isQuestion = QUESTION.test(line.text);
@@ -516,6 +531,7 @@ export async function readPaper(file, official, onProgress = () => {}, { from = 
     const all = [...passes, [...marks]];
     marks.splice(0, marks.length, ...(all.find((list) => sizeOf(list) > 70) || all.sort((a, b) => sizeOf(b) - sizeOf(a))[0]));
   }
+  if (!asKey) dropEarlyEnds(pages, marks);
   addMissed(pages, marks, parts, closed && marks.at(-1)?.kind === 'end' ? marks.at(-1) : null, count);
   if (!asKey) wipeRepeats(pages);
   return { pages, marks, text, parts, printed, blind, isPicture: pictures > 0, cutShort: Math.min(doc.count, to) - from >= MAX_PAGES && !closed, unread: doc.unread,
@@ -565,7 +581,7 @@ function questionIn(pages, marks, parts) {
 function areaIn(pages, marks) {
   const areas = new Map();
   const isHeading = (text) => PART.test(text) || KEY_PART.test(text) || KEY_HEAD.test(text);
-  const rows = pages.flatMap((p, page) => p.lines.map((line) => ({ line, page })));
+  const rows = pages.flatMap((p, page) => p.lines.filter((line) => !line.isShare).map((line) => ({ line, page })));
   const cut = (at) => {
     const from = rows[at];
     const next = rows.slice(at + 1).find((r, i) => i > 0 && isHeading(r.line.text));
@@ -673,22 +689,48 @@ export const drawAll = (strips) => new Map([...strips].map(([name, list]) => [na
 
 export const sortMarks = (marks) => marks.sort((a, b) => a.page - b.page || a.y - b.y);
 
-// What stands between two marks, across pages if needed: the parts of the pages, and their words.
+const PAD = 6;       // room around a piece. Where the line of a neighbor begins sooner, the rest of it is drawn white: above, below.
+function padded(ink, from, to) {
+  let [top, bottom] = [from, to];
+  while (top > 0 && from - top < PAD && !ink[top - 1]) top--;
+  while (bottom < ink.length && bottom - to < PAD && !ink[bottom]) bottom++;
+  return { from: top, to: bottom, above: PAD - from + top, below: PAD - bottom + to };
+}
+
+// The printed rows between two others
+function trimmed(ink, from, to) {
+  while (from < to && !ink[from]) from++;
+  while (to > from && !ink[to - 1]) to--;
+  return [from, to];
+}
+const LEAST = 6;     // rows; less is a stray dot
+// The printed part of a page between two rows, to be drawn. null when there is none.
+export function stripOf({ canvas, ink }, start, end, left, width) {
+  const [from, to] = trimmed(ink, start, end);
+  return to - from > LEAST ? { canvas, left, width, ...padded(ink, from, to) } : null;
+}
+
+// What stands between two marks, across pages if needed: the parts of the pages, their words, and the last line. under: how much comes below that line, counted in lines.
 function cutBetween(pages, start, end) {
   const left = Math.min(...pages.map((p) => p.left));
   const right = Math.max(...pages.map((p) => p.right));
   const strips = [];
   let words = '';
+  let last = null;
   for (let p = start.page; p <= end.page; p++) {
     const { canvas, ink, lines } = pages[p];
-    let from = p === start.page ? Math.round(start.y) : 0;
-    let to = p === end.page ? Math.round(end.y) : canvas.height;
-    words += ` ${lines.filter((l) => l.y > from && l.y <= to).map((l) => l.text).join(' ')}`;
-    while (from < to && !ink[from]) from++;
-    while (to > from && !ink[to - 1]) to--;
-    if (to - from > 6) strips.push({ canvas, left, width: Math.min(right, canvas.width) - left, from: Math.max(0, from - 6), to: Math.min(canvas.height, to + 6) });
+    const from = p === start.page ? Math.round(start.y) : 0;
+    const until = p === end.page ? Math.round(end.y) : canvas.height;
+    const own = lines.filter((l) => l.y > from && l.y <= until);
+    words += ` ${own.map((l) => l.text).join(' ')}`;
+    const strip = stripOf(pages[p], from, until, left, Math.min(right, canvas.width) - left);
+    if (!strip) continue;
+    strips.push(strip);
+    const [, to] = trimmed(ink, from, until);
+    const line = own.findLast((l) => l.y - l.height * 0.5 < to && /\p{L}{2}/u.test(l.text));
+    if (line || last) last = line ? { text: line.text, under: (to - line.y) / line.height } : { ...last, under: Infinity };
   }
-  return { strips, words: words.trim() };
+  return { strips, words: words.trim(), last };
 }
 
 const endOf = (pages) => ({ page: pages.length - 1, y: pages.at(-1).canvas.height });
@@ -705,18 +747,23 @@ export function linesUnder(pages, marks, text) {
   return edges.flatMap((m, i) => (m.kind === 'question' ? [text.filter((l) => l.sheet && isAfter(l, m) && !(edges[i + 1] && isAfter(l, edges[i + 1])))] : []));
 }
 
-// small: for solutions, which are only looked at. WebP is about half the size, but not every browser can write it.
-export function drawStrips(strips, small = false) {
-  if (!strips.length) return null;
-  const width = Math.max(...strips.map((s) => s.width));
-  const scale = small ? Math.min(1, SOLUTION_WIDTH / width) : 1;
-  const { canvas, ctx } = newCanvas(width * scale, strips.reduce((sum, s) => sum + s.to - s.from, 0) * scale);
+// Parts of pages one below the other
+export function stack(strips, scale = 1) {
+  const { canvas, ctx } = newCanvas(Math.max(...strips.map((s) => s.width)) * scale, strips.reduce((sum, s) => sum + (s.above || 0) + s.to - s.from + (s.below || 0), 0) * scale);
   let y = 0;
   for (const s of strips) {
     const height = (s.to - s.from) * scale;
+    y += (s.above || 0) * scale;
     ctx.drawImage(s.canvas, s.left, s.from, s.width, s.to - s.from, 0, y, s.width * scale, height);
-    y += height;
+    y += height + (s.below || 0) * scale;
   }
+  return canvas;
+}
+
+// small: for solutions, which are only looked at. WebP is about half the size, but not every browser can write it.
+export function drawStrips(strips, small = false) {
+  if (!strips.length) return null;
+  const canvas = stack(strips, small ? Math.min(1, SOLUTION_WIDTH / Math.max(...strips.map((s) => s.width))) : 1);
   const webp = small ? canvas.toDataURL('image/webp', 0.6) : '';
   const picture = webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/jpeg', small ? 0.6 : 0.82);
   canvas.width = 0;

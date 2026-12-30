@@ -7,7 +7,7 @@ import { PART_ORDER } from './exam-format.js';
 import { signsOf, tidy } from './key-signs.js';
 import { answerIn, cleanNumber, isTorn } from './key-solutions.js';
 import { tableReader } from './key-tables.js';
-import { examNumber, partByHeading, partOfHeading, sectionOf } from './paper-parts.js';
+import { examNumber, isShare, partByHeading, partOfHeading, sectionOf } from './paper-parts.js';
 
 const LEAD = /^(câu|hỏi|số|stt|tt|đáp|án|đ\/a|đa|chọn|trả|lời|kết|quả|mã|đề|thi|phần|:|\|)$/i;
 const isLead = (t) => LEAD.test(t) || /^[a-d][).:]?$/.test(t);
@@ -145,9 +145,10 @@ export function findAnswers(lines, parts, code = null, isKey = false) {
   }
   function turnTo(next) { close(); part = next; tables.heading(); book.turn(); }
 
-  for (const line of lines) {
+  for (const [at, line] of lines.entries()) {
     let { text } = line;
     if (text.length < 130 && PAGE_LINE.test(text)) continue;
+    if (current && isShare(text, ` ${current.lines.map((l) => l.text).join(' ')}`, lines[at + 1]?.text)) { current.lines.push({ line, text }); continue; }
     let row = signsOf(line);
     // "ĐÁP ÁN VÀ LỜI GIẢI" opens the key. "Đáp án B C A" is a row of it.
     if (KEY_HEADING.test(text) && text.length < 70 && !/[CFt]/.test(row.shape) && !(current && IN_QUESTION.test(text))) {

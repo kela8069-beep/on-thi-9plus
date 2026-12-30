@@ -44,15 +44,15 @@ export function cleanText(value) {
     .replace(/[\u00a0\u2000-\u200a\u202f\u205f\u3000\t]/g, ' ').normalize('NFC');
 }
 
-// Text pasted into a field goes in repaired. Pictures on the clipboard go to onPicture, when there is one.
-export function cleanPaste(field, onPicture = null) {
-  field.addEventListener('paste', (e) => {
-    const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'));
-    const text = e.clipboardData?.getData('text/plain') || '';
-    if (files.length && !text && onPicture) { e.preventDefault(); onPicture(files); return; }
-    if (!text) return;
-    e.preventDefault();
-    field.setRangeText(cleanText(text), field.selectionStart, field.selectionEnd, 'end');
-    field.dispatchEvent(new Event('input', { bubbles: true }));
-  });
+// Handles a paste event: the text goes into the field repaired. Pictures on the clipboard go to onPicture, when there is one.
+export function pasteClean(e, onPicture = null) {
+  const field = e.target;
+  const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'));
+  const text = e.clipboardData?.getData('text/plain') || '';
+  if (files.length && !text && onPicture) { e.preventDefault(); onPicture(files); return; }
+  if (!text) return;
+  e.preventDefault();
+  field.setRangeText(cleanText(text), field.selectionStart, field.selectionEnd, 'end');
+  field.dispatchEvent(new Event('input', { bubbles: true }));
 }
+export const cleanPaste = (field, onPicture) => field.addEventListener('paste', (e) => pasteClean(e, onPicture));

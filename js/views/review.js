@@ -7,6 +7,7 @@ import { localDate, showDate } from '../dates.js';
 import { esc, toast, typeset } from '../html.js';
 import { chip } from '../icons.js';
 import { cardBack, cardFront, saidLine, wrongAnswers, wrongOf } from '../card.js';
+import { bindNotes, noteAbove, noteField } from '../note-field.js';
 import { answerInputs, readAnswer } from '../question.js';
 import { celebrate, circled, cross, tick } from '../effects.js';
 import { streakOf, studyDays } from '../progress.js';
@@ -20,6 +21,7 @@ export async function review(root, params, refresh) {
   const [cards, attempts, examDate, limit, stars, levels] = await Promise.all([db.all('cards'), db.all('attempts'), db.getSetting('examDate'), db.getSetting('dailyLimit'), getStars(), getLevels()]);
   const { now, later } = reviewQueue({ cards: cards.filter(isChosen), attempts, today: day, examDate, limit, stars, levels });
   bindStars(root, stars);
+  bindNotes(root);
   const extra = params.has('them');     // more than today's share, on request
   const queue = extra ? [...now, ...later].slice(0, limit) : now;
   const waiting = now.length + later.length - queue.length;
@@ -52,7 +54,7 @@ export async function review(root, params, refresh) {
     while (card && !(card = await db.get('cards', card.id))) { total -= 1; card = queue.shift(); }
     if (!card) { finish(); return; }
     root.innerHTML = `<main class="inner narrow">${steps()}<div class="qhead"><p class="hint">Câu ${total - queue.length}/${total}. ${SUBJECTS[card.subject].name}, ${esc(topicName(card.subject, card.topic))}</p>${starButton(card.id, stars.has(card.id), 'Câu khó')}</div>
-      <article class="panel paper${marks.length ? ' next' : ''}">${cardFront(card)}<form id="answer">${card.question ? answerInputs(card.question, null) : '<p class="hint">Làm ra giấy trước, rồi mở đáp án.</p>'}</form>
+      <article class="panel paper${marks.length ? ' slide-next' : ''}">${noteAbove(card)}${cardFront(card)}<form id="answer">${card.question ? answerInputs(card.question, null) : '<p class="hint">Làm ra giấy trước, rồi mở đáp án.</p>'}</form>
       <div id="after"><button class="btn" id="show">${card.question ? 'Kiểm tra' : 'Xem đáp án'}</button></div></article></main>`;
     typeset(root);
     window.scrollTo(0, 0);
@@ -67,11 +69,22 @@ export async function review(root, params, refresh) {
       return updated;
     };
 
+    // After a wrong answer: what to write down for the next time
+    const stay = (updated) => `${noteField(updated)}<button class="btn" id="go">${queue.length ? 'Câu tiếp' : 'Xong'}</button>`;
+    const bindGo = (after) => after.querySelector('#go').addEventListener('click', next, { once: true });
+
     root.querySelector('#show').addEventListener('click', async () => {
       const after = root.querySelector('#after');
       if (!card.question) {
-        after.innerHTML = `${before(card)}${cardBack(card)}<p><strong>Bạn làm có đúng không?</strong></p><div class="row"><button class="btn" data-ok="1">Đúng</button><button class="btn quiet" data-ok="">Vẫn sai</button></div>`;
-        after.querySelectorAll('[data-ok]').forEach((b) => b.addEventListener('click', async () => { const updated = await record(!!b.dataset.ok); if (updated.mastered) toast('Câu này đã thuộc.'); next(); }, { once: true }));
+        after.innerHTML = `${before(card)}${cardBack(card)}<div id="ask-right"><p><strong>Bạn làm có đúng không?</strong></p><div class="row"><button class="btn" data-ok="1">Đúng</button><button class="btn quiet" data-ok="">Vẫn sai</button></div></div>`;
+        after.querySelectorAll('[data-ok]').forEach((b) => b.addEventListener('click', async () => {
+          after.querySelectorAll('[data-ok]').forEach((x) => { x.disabled = true; });
+          const updated = await record(!!b.dataset.ok);
+          if (updated.mastered) toast('Câu này đã thuộc.');
+          if (b.dataset.ok) { next(); return; }
+          after.querySelector('#ask-right').outerHTML = `<p class="verdict wrong">${cross(true)}<span>Gặp lại ngày ${showDate(updated.dueOn)}.</span></p>${stay(updated)}`;
+          bindGo(after);
+        }));
       } else {
         const answer = readAnswer(form, card.question);
         const incomplete = !isComplete(card.question, answer);
@@ -79,8 +92,8 @@ export async function review(root, params, refresh) {
         const { correct } = scoreQuestion(card.subject, card.question, answer);
         const updated = await record(correct);
         form.remove();
-        after.innerHTML = `<p class="verdict ${correct ? 'right' : 'wrong'}">${correct ? tick(true) : cross(true)}<span>${correct ? 'Đúng' : 'Chưa đúng'}. ${updated.mastered ? 'Làm đúng đủ các lần ôn.' : `Gặp lại ngày ${showDate(updated.dueOn)}.`}</span>${updated.mastered ? '<b class="stamp">Đã thuộc</b>' : ''}</p>${before(card)}${cardBack(card, answer)}<button class="btn" id="go">${queue.length ? 'Câu tiếp' : 'Xong'}</button>`;
-        after.querySelector('#go').addEventListener('click', next, { once: true });
+        after.innerHTML = `<p class="verdict ${correct ? 'right' : 'wrong'}">${correct ? tick(true) : cross(true)}<span>${correct ? 'Đúng' : 'Chưa đúng'}. ${updated.mastered ? 'Làm đúng đủ các lần ôn.' : `Gặp lại ngày ${showDate(updated.dueOn)}.`}</span>${updated.mastered ? '<b class="stamp">Đã thuộc</b>' : ''}</p>${before(card)}${cardBack(card, answer)}${correct ? `<button class="btn" id="go">${queue.length ? 'Câu tiếp' : 'Xong'}</button>` : stay(updated)}`;
+        bindGo(after);
       }
       typeset(after);
     });

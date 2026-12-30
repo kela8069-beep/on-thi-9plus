@@ -3,6 +3,7 @@ import { chosenIds } from '../chosen.js';
 import { MAIN_IDS, SCHOOL_IDS, SUBJECTS, isSchool } from '../exam-format.js';
 import { exportBackup, importFile } from '../backup.js';
 import { showDate } from '../dates.js';
+import { tidyOriginals } from '../originals.js';
 import { publisher } from '../publish.js';
 import { syncSummary } from './sync.js';
 import { calendarFile, googleLink, reminderTimes } from '../reminder.js';
@@ -76,6 +77,7 @@ export async function settings(root, params, refresh) {
   root.querySelector('#wipe').addEventListener('click', async () => {
     if (!(await ask('Xóa toàn bộ đề, điểm và sổ lỗi sai trên máy này? Không thể hoàn tác nếu chưa sao lưu. Nếu đang bật đồng bộ thì máy này cũng bị ngắt, dữ liệu trong kho và máy kia vẫn còn.', 'Xóa toàn bộ', true))) return;
     await db.clearAll();
+    await tidyOriginals();
     toast('Đã xóa toàn bộ dữ liệu.');
     location.hash = '#/';
   });

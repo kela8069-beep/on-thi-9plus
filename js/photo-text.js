@@ -114,7 +114,7 @@ const A = '[aăâáàảãạắằẳẵặấầẩẫậ]{1,2}';
 const QUESTION = new RegExp(`^(?:[^\\p{L}]*|(?:\\S{1,2}\\s+){0,2})[Cc]${A}u\\s*([\\dlI]{1,2})\\s*[.,:;)]\\s*`, 'u');
 const PART = new RegExp(`^[^\\p{L}]*PH${A}N\\s*([Il1|]{1,3}|[23])(?=[\\s.,:]|$)[.,:]?`, 'iu');
 const STRAY = new RegExp(`^[^\\p{L}\\p{N}]+(?=[Cc]${A}u\\s*\\d)`, 'u');       // spots and the edge of a box before the number
-export const fixStart = (text) => text.replace(STRAY, '').replace(QUESTION, (_, n) => `Câu ${n.replace(/[lI]/g, '1')}. `).replace(PART, (_, n) => `PHẦN ${/[23]/.test(n) ? n : 'I'.repeat(n.length)}.`);
+export const fixStart = (text) => text.replace(STRAY, '').replace(QUESTION, (_, n) => `Câu ${n.replace(/[lI]/g, '1')}. `).replace(PART, (all, n) => `${/PH/.test(all) ? 'PHẦN' : /P/.test(all) ? 'Phần' : 'phần'} ${/[23]/.test(n) ? n : 'I'.repeat(n.length)}.`);
 
 // The words of one saved question, in no particular layout.
 export const readImageWords = (url) => withReader(async (reader) => {
@@ -138,7 +138,7 @@ const tidySign = (t) => {
 };
 export function tidyKey(lines) {
   const next = lines.map((l) => {
-    if (/^(PHẦN|Câu \d+\.)/.test(l.text)) return l;
+    if (/^(PHẦN|Câu \d+\.)/i.test(l.text)) return l;
     const items = l.items.map((i) => ({ ...i, str: tidySign(i.str) }));
     return { ...l, items, text: items.map((i) => i.str).join(' ') };
   });

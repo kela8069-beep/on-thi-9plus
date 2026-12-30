@@ -63,13 +63,16 @@ async function takeOut({ git, files, lists }, place, id) {
 export async function publish(raw, place) {
   const { pack } = checkPack(raw);
   if (!pack || !/^[\w-]{1,80}$/.test(pack.id)) throw new SyncError('exam');
-  const text = JSON.stringify(pack);
+  const { questions, ...head } = pack;
   const rating = rateExam(pack)?.score;
-  const entry = place === 'all' ? { id: pack.id, path: examPath('all', pack.id) }
-    : { id: pack.id, subject: pack.subject, title: pack.title, count: pack.questions.length, bytes: sizeOf(text), ...(rating !== undefined && { rating }) };
   await change(async (now) => {
     const list = now.lists[place];
     const at = list.findIndex((e) => e.id === pack.id);
+    // An exam that goes to the store again is a correction, so those who have it get its pictures, see repair.js. For them these are not their own.
+    const rev = place === 'store' && Math.max(pack.rev || 0, list[at]?.rev || 0) + (at < 0 ? 0 : 1);
+    const text = JSON.stringify({ ...head, ...(rev && { rev }), questions: questions.map(({ ownImage, ...q }) => q) });
+    const entry = place === 'all' ? { id: pack.id, path: examPath('all', pack.id) }
+      : { id: pack.id, subject: pack.subject, title: pack.title, count: questions.length, bytes: sizeOf(text), ...(rating !== undefined && { rating }), ...(rev && { rev }) };
     const next = at < 0 ? [...list, entry] : list.map((e, i) => (i === at ? entry : e));
     return [await now.git.entry(examPath(place, pack.id), text), await now.git.entry(listPath(place), listText(next)), ...await takeOut(now, place === 'all' ? 'store' : 'all', pack.id)];
   }, 'Them de tu app');

@@ -15,8 +15,10 @@ function checkQuestion(raw, subject, at, errors, warnings) {
   if (raw.inImage === true) q.inImage = true;     // the picture holds the options and statements too
   if (raw.unsolved === true) q.unsolved = true;   // saved without an answer, not used until it has one
   if (raw.guessed === true) q.guessed = true;     // the level is the app's own guess
+  if (raw.byWords === true) q.byWords = true;     // guessed from what the question asks, see level-guess.js
   if (raw.topicByHand === true) q.topicByHand = true;     // chosen by the user, so the app does not guess it again
   if (raw.answerBy === 'file') q.answerBy = 'file';
+  if (raw.ownImage === true) q.ownImage = true;   // the user replaced the picture
   if (!q.id) fail('thiếu id');
   const level = (v) => {
     if (v === undefined || v === null) return null;
@@ -57,7 +59,8 @@ export function checkPack(raw) {
   const warnings = [];
   if (raw?.format !== PACK_FORMAT) return { errors: ['Tệp này không phải đề của Ôn thi 9+'], warnings };
   if (!Object.hasOwn(SUBJECTS, raw.subject)) return { errors: [`Môn học phải là một trong: ${Object.keys(SUBJECTS).join(', ')}`], warnings };
-  const pack = { format: PACK_FORMAT, id: text(raw.id), subject: raw.subject, title: text(raw.title), source: text(raw.source), sample: raw.sample === true };
+  // rev: how often the exam was corrected in the store, see repair.js.
+  const pack = { format: PACK_FORMAT, id: text(raw.id), subject: raw.subject, title: text(raw.title), source: text(raw.source), sample: raw.sample === true, ...(Number.isInteger(raw.rev) && raw.rev > 0 && { rev: raw.rev }) };
   if (!pack.id) errors.push('Đề thiếu id');
   if (!pack.title) errors.push('Đề thiếu tên');
   const list = Array.isArray(raw.questions) ? raw.questions : [];

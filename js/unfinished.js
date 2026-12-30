@@ -1,33 +1,11 @@
 // The files of the exam that is being added, kept until it is saved. A phone may close the app in the background; the reading then starts again by itself.
-// They have their own database: they belong neither in a backup nor in the sync.
+import { ownDb, packFiles as pack, unpackFiles as unpack } from './own-db.js';
+
 const DAYS = 7;
-let opening;
-
-function open() {
-  opening ||= new Promise((resolve, reject) => {
-    const request = indexedDB.open('on-thi-9plus-dang-nhap', 1);
-    request.onupgradeneeded = () => request.result.createObjectStore('parts');
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => { opening = null; reject(request.error); };
-  });
-  return opening;
-}
-
-async function run(mode, work) {
-  const db = await open();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction('parts', mode);
-    const request = work(tx.objectStore('parts'));
-    tx.oncomplete = () => resolve(request?.result);
-    tx.onerror = tx.onabort = () => reject(tx.error);
-  });
-}
+const run = ownDb('on-thi-9plus-dang-nhap', ['parts']);
 
 // Without room for it the exam can still be added, only not picked up again.
 const quietly = async (work) => { try { return await work(); } catch (error) { console.warn('Unfinished exam not kept:', error); return undefined; } };
-// Contents, not File objects: Safari loses those.
-const pack = (files) => Promise.all(files.map(async (f) => ({ name: f.name, type: f.type, data: await f.arrayBuffer() })));
-const unpack = (list) => (list || []).map((f) => new File([f.data], f.name, { type: f.type }));
 
 export const clearUnfinished = () => quietly(() => run('readwrite', (store) => store.clear()));
 

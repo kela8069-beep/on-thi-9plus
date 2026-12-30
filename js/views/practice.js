@@ -14,6 +14,7 @@ import { isDaily } from '../daily.js';
 import { KINDS, isRecent, kindOf, plainText } from '../exam-kind.js';
 import { looksMisfiled } from '../move-exam.js';
 import { savedNews, unseenPapers } from '../news.js';
+import { tidyOriginals } from '../originals.js';
 import { isSolved } from '../pack.js';
 import { hasScore } from '../history.js';
 import { shareExam } from './publish.js';
@@ -148,11 +149,12 @@ export async function practice(root, params, refresh) {
   }));
 
   root.querySelectorAll('[data-share]').forEach((b) => b.addEventListener('click', async () => {
-    const pack = packs.find((p) => p.id === b.dataset.share);
     const row = b.closest('li');
     b.disabled = true;
     try {
-      await shareExam(pack, (text, isBad = false) => {
+      // Read again: its pictures or levels can have changed since this page was opened.
+      const pack = await db.get('packs', b.dataset.share);
+      if (pack) await shareExam(pack, (text, isBad = false) => {
         const line = row.querySelector('.sent') || row.querySelector(':scope > div').appendChild(Object.assign(document.createElement('p'), { className: 'sent' }));
         line.setAttribute('role', 'status');
         line.classList.toggle('bad', isBad);
@@ -171,6 +173,7 @@ export async function practice(root, params, refresh) {
       removed.attempts = attempts.filter((a) => a.sample && a.answers.every((x) => x.packId === pack.id)).map((a) => a.id);
     }
     await db.commit({ remove: removed });
+    tidyOriginals();
     refresh();
   }));
 }

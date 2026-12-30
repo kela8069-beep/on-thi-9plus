@@ -1,8 +1,13 @@
+import * as db from '../db.js';
 import { PARTS, SUBJECTS, topicName } from '../exam-format.js';
 import { ask, esc, toast, typeset } from '../html.js';
+import { hasNote } from '../card.js';
+import { noteAbove } from '../note-field.js';
 import { answerInputs, answerReview, keyPicture, pointsText, questionBody, readAnswer } from '../question.js';
 import { LEVELS, keyOf, levelOf, showTime } from '../level.js';
 import { cross, tick } from '../effects.js';
+import { fixQuestion } from '../fix-question.js';
+import { withPicture } from '../pictures.js';
 import { countOn, openClock, stopwatch } from '../run-clock.js';
 import { dropRun, finishRun, freshen, getRun, saveRun } from '../runs.js';
 import { isBlank, isComplete, scoreQuestion } from '../scoring.js';
@@ -19,10 +24,13 @@ export async function runView(root) {
   await freshen(run);
   const stars = await getStars();
   const isExam = run.kind === 'exam';
+  // In practice the notes from the last time stand above the question. An exam is a test, so there they stay away.
+  const noted = new Map(isExam ? [] : (await db.all('cards')).filter(hasNote).map((c) => [c.id, c]));
   const timed = !!run.minutes;
   openClock(run);
   const low = Math.min(5, (run.minutes || 90) / 5) * 60000;     // when the clock turns red
   let done = false;
+  let isFixing = false;      // the user looks after a wrong picture, the clock waits
 
   // Time counts while the page is in front. The question on screen gets it as long as its answer is open.
   const watch = stopwatch((ms) => { if (!done) countOn(run, ms); });
@@ -41,7 +49,7 @@ export async function runView(root) {
     showClock();
   }
   function resume() {
-    if (document.hidden || done) return;
+    if (document.hidden || done || isFixing) return;
     watch.start();
     showClock();
   }
@@ -72,6 +80,7 @@ export async function runView(root) {
   }
 
   // how: "next" or "back" slides the question in, "checked" draws the mark
+  const SLIDE = { next: ' slide-next', back: ' slide-back' };
   function draw(how = '') {
     const item = run.items[run.pos];
     const q = item.question;
@@ -83,10 +92,10 @@ export async function runView(root) {
         ${timed ? `<time id="clock" role="timer">${clock(run.left)}</time>` : ''}
         <button class="btn" id="submit">${isExam ? 'Nộp bài' : 'Kết thúc'}</button></div>
       <div class="desk">
-        <article class="panel paper ${how}">
+        <article class="panel paper${SLIDE[how] || ''}">
           <div class="qhead"><h1>Câu ${run.pos + 1}</h1><p>${PARTS[q.part]}${isExam ? '' : `, ${esc(topicName(item.subject || run.subject, q.topic))}${levelOf(q) ? `, ${LEVELS[levelOf(q)].toLowerCase()}` : ''}`}</p></div>
           ${q.unsolved ? '<p class="note">Câu này chưa có đáp án. App lưu bài làm và chưa tính điểm, khi bạn điền đáp án cho đề thì app chấm.</p>' : ''}
-          ${questionBody(q)}
+          ${noteAbove(noted.get(starKey(item)))}${questionBody(q, starKey(item))}
           <form id="answer">${item.checked
             ? `<p class="verdict ${result.correct ? 'right' : 'wrong'}">${result.correct ? tick(how === 'checked') : cross(how === 'checked')}<span>${result.correct ? 'Đúng' : 'Chưa đúng'}, ${pointsText(result.points, result.max)}, làm trong ${showTime(item.ms || 0)}${row >= 3 ? `<small>${row} câu đúng liên tiếp</small>` : ''}</span></p>${answerReview(q, item.answer)}`
             : answerInputs(q, item.answer)}
@@ -136,11 +145,23 @@ export async function runView(root) {
   if (timed && run.left <= 0) { await finish(true); return undefined; }
   draw();
   bindStars(root, stars, paintSheet);
+  root.addEventListener('click', async (e) => {
+    const button = e.target.closest('[data-fix]');
+    if (!button) return;
+    e.stopPropagation();
+    isFixing = true;
+    pause();
+    await fixQuestion(button.dataset.fix);
+    isFixing = false;
+    if (root.isConnected) resume();
+  });
+  const onPictures = ({ detail }) => run.items.forEach((i) => { if (i.packId === detail.packId) i.question = withPicture(i.question, detail); });
   // Another window in front also counts as leaving. A tap brings the clock back should the browser not report the return.
   const listen = (how) => {
     document[how]('visibilitychange', onVisibility);
     ['blur', 'pagehide'].forEach((name) => window[how](name, pause));
     ['focus', 'pageshow', 'pointerdown', 'keydown'].forEach((name) => window[how](name, resume));
+    window[how]('pictures', onPictures);
   };
   listen('addEventListener');
   resume();
