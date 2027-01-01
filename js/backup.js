@@ -7,6 +7,7 @@ import { SUBJECTS } from './exam-format.js';
 import { isFlag } from './flags.js';
 import { getLevels, isLevel } from './level.js';
 import { checkPack } from './pack.js';
+import { asSaved, isOpenRun, openRecords, placeOf } from './open-runs.js';
 import { lookAgainAtAll } from './repair.js';
 import { gradeWaiting } from './runs.js';
 
@@ -42,10 +43,13 @@ async function importBackup(data) {
     const newer = isNewer(levels, settingsHere.get('levels'), 'at');
     settings.push({ id: 'levels', at: Math.max(levels.at || 0, settingsHere.get('levels')?.at || 0), value: newer ? { ...mine, ...chosen } : { ...chosen, ...mine } });
   }
-  // An unfinished practice moves along. A timed one of an older version does not: its clock kept running.
-  const run = theirs.get('run');
-  const finished = attemptsHere.has(run?.value?.id) || attempts.some((a) => a.id === run?.value?.id);
-  if (run?.value?.kind === 'practice' && !run.value.endsAt && known(run.value) && Array.isArray(run.value.items) && !settingsHere.has('run') && !finished) settings.push(run);
+  // Sets that are not handed in yet move along, except a timed one of an older version: its clock kept running.
+  const done = new Set([...attemptsHere.keys(), ...attempts.map((a) => a.id)]);
+  const openHere = new Set((await openRecords()).map((s) => s.value.id));
+  const withExams = new Map(packs.map((p) => [p.id, p]));
+  for (const { id, value: run, at } of theirs.values()) {
+    if ((id === 'run' || isOpenRun(id)) && known(run) && Array.isArray(run.items) && !run.endsAt && !done.has(run.id) && !openHere.has(run.id)) settings.push({ id: placeOf(run.id), value: await asSaved(run, withExams), at: at || Date.now() });
+  }
 
   await db.commit({ put: { packs, attempts, cards, settings } });
   if (packs.length) await lookAgainAtAll();

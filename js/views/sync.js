@@ -71,7 +71,7 @@ function connected(root, link, refresh) {
     <div class="row"><button class="btn" id="now">Đồng bộ ngay</button><button class="btn quiet" id="off">Ngắt máy này</button></div></section>
     <details class="panel answer" id="renew"><summary>Thay mã truy cập</summary><form class="stack"><p>Khi mã hết hạn hoặc bị xóa, <a href="${NEW_TOKEN}" target="_blank" rel="noopener noreferrer">tạo mã mới</a> cho kho <b>${esc(link.repo)}</b> rồi dán vào đây.</p>
       <label class="field">Mã mới<input type="password" name="token" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_…" required></label><div class="row"><button class="btn quiet">Lưu mã</button></div></form></details>
-    <section class="panel"><h2>Cách hoạt động</h2><p>App tự đồng bộ khi mở, sau mỗi lần có thay đổi và khi có mạng lại. Bài đang làm dở chỉ nằm trên máy đang làm, nộp xong mới sang máy kia. Xóa đề hoặc bài làm ở một máy thì máy kia cũng xóa.</p></section>
+    <section class="panel"><h2>Cách hoạt động</h2><p>App tự đồng bộ khi mở, sau mỗi lần có thay đổi và khi có mạng lại. Bài đang làm dở cũng sang máy kia, mở app ở đó là làm tiếp được. Xóa đề hoặc bài làm ở một máy thì máy kia cũng xóa.</p></section>
     <section class="panel"><h2>Nối thêm máy</h2><p>Mở app trên máy đó, vào Cài đặt, Đồng bộ. Kho đã có nên bỏ qua bước 1, chỉ cần tạo mã mới cho máy đó.</p></section>
     <section class="panel"><h2>Tách một máy ra</h2><p>Bấm Ngắt máy này trên chính máy đó. Nếu mất máy, hãy xóa mã của máy đó trong <a href="${TOKENS}" target="_blank" rel="noopener noreferrer">danh sách mã trên GitHub</a>. Máy đó không vào kho được nữa, nhưng những gì đã tải về vẫn còn trên máy.</p></section></main>`;
   const state = root.querySelector('#state');

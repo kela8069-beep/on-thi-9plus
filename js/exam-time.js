@@ -20,13 +20,13 @@ export const limitField = '<label class="field">Thời gian (phút)<input name="
 export const hasExtraTime = (attempt) => !isSchool(attempt.subject) && attempt.kind === 'exam' && attempt.minutes > attempt.standard;
 
 // Asks for the time of an exam. Gives the minutes, or null when the user backs out.
-export async function askExamTime(pack, run) {
+export async function askExamTime(pack) {
   const standard = minutesFor(pack.subject, pack.questions);
   const school = isSchool(pack.subject);
   const counts = isFullExam(pack.subject, pack.questions) && !pack.sample && !school;
-  const answer = askForm(`<p><b>${esc(pack.title)}</b></p>${run ? `<p>Bài "${esc(run.title)}" đang làm dở sẽ bị bỏ.</p>` : ''}
+  const answer = askForm(`<p><b>${esc(pack.title)}</b></p>
     <label class="field">Thời gian làm bài (phút)<input name="minutes" inputmode="numeric" maxlength="3" autocomplete="off" value="${standard}"></label>
-    <p class="hint" id="time-note" aria-live="polite"></p>`, 'Vào thi', !!run);
+    <p class="hint" id="time-note" aria-live="polite"></p>`, 'Vào thi');
   const form = document.querySelector('#ask form');
   const button = form.querySelector('[value=yes]');
   const check = () => {

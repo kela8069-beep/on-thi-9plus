@@ -2,19 +2,20 @@
 import * as db from '../db.js';
 import { localDate } from '../dates.js';
 import { PARTS, SUBJECTS, topicName } from '../exam-format.js';
-import { ask, esc, figure, pageHead, rich, toast, typeset } from '../html.js';
+import { esc, figure, pageHead, rich, toast, typeset } from '../html.js';
 import { leaveTo } from '../places.js';
 import { TIME_ERROR, limitField, readLimit } from '../exam-time.js';
 import { LEVELS, getLevels, keyOf, levelOf } from '../level.js';
 import { countedCards, countedWork, followOff, getOff, offNote } from '../off.js';
 import { rankFor } from '../rank.js';
-import { getRun, startChosen } from '../runs.js';
+import { runPage } from '../open-runs.js';
+import { startChosen } from '../runs.js';
 import { getStars, starIcon } from '../star.js';
 
 const STATUS = { new: 'Chưa làm', wrong: 'Lần gần nhất sai', right: 'Đã đúng', waiting: 'Đã làm, chờ đáp án' };
 
 export async function pickView(root, params) {
-  const [pack, saved, allCards, levels, run, stars, off] = await Promise.all([db.get('packs', params.get('id') || ''), db.all('attempts'), db.all('cards'), getLevels(), getRun(), getStars(), getOff()]);
+  const [pack, saved, allCards, levels, stars, off] = await Promise.all([db.get('packs', params.get('id') || ''), db.all('attempts'), db.all('cards'), getLevels(), getStars(), getOff()]);
   if (!pack) { location.replace('#/luyen'); return undefined; }
   const [attempts, cards] = [countedWork(saved, off), countedCards(allCards, off)];
   const last = new Map();
@@ -94,9 +95,7 @@ export async function pickView(root, params) {
     e.preventDefault();
     const minutes = readLimit(form.minutes.value);
     if (Number.isNaN(minutes)) { toast(TIME_ERROR, true); return; }
-    if (run && !(await ask(`Bài "${run.title}" đang làm dở sẽ bị bỏ. Bắt đầu bài mới?`, 'Bắt đầu bài mới', true))) return;
-    await startChosen(pack, chosen(), minutes);
-    leaveTo(root, '#/lam');
+    leaveTo(root, runPage(await startChosen(pack, chosen(), minutes)));
   });
 
   return followOff(off, (key, on) => {

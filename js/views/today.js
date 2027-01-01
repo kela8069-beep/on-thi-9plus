@@ -5,6 +5,8 @@ import { nextExams } from './next-exams.js';
 import { addDays, daysBetween, localDate, showDate } from '../dates.js';
 import { esc, num } from '../html.js';
 import { chip, icon } from '../icons.js';
+import { showBanner } from '../open-box.js';
+import { openRuns } from '../open-runs.js';
 import { aboutUnfinished } from '../unfinished.js';
 import { getLevels } from '../level.js';
 import { countedCards, countedWork, getOff } from '../off.js';
@@ -13,19 +15,20 @@ import { averageScore } from '../stats.js';
 import { hasReason } from '../card.js';
 import { reviewQueue } from '../review-queue.js';
 import { dayGrid } from '../day-grid.js';
-import { dial, spark } from '../small-charts.js';
+import { bindTips, dial, spark } from '../small-charts.js';
 import { scoreDays, streakOf, studyDays, totalNow } from '../progress.js';
-import { getRun } from '../runs.js';
+
 import { isDaily } from '../daily.js';
 import { savedStoreList } from '../store.js';
 import { placeList, refreshNews, savedNews, unseenPapers } from '../news.js';
 import { byInterest, joinCopies } from '../paper-source.js';
 import { paperRow } from './news.js';
+import { lossPanel, scorePanel, sharePanel } from './home-charts.js';
 
 export async function today(root) {
   const day = localDate();
-  const [allPacks, saved, allCards, run, examDate, target, lastBackup, levels, limit, reminder, inkedOn, stars, off, store] = await Promise.all([
-    db.all('packs'), db.all('attempts'), db.all('cards'), getRun(), db.getSetting('examDate'), db.getSetting('target'), db.getSetting('lastBackup'), getLevels(), db.getSetting('dailyLimit'), db.getSetting('reminder'), db.getSetting('inkedOn'), getStars(), getOff(), savedStoreList(),
+  const [allPacks, saved, allCards, open, examDate, target, lastBackup, levels, limit, reminder, inkedOn, stars, off, store] = await Promise.all([
+    db.all('packs'), db.all('attempts'), db.all('cards'), openRuns(), db.getSetting('examDate'), db.getSetting('target'), db.getSetting('lastBackup'), getLevels(), db.getSetting('dailyLimit'), db.getSetting('reminder'), db.getSetting('inkedOn'), getStars(), getOff(), savedStoreList(),
   ]);
   const allAttempts = countedWork(saved, off);
   const [packs, attempts, cards] = [allPacks, allAttempts, countedCards(allCards, off)].map((list) => list.filter(isChosen));
@@ -48,7 +51,7 @@ export async function today(root) {
   const adding = await aboutUnfinished();
   const line = (name, title, text, action) => `<li>${chip(name)}<div><h3>${title}</h3><p>${text}</p></div>${action}</li>`;
   if (adding) tasks.push(line('file', 'Đề đang nhập dở', `${esc(adding.name)}${adding.count > 1 ? ` và ${adding.count - 1} file nữa` : ''}`, '<a class="btn quiet small" href="#/nhap-de">Nhập tiếp</a>'));
-  if (run) tasks.push(line('play', run.kind === 'exam' ? 'Bài thi đang làm dở' : 'Bài luyện đang làm dở', `${esc(SUBJECTS[run.subject].name)}: ${esc(run.title)}`, '<a class="btn small" href="#/lam">Làm tiếp</a>'));
+
   if (due.length) {
     const bySubject = chosenIds().map((s) => [s, due.filter((c) => c.subject === s).length]).filter(([, n]) => n).map(([s, n]) => `${n} câu ${SUBJECTS[s].name}`);
     tasks.push(line('again', `Làm lại ${due.length} câu sai hôm nay`, `${bySubject.join(', ')}${later.length ? `. Còn ${later.length} câu để các ngày sau` : ''}${final ? '. Lượt ôn cuối trước ngày thi, gồm cả câu đã thuộc' : ''}`, '<a class="btn small" href="#/on-lai">Ôn ngay</a>'));
@@ -69,7 +72,7 @@ export async function today(root) {
   const work = [...tasks, ...extras];
 
   root.innerHTML = `<main class="home">
-    <header class="cover">
+    <header class="cover"><div id="resume"></div>
       <h1>${left > 0 ? `Còn <b>${left}</b> ngày` : left === 0 ? 'Hôm nay thi' : 'Đã qua ngày thi'}</h1>
       <p>Thi tốt nghiệp ngày ${showDate(examDate)}. <a href="#/cai-dat">Sửa</a></p>
       ${left > 0 ? `${dayGrid(studied, day, examDate, freshInk)}<p class="streak">${icon('flame')}<span>${streakText}</span></p>` : ''}
@@ -85,13 +88,14 @@ export async function today(root) {
     </section>
     <div class="todo">
       <div id="fresh" role="status"></div>
-      <section class="panel"><h2>Hôm nay</h2>
+      <section class="panel now"><h2>Hôm nay</h2>
         ${tasks.length ? '' : empty ? `<h3>Bắt đầu từ bài gần nhất của bạn</h3>
           <p>Chấm một đề giấy vừa làm, rồi chụp lại những câu sai. Từ ngày mai app sẽ nhắc bạn làm lại.</p>
           <div class="row"><a class="btn" href="#/them-loi">Thêm câu sai</a><a class="btn quiet" href="#/cham-bai">Chấm bài làm giấy</a><a class="btn quiet" href="#/nhap-de">Nhập đề</a></div>`
         : '<h3>Không còn câu sai nào đến hạn</h3><p>Làm tiếp một đề ở mục bên dưới.</p>'}
         ${work.length ? `<ul class="tasks">${work.join('')}</ul>` : ''}</section>
       <section class="panel" id="next"></section>
+      ${lossPanel(attempts, subjects, day)}
       ${schoolIds().length ? `<section class="panel" id="school"><h2>Ôn giữa kì, cuối kì</h2><ul class="tasks">${schoolIds().map((s) => {
         const avg = averageScore(attempts, s);
         const exams = packs.filter((p) => p.subject === s).length;
@@ -99,11 +103,14 @@ export async function today(root) {
       }).join('')}</ul></section>` : ''}
     </div>
     <div class="side">
+      ${scorePanel(attempts, subjects, target)}
+      ${sharePanel(allAttempts, allCards, subjects, schoolIds(), day)}
       <section class="panel" id="news" hidden></section>
     </div>
   </main>`;
 
-  nextExams(root.querySelector('#next'), { packs, attempts, cards, off, stars, levels, today: day, target, examDate, subjects, run, store });
+  root.querySelectorAll('.plot').forEach(bindTips);
+  nextExams(root.querySelector('#next'), { packs, attempts, cards, off, stars, levels, today: day, target, examDate, subjects, open: open.filter((r) => r.kind === 'exam').map((r) => r.packId), store });
 
   const drawNews = async (news) => {
     const fresh = await unseenPapers(news);
@@ -119,5 +126,5 @@ export async function today(root) {
   };
   await drawNews(await savedNews());
   refreshNews().then(drawNews).catch((e) => console.warn('New papers were not read:', e.message));
-
+  return showBanner(root.querySelector('#resume'));
 }

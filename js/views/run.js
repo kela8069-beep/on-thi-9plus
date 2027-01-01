@@ -9,20 +9,27 @@ import { cross, tick } from '../effects.js';
 import { fixQuestion } from '../fix-question.js';
 import { followOff, getOff, offNote } from '../off.js';
 import { withPicture } from '../pictures.js';
+import { catchUp, dropRun, followOpenRuns, openRun, saveRun, savedRun, whereDone } from '../open-runs.js';
 import { countOn, openClock, stopwatch } from '../run-clock.js';
-import { dropRun, finishRun, freshen, getRun, saveRun } from '../runs.js';
+import { finishRun } from '../runs.js';
 import { isBlank, isComplete, scoreQuestion } from '../scoring.js';
 import { bindStars, getStars, starButton, starIcon } from '../star.js';
+
+const IDLE = 20000;       // ms without a touch or a key: the user is not working on this device
 
 const clock = (ms) => {
   const s = Math.max(0, Math.ceil(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
+const isSameAnswer = (q, a, b) => (isBlank(q, a) ? isBlank(q, b) : JSON.stringify(a) === JSON.stringify(b));
 
-export async function runView(root) {
-  const run = await getRun();
-  if (!run) { location.replace('#/luyen'); return undefined; }
-  await freshen(run);
+export async function runView(root, params) {
+  const { run, isAbsent } = await openRun(params.get('bai'));
+  if (!run) {
+    if (isAbsent) toast('Máy này chưa có đề của bài này. Chờ đồng bộ xong rồi mở lại nhé.', true);
+    location.replace('#/luyen');
+    return undefined;
+  }
   const [stars, off] = await Promise.all([getStars(), getOff()]);
   const isExam = run.kind === 'exam';
   // In practice the notes from the last time stand above the question. An exam is a test, so there they stay away.
@@ -32,6 +39,8 @@ export async function runView(root) {
   const low = Math.min(5, (run.minutes || 90) / 5) * 60000;     // when the clock turns red
   let done = false;
   let isFixing = false;      // the user looks after a wrong picture, the clock waits
+  let isAway = false;        // the user goes on with this set on another device, the clock waits too
+  let touchedAt = 0;
 
   // Time counts while the page is in front. The question on screen gets it as long as its answer is open.
   const watch = stopwatch((ms) => { if (!done) countOn(run, ms); });
@@ -51,15 +60,18 @@ export async function runView(root) {
   }
   function resume() {
     if (document.hidden || done || isFixing) return;
+    isAway = false;
     watch.start();
     showClock();
   }
   const onVisibility = () => (document.hidden ? pause() : resume());
+  const onTouch = () => { touchedAt = Date.now(); resume(); };
 
   async function finish(timeUp = false) {
     if (done) return;
     countTime();
     done = true;
+    if (timeUp) await saveRun(run);      // brings in what was answered on another device, see open-runs.js
     const attempt = await finishRun(run);
     if (!attempt) toast(`Bài "${run.title}" chưa làm câu nào nên không tính điểm.`);
     else if (timeUp) toast('Hết giờ, app đã nộp bài.');
@@ -70,7 +82,10 @@ export async function runView(root) {
   const isOff = (item) => off.has(keyIn(item));
   const stateOf = (item) => (item.unsure ? 'unsure' : isComplete(item.question, item.answer) ? 'done' : '');
   const classOf = (item) => `${stateOf(item)}${isOff(item) ? ' off' : ''}${stars.has(keyIn(item)) ? ' starred' : ''}`;
-  const paintSheet = () => run.items.forEach((item, i) => { const button = root.querySelector(`[data-go="${i}"]`); if (button) button.className = classOf(item); });
+  function paintSheet() {
+    run.items.forEach((item, i) => { const button = root.querySelector(`[data-go="${i}"]`); if (button) button.className = classOf(item); });
+    root.querySelector('.runbar')?.style.setProperty('--done', finished());
+  }
 
   // Questions left out of the score need no answer.
   const unfinished = () => run.items.filter((i) => !isOff(i) && !isComplete(i.question, i.answer)).length;
@@ -118,12 +133,13 @@ export async function runView(root) {
     typeset(root);
 
     const form = root.querySelector('#answer');
+    const change = (values) => Object.assign(item, values, { at: Math.max(Date.now(), (item.at || 0) + 1) });
     const store = () => {
       countTime();
-      if (!item.checked) item.answer = readAnswer(form, q);
-      item.unsure = form.querySelector('#unsure').checked;
+      const answer = item.checked ? item.answer : readAnswer(form, q);
+      const unsure = form.querySelector('#unsure').checked;
+      if (unsure !== !!item.unsure || !isSameAnswer(q, answer, item.answer)) change({ answer, unsure });
       paintSheet();
-      root.querySelector('.runbar').style.setProperty('--done', finished());
       return saveRun(run);
     };
     const go = async (pos) => { await store(); const how = pos > run.pos ? 'next' : pos < run.pos ? 'back' : ''; run.pos = pos; await saveRun(run); draw(how); window.scrollTo(0, 0); };
@@ -132,12 +148,12 @@ export async function runView(root) {
     root.querySelector('#prev').addEventListener('click', () => go(run.pos - 1));
     root.querySelector('#next')?.addEventListener('click', () => go(run.pos + 1));
     root.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => go(Number(b.dataset.go))));
-    root.querySelector('#check')?.addEventListener('click', async () => { await store(); item.checked = true; await saveRun(run); draw('checked'); });
+    root.querySelector('#check')?.addEventListener('click', async () => { await store(); change({ checked: true }); await saveRun(run); draw('checked'); });
     root.querySelector('#submit').addEventListener('click', async () => {
       await store();
       const blank = run.items.filter((i) => isBlank(i.question, i.answer)).length;
       if (blank === run.items.length && !run.items.some((i) => i.checked)) {
-        if (await ask('Bạn chưa làm câu nào. Bỏ bài này?', 'Bỏ bài', true)) { done = true; await dropRun(); location.replace('#/luyen'); }
+        if (await ask('Bạn chưa làm câu nào. Bỏ bài này?', 'Bỏ bài', true)) { done = true; await dropRun(run.id); location.replace('#/luyen'); }
         return;
       }
       const open = unfinished();
@@ -161,12 +177,41 @@ export async function runView(root) {
     if (root.isConnected) resume();
   });
   const onPictures = ({ detail }) => run.items.forEach((i) => { if (i.packId === detail.packId) i.question = withPicture(i.question, detail); });
+
+  // Something came in from the user's other device.
+  async function onOtherDevice(ids) {
+    if (done || !ids.includes(run.id)) return;
+    const saved = await savedRun(run.id);
+    if (done) return;
+    if (!saved) {
+      done = true;
+      document.getElementById('ask').close('no');
+      const isHandedIn = !!(await db.get('attempts', run.id));
+      toast(isHandedIn ? 'Bài này đã nộp ở máy kia.' : 'Bài này đã bỏ ở máy kia.');
+      location.replace(isHandedIn ? `#/ket-qua?id=${run.id}` : '#/luyen');
+      return;
+    }
+    let isOther = catchUp(run, saved);
+    const where = whereDone(saved);
+    if (where && Date.now() - touchedAt > IDLE && !isFixing && !document.getElementById('ask').open) {
+      // Nobody works here, so this page follows the other one until it is touched.
+      watch.stop();
+      if (!isAway) toast(`Đã lấy phần vừa làm trên ${where}. Chạm vào bài để làm tiếp ở đây.`);
+      isAway = true;
+      isOther ||= run.pos !== saved.pos;
+      run.pos = Math.min(saved.pos, run.items.length - 1);
+    }
+    if (isOther) draw(); else paintSheet();
+    showClock();
+  }
   const endOff = followOff(off, () => { if (!done) draw(); });
+  const endOther = followOpenRuns(onOtherDevice);
   // Another window in front also counts as leaving. A tap brings the clock back should the browser not report the return.
   const listen = (how) => {
     document[how]('visibilitychange', onVisibility);
     ['blur', 'pagehide'].forEach((name) => window[how](name, pause));
-    ['focus', 'pageshow', 'pointerdown', 'keydown'].forEach((name) => window[how](name, resume));
+    ['focus', 'pageshow'].forEach((name) => window[how](name, resume));
+    ['pointerdown', 'keydown'].forEach((name) => window[how](name, onTouch));
     window[how]('pictures', onPictures);
   };
   listen('addEventListener');
@@ -176,11 +221,11 @@ export async function runView(root) {
     countTime();
     if (!timed) return;
     showClock();
-    if (run.left <= 0) {
+    if (run.left <= 0 && !isAway) {
       clearInterval(timer);
       document.getElementById('ask').close('no');
       finish(true);
     }
   }, 500);
-  return () => { clearInterval(timer); listen('removeEventListener'); endOff(); pause(); };
+  return () => { clearInterval(timer); listen('removeEventListener'); endOff(); endOther(); pause(); };
 }

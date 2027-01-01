@@ -1,4 +1,4 @@
-// Moves a saved exam to another subject, together with everything that was done on it.
+// Moves a saved exam to another subject, together with everything that was done on it. A set that is still open follows when it goes on, see withQuestions in open-runs.js.
 import { SUBJECTS, isFullExam, isSchool, minutesFor } from './exam-format.js';
 import { expectedMs } from './level.js';
 import { round2 } from './scoring.js';
@@ -14,9 +14,8 @@ export function looksMisfiled(pack) {
   return own.length >= MIN && own.filter((q) => q.topic === 'khac').length / own.length >= LOST;
 }
 
-// pack: the exam with its new subject and topics. from: the old subject.
-// Returns the records to store; run is undefined when it stays as it is, null when nothing is left of it.
-export function moveWork(pack, from, { attempts, cards, run }, now = Date.now()) {
+// pack: the exam with its new subject and topics. from: the old subject. Returns the records to store.
+export function moveWork(pack, from, { attempts, cards }, now = Date.now()) {
   const to = pack.subject;
   const question = new Map(pack.questions.map((q) => [q.id, q]));
   const isHere = (a) => a.packId === pack.id && question.has(a.questionId);
@@ -44,18 +43,5 @@ export function moveWork(pack, from, { attempts, cards, run }, now = Date.now())
     const q = question.get(c.question.id);
     return { ...c, subject: to, topic: q.topic, part: q.part, question: q, updatedAt: now };
   });
-  return { attempts: moved, cards: own, run: moveRun(pack, from, run) };
-}
-
-function moveRun(pack, from, run) {
-  const isHere = (i) => i.packId === pack.id;
-  if (!run || run.subject !== from || !run.items.some(isHere)) return undefined;
-  const fresh = new Map(pack.questions.map((q) => [q.id, q]));
-  const items = run.items.map((i) => (isHere(i) ? { ...i, question: fresh.get(i.question.id) || i.question } : i));
-  if (items.every(isHere)) return { ...run, subject: pack.subject, items, ...(run.kind === 'exam' && { full: isFullExam(pack.subject, pack.questions), standard: minutesFor(pack.subject, pack.questions) }) };
-  // Not answered yet: out of the set. Answered: it stays, and is scored under its own subject.
-  const isOpen = (i) => isHere(i) && !i.checked && (i.answer === null || i.answer === undefined || i.answer === '' || (Array.isArray(i.answer) && i.answer.every((v) => v === null || v === undefined)));
-  const left = items.filter((i) => !isOpen(i)).map((i) => (isHere(i) ? { ...i, subject: pack.subject } : i));
-  const pos = items.slice(0, run.pos).filter((i) => !isOpen(i)).length;
-  return left.length ? { ...run, items: left, pos: Math.min(pos, left.length - 1) } : null;
+  return { attempts: moved, cards: own };
 }

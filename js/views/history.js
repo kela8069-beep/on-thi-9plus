@@ -2,19 +2,19 @@ import { isChosen, subjectEntries } from '../chosen.js';
 import * as db from '../db.js';
 import { SUBJECTS } from '../exam-format.js';
 import { localDate, addDays, showDate } from '../dates.js';
-import { esc, num, openWork, options, pageHead, signed } from '../html.js';
+import { esc, num, options, pageHead, signed } from '../html.js';
 import { icon } from '../icons.js';
-import { askExamTime } from '../exam-time.js';
+import { beginExam } from '../begin-exam.js';
 import { WORK_KINDS, byMonth, examScores, hasScore, minutesOf, pickRows, withTries } from '../history.js';
 import { countedWork, getOff } from '../off.js';
+import { showOpenRuns } from '../open-box.js';
 import { isSolved } from '../pack.js';
-import { getRun, startExam } from '../runs.js';
 import { outOfTen } from '../scoring.js';
 
 const PAGE = 30;
 
 export async function historyView(root, params) {
-  const [allPacks, saved, run, off] = await Promise.all([db.all('packs'), db.all('attempts'), getRun(), getOff()]);
+  const [allPacks, saved, off] = await Promise.all([db.all('packs'), db.all('attempts'), getOff()]);
   const attempts = countedWork(saved, off);
   const packs = new Map(allPacks.map((p) => [p.id, p]));
   const packId = params.get('de') || '';
@@ -42,7 +42,7 @@ export async function historyView(root, params) {
   const title = packId ? packs.get(packId)?.title || rows[0]?.attempt.title : '';
   root.innerHTML = `<main class="inner">${pageHead('Lịch sử làm đề', [`#/luyen${subject ? `?mon=${subject}` : ''}`, 'Luyện đề'])}
     ${title ? `<p class="note">Các lần làm đề "${esc(title)}". <a href="#/lich-su">Xem tất cả</a></p>` : ''}
-    ${openWork(run)}
+    <div id="open"></div>
     ${packId || !attempts.length ? '' : `<div class="filters">
       <label class="field">Môn<select id="subject"><option value="">Tất cả</option>${options(subjectEntries(subject), subject)}</select></label>
       <label class="field">Loại bài<select id="kind"><option value="">Tất cả</option>${options(Object.entries(WORK_KINDS), kind)}</select></label>
@@ -63,12 +63,10 @@ export async function historyView(root, params) {
 
   ['#subject', '#kind'].forEach((id) => $(id)?.addEventListener('change', () => { location.hash = `#/lich-su?mon=${$('#subject').value}&loai=${$('#kind').value}`; }));
   $('#find')?.addEventListener('input', () => { shown = PAGE; draw(); });
-  $('#works').addEventListener('click', async (e) => {
+  $('#works').addEventListener('click', (e) => {
     if (e.target.id === 'more') { shown += PAGE; draw(); return; }
     const pack = packs.get(e.target.dataset.again);
-    const minutes = pack && await askExamTime(pack, await getRun());
-    if (!minutes) return;
-    await startExam(pack, minutes);
-    location.hash = '#/lam';
+    if (pack) beginExam(pack);
   });
+  return showOpenRuns($('#open'));
 }

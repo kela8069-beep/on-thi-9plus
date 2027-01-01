@@ -17,6 +17,7 @@ Web app ôn thi tốt nghiệp THPT bốn môn Toán, Lý, Hóa, Sinh. HTML, CSS
 - `js/paper-source.js`: đọc nơi ra đề từ tên đề, tô đậm nơi nằm trong danh sách `closePlaces` (người dùng sửa được), gộp các trang cùng đăng một đề
 - `js/subject-guess.js`, `js/move-exam.js`: nhận môn của đề từ nội dung câu hỏi; chuyển đề đã lưu sang môn khác, kèm bài làm và câu sai của đề đó
 - `js/run-clock.js`: đồng hồ làm bài, chỉ chạy khi bài đang mở trước mặt
+- `js/open-runs.js`: các bài đang làm dở, mỗi bài một dòng cài đặt `open/<mã bài>`, chỉ ghi mã câu chứ không chép nội dung câu. Hai máy cùng làm một bài thì từng câu lấy câu trả lời sau cùng. `js/open-box.js`: khung "Làm tiếp" đầu trang Hôm nay và danh sách ở Luyện đề, Lịch sử. `js/begin-exam.js`: hỏi làm tiếp hay làm lại khi đề đó đang làm dở
 - `js/news.js`: đề mới trên mạng ở `#/de-moi`. App tự đọc danh sách bài của toanmath.com, tailieuonthi.edu.vn, mathvn.com, de.math.vn, dethi247.com, huongnghiep.hocmai.vn (môn nào năm nay còn ít đề thì hiện thêm đề năm học trước), tối đa ba giờ một lần, chỉ lưu tên và link
 - Đề thiếu đáp án: câu có `unsolved: true`, chưa thi thử được nhưng luyện theo chuyên đề hoặc chọn câu vẫn có. Bài làm nằm ở `waiting` của bài đó, ngoài mọi điểm và thống kê; `gradeWaiting` trong `js/runs.js` chấm khi đề có đáp án. Nút "Điền đáp án" mở lại đề ở `#/nhap-de?id=` để điền. Câu sai người dùng tự thêm mà chưa có đáp án thì lọc ở Sổ lỗi sai (`tt=thieu`) rồi bấm Sửa
 - `js/exam-kind.js`: đoán loại đề (giữa kì, cuối kì, khảo sát) từ tên đề, dùng cho ô lọc ở trang Luyện đề
@@ -25,6 +26,7 @@ Web app ôn thi tốt nghiệp THPT bốn môn Toán, Lý, Hóa, Sinh. HTML, CSS
 - `js/schedule.js`: ôn sau 1, 3, 7, 21 ngày, tự rút ngắn khi gần thi, 21 ngày cuối đưa cả câu đã thuộc trở lại một lần. `js/review-queue.js`: chọn câu ưu tiên, mặc định 15 câu mỗi ngày
 - `js/reminder.js`: lịch nhắc mỗi ngày qua ứng dụng Lịch, app không có máy chủ nên không tự gửi thông báo khi đang đóng
 - `js/progress.js`: tổng điểm theo ngày của các môn đang chọn, mỗi môn là trung bình 5 đề đầy đủ gần nhất; trang `#/tien-bo`
+- `js/insights.js`: số liệu cho các biểu đồ. `js/views/home-charts.js` ở trang Hôm nay: điểm 8 đề gần nhất của từng môn, số câu mỗi môn trong 30 ngày, chuyên đề mất nhiều điểm nhất trong 60 ngày. `js/views/progress-charts.js` ở trang Tiến bộ: tỉ lệ điểm đạt theo mức khó, thời gian mỗi câu so với dự kiến, số câu sai đã sửa được
 - `js/chosen.js`: các môn người dùng chọn ở Cài đặt, mặc định Toán, Hóa, Sinh. Môn không chọn bị ẩn, dữ liệu vẫn giữ
 - `js/exam-time.js`: đặt giờ cho thi thử và luyện đề. Thi thử quá giờ chuẩn vẫn chấm nhưng không tính vào tổng điểm
 - `js/views/grade.js`, `js/paper-work.js`: chấm bài làm trên giấy ở `#/cham-bai`. App chỉ đọc chữ viết tay trong file đáp án khi nhập đề (xem `js/hand-marks.js`): ở đây người dùng gõ đáp án, hoặc gửi ảnh cho Claude rồi dán câu trả lời. Đề có trong app thì câu sai vào sổ lỗi sai như thi thử; đề ngoài app thì mỗi câu giữ `place`, `right`, thêm vào sổ bằng ảnh qua `#/them-loi?bai=&cau=`
@@ -34,14 +36,14 @@ Web app ôn thi tốt nghiệp THPT bốn môn Toán, Lý, Hóa, Sinh. HTML, CSS
 - `js/effects.js`: khoanh đỏ, dấu tick, pháo giấy; `js/day-grid.js`: mỗi ô một ngày đến kỳ thi, tô mực ngày có học. Máy bật giảm chuyển động thì tắt hết hiệu ứng
 - Đề mới: `foundAt` là lúc app tìm thấy, `newsSeen` là lần xem gần nhất của từng môn
 - `cau-kho/`: câu khó tự soạn, `id` là ngày viết, `js/daily.js` đưa vào app để luyện theo chuyên đề. Từ 28/12/2026 không thêm câu mới. Kiểm tra bằng `perl tests/check-daily.pl`
-- `style.css`: toàn bộ giao diện, màu là biến ở đầu tệp, có bản sáng và bản tối. `js/icons.js`: các hình nhỏ, `js/small-charts.js`: vòng điểm và đường điểm ở trang Hôm nay
+- `style.css`: toàn bộ giao diện, màu là biến ở đầu tệp, có bản sáng và bản tối. `js/icons.js`: các hình nhỏ, `js/small-charts.js`: các biểu đồ nhỏ (vòng điểm, đường điểm, vòng phân bổ, cột điểm) và chú thích khi chạm vào
 - `mau/`: đề mẫu, cũng là ví dụ về định dạng đề
 - `tests/`: mở `/tests/` trong trình duyệt để kiểm tra phần lõi
 - `sw.js`: lưu cả app trên máy và mở từ đó, nên vẫn vào được khi mất mạng hoặc khi có sóng mà mạng không trả lời. Mỗi lần mở chỉ hỏi máy chủ số trong `CACHE`, chờ nhiều nhất 1,5 giây. Vì vậy mỗi lần sửa app phải tăng số đó, không thì các máy giữ bản cũ. Khi thêm tệp mới, thêm tên vào `OWN`. Các danh sách `.json` thì lần nào cũng lấy bản mới. Ở `localhost` và `127.0.0.1` app luôn lấy file từ máy chủ, muốn thử phần này thì mở bằng tên khác, ví dụ `on-thi.localhost`
 - `js/start-check.js`: chạy trước app. GitHub Pages cho trình duyệt giữ file 10 phút, nên sau khi cập nhật có thể lẫn file cũ và mới làm app trống. Tệp này tải lại mọi file một lần, vẫn không được thì hiện nút Tải lại
-- `js/sync.js`: đồng bộ các máy của một người qua kho GitHub riêng tư của họ (`#/dong-bo`), so ba bên bằng giờ sửa cuối (`js/sync-plan.js`). `js/git-hub.js` ghi mọi thay đổi trong một commit, máy kia ghi trước thì đọc lại rồi gộp. Mã truy cập chỉ nằm trong IndexedDB của máy, không vào tệp sao lưu và không vào kho này
+- `js/sync.js`: đồng bộ các máy của một người qua kho GitHub riêng tư của họ (`#/dong-bo`), so ba bên bằng giờ sửa cuối (`js/sync-plan.js`). `js/git-hub.js` ghi mọi thay đổi trong một commit, máy kia ghi trước thì đọc lại rồi gộp. Bài đang làm dở nằm ở tệp riêng `dang-lam.json`, nên khi chỉ có câu trả lời mới thì mỗi lượt gửi rất ít, tối đa 45 giây một lượt. Mã truy cập chỉ nằm trong IndexedDB của máy, không vào tệp sao lưu và không vào kho này
 - `js/clean-text.js`: sửa chữ dán từ nơi khác (dấu rời, font TCVN3, VNI, Symbol, chữ kiểu toán học, `\( \)`)
-- `js/backup.js`: khôi phục là gộp, mục nào sửa sau thì giữ (`updatedAt`, `at`). Bài luyện dở đi theo tệp, bài đang bấm giờ thì không
+- `js/backup.js`: khôi phục là gộp, mục nào sửa sau thì giữ (`updatedAt`, `at`). Bài đang làm dở cũng đi theo tệp
 - `js/paper-parts.js`: chia câu vào ba phần theo số in trên đề, tìm câu bị sót
 
 ## Định dạng đề

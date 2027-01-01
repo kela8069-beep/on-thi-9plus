@@ -5,8 +5,11 @@ import { SUBJECTS, subjectNames } from '../exam-format.js';
 import { num, pageHead, signed } from '../html.js';
 import { countUp } from '../effects.js';
 import { lineChart } from '../line-chart.js';
-import { countedWork, getOff } from '../off.js';
+import { getLevels } from '../level.js';
+import { countedCards, countedWork, getOff } from '../off.js';
 import { scoreDays, streakOf, studyDays, totalNow, workDays } from '../progress.js';
+import { bindTips } from '../small-charts.js';
+import { levelPanel, mistakesPanel, pacePanel } from './progress-charts.js';
 
 // On a phone the table has no room for the year.
 const rowDate = (on) => showDate(on).replace(/(\/\d{4})$/, '<span class="year">$1</span>');
@@ -14,7 +17,7 @@ const ROWS = 30;
 
 export async function progress(root) {
   const today = localDate();
-  const [saved, cards, target, off] = await Promise.all([db.all('attempts'), db.all('cards'), db.getSetting('target'), getOff()]);
+  const [saved, cards, target, off, levels] = await Promise.all([db.all('attempts'), db.all('cards'), db.getSetting('target'), getOff(), getLevels()]);
   const attempts = countedWork(saved, off);
   const subjects = mainIds();
   const outOf = subjects.length * 10;
@@ -33,12 +36,16 @@ export async function progress(root) {
         <p>${now.change === null ? 'Đây là tổng đầu tiên của bạn. Làm thêm đề để thấy mức thay đổi.' : `${now.change === 0 ? 'Không đổi' : `${now.change > 0 ? 'Tăng' : 'Giảm'} ${num(Math.abs(now.change))} điểm`} ${now.since ? `từ ngày ${showDate(now.since)}` : 'trong 7 ngày qua'}.`} ${gap > 0 ? `Còn thiếu ${num(gap)} điểm để đạt mục tiêu ${num(goal)}.` : `Đã đạt mục tiêu ${num(goal)}.`}</p>`}
       <p class="hint">Mỗi môn lấy trung bình 5 đề đầy đủ gần nhất, nên một đề quá dễ hoặc quá khó ít làm lệch kết quả. Đề đặt nhiều hơn giờ chuẩn không được tính. Tổng gồm ${subjectNames(subjects)}, <a href="#/cai-dat">chọn môn khác</a>.</p>
       ${totals.length > 1 ? '<div id="chart"></div>' : ''}</section>
+    ${levelPanel(attempts, subjects, today, levels)}
+    ${pacePanel(attempts, subjects, today)}
+    ${mistakesPanel(countedCards(cards, off), subjects)}
     ${days.length ? `<section class="panel"><h2>Điểm theo ngày</h2><div class="scroll"><table class="parts days"><thead><tr><th>Ngày</th>${subjects.map((s) => `<th>${SUBJECTS[s].name}</th>`).join('')}<th>Tổng</th><th>Thay đổi</th></tr></thead>
       <tbody>${days.slice(-ROWS).reverse().map((d) => `<tr><td>${rowDate(d.on)}</td>${subjects.map((s) => `<td>${d.scores[s] === null ? '' : num(d.scores[s])}</td>`).join('')}<td><b>${d.total === null ? '' : num(d.total)}</b></td><td>${d.change === null ? '' : signed(d.change)}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
     <section class="panel"><h2>Việc đã làm mỗi ngày</h2>${work.length ? `<p class="hint">${streak ? `Đã học ${streak} ngày liên tiếp. ` : ''}Ở trang Hôm nay, ô càng sáng là ngày đó làm càng nhiều câu.</p><div class="scroll"><table class="parts days"><thead><tr><th>Ngày</th><th>Câu đã làm</th><th>Đạt</th><th>Câu sai ôn lại</th></tr></thead>
       <tbody>${work.slice(0, ROWS).map((d) => `<tr><td>${d.on === today ? 'Hôm nay' : rowDate(d.on)}</td><td>${d.questions || ''}</td><td>${d.rate === null ? '' : `${d.rate}%`}</td><td>${d.reviews ? `${d.right}/${d.reviews} đúng` : ''}</td></tr>`).join('')}</tbody></table></div>`
       : '<p class="hint">Chưa có dữ liệu. Làm vài câu trong app thì ngày đó sẽ hiện ở đây.</p>'}</section></main>`;
 
+  root.querySelectorAll('.plot').forEach(bindTips);
   if (now.total !== null) requestAnimationFrame(() => countUp(root.querySelector('#total'), now.total));
   if (totals.length > 1) {
     return lineChart(root.querySelector('#chart'), {

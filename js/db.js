@@ -38,6 +38,14 @@ export const get = (store, id) => run(store, 'readonly', (tx) => tx.objectStore(
 export const keys = (store) => run(store, 'readonly', (tx) => tx.objectStore(store).getAllKeys());
 export const put = (store, record) => told(run(store, 'readwrite', (tx) => tx.objectStore(store).put(record)), [[store, [record.id]]]);
 export const remove = (store, id) => told(run(store, 'readwrite', (tx) => tx.objectStore(store).delete(id)), [[store, [id]]]);
+// Reads and writes one record in a single step, so no other write comes between. change(record or undefined) gives the new record, null to delete it, or undefined to leave it.
+export const update = (store, id, change, { quiet = false } = {}) => told(run(store, 'readwrite', (tx) => {
+  const records = tx.objectStore(store);
+  records.get(id).onsuccess = (e) => {
+    const next = change(e.target.result);
+    if (next) records.put(next); else if (next === null) records.delete(id);
+  };
+}), [[store, [id]]], quiet);
 // Looks at the records one by one, without holding all of them in memory.
 export const each = (store, look) => run(store, 'readonly', (tx) => {
   tx.objectStore(store).openCursor().onsuccess = (e) => { const cursor = e.target.result; if (cursor) { look(cursor.value); cursor.continue(); } };

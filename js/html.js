@@ -1,5 +1,5 @@
 // Small helpers shared by every screen.
-import { chip, icon } from './icons.js';
+import { icon } from './icons.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const num = (n) => Number(n).toLocaleString('vi-VN', { maximumFractionDigits: 2 });
@@ -82,8 +82,6 @@ export const ask = async (message, yes, danger) => Boolean(await askForm(`<p>${e
 export const pickSubject = (subjects, current, hrefOf) => (Object.keys(subjects).length < 2 ? '' : `<nav class="tabs${Object.keys(subjects).length > 4 ? ' many' : ''}" aria-label="Môn học">${Object.entries(subjects)
   .map(([id, s]) => `<a href="${hrefOf(id)}"${id === current ? ' aria-current="true"' : ''}>${icon(id)}${s.name}</a>`).join('')}</nav>`);
 
-// The work that was left open
-export const openWork = (run) => (run ? `<section class="panel"><ul class="tasks"><li>${chip('play')}<div><h3>Bài đang làm dở</h3><p>${esc(run.title)}</p></div><a class="btn small" href="#/lam">Làm tiếp</a></li></ul></section>` : '');
 
 // The top of a page. back: the page its arrow leads to and the name of that page. more: what can be done here.
 export const pageHead = (title, back = null, more = '') => `<header class="head top">${back ? `<a class="back" href="${esc(back[0])}" aria-label="Về ${esc(back[1])}">${icon('back')}</a>` : ''}<h1>${title}</h1>${more}</header>`;

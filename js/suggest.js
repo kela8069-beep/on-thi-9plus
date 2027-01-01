@@ -92,8 +92,8 @@ function weakTopic(answers, questions, levels) {
 }
 
 // attempts: as they count, see off.js. off: keys of the questions the user left out. store: the list of the exam store, empty when it could not be read.
-// busy: the exam that is open now. picked: subject -> the exam the user wants next.
-export function suggest({ subjects, packs, attempts, off = new Set(), store = [], levels = {}, today, target, examDate, busy = null, picked = new Map() }) {
+// open: ids of the exams that are being done now. picked: subject -> the exam the user wants next.
+export function suggest({ subjects, packs, attempts, off = new Set(), store = [], levels = {}, today, target, examDate, open: started = [], picked = new Map() }) {
   const left = daysBetween(today, examDate);
   const isFinal = left > 0 && left <= FINAL_WEEKS;
 
@@ -112,7 +112,7 @@ export function suggest({ subjects, packs, attempts, off = new Set(), store = []
     const direction = last && !isFinal ? Math.sign(round1(wanted - last.rate)) : 0;
     const distance = (rate) => { const by = (rate ?? OFFICIAL) - wanted; return Math.abs(by) * (by * direction < 0 ? WRONG_WAY : 1); };
 
-    const done = new Set([...exams.map((a) => a.packId), busy]);
+    const done = new Set([...exams.map((a) => a.packId), ...started]);
     const seen = new Set(work.flatMap((a) => a.answers.map((x) => keyOf(x.packId, x.questionId))));
     const open = own.filter((p) => !done.has(p.id) && !isDaily(p));
     const all = [

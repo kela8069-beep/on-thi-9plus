@@ -2,13 +2,16 @@ import { mainIds, shownSubjects, subjectOf } from '../chosen.js';
 import * as db from '../db.js';
 import { localDate } from '../dates.js';
 import { PARTS, PART_ORDER, SUBJECTS, isFullExam, isSchool, minutesFor } from '../exam-format.js';
-import { ask, esc, num, openWork, options, pageHead, pickSubject, toast } from '../html.js';
+import { ask, esc, num, options, pageHead, pickSubject, toast } from '../html.js';
 import { chip, icon } from '../icons.js';
-import { TIME_ERROR, askExamTime, limitField, readLimit } from '../exam-time.js';
+import { TIME_ERROR, limitField, readLimit } from '../exam-time.js';
 import { importFile } from '../backup.js';
+import { beginExam } from '../begin-exam.js';
+import { showOpenRuns } from '../open-box.js';
+import { runPage, withoutExam } from '../open-runs.js';
 import { LEVELS, getLevels, keyOf, rateExam } from '../level.js';
 import { rankFor } from '../rank.js';
-import { getRun, pickQuestions, startExam, startPractice } from '../runs.js';
+import { pickQuestions, startPractice } from '../runs.js';
 import { outOfTen } from '../scoring.js';
 import { isDaily } from '../daily.js';
 import { KINDS, isRecent, kindOf, plainText } from '../exam-kind.js';
@@ -28,7 +31,7 @@ const levelMark = (name) => `<span class="lv l${Object.keys(LEVELS).find((id) =>
 export async function practice(root, params, refresh) {
   const subject = subjectOf(params);
   const sort = SORTS[params.get('xep')] ? params.get('xep') : 'moi';
-  const [allPacks, saved, allCards, run, levels, stars, off] = await Promise.all([db.all('packs'), db.all('attempts'), db.all('cards'), getRun(), getLevels(), getStars(), getOff()]);
+  const [allPacks, saved, allCards, levels, stars, off] = await Promise.all([db.all('packs'), db.all('attempts'), db.all('cards'), getLevels(), getStars(), getOff()]);
   const [attempts, cards] = [countedWork(saved, off), countedCards(allCards, off)];
   const fresh = (await unseenPapers(await savedNews())).filter((i) => i.subject === subject).length;
   const packs = allPacks.filter((p) => p.subject === subject).sort((a, b) => b.addedAt - a.addedAt);
@@ -63,7 +66,7 @@ export async function practice(root, params, refresh) {
       <a href="#/cham-bai?mon=${subject}" aria-label="Chấm bài làm giấy">${chip('grade')}Chấm bài</a>
       <a href="#/de-moi?mon=${subject}" aria-label="Đề mới nhất${fresh ? `, ${fresh} đề chưa xem` : ''}">${chip('news')}Đề mới${fresh ? `<b>${fresh}</b>` : ''}</a></nav>
     ${pickSubject(shownSubjects(subject), subject, (id) => `#/luyen?mon=${id}&xep=${sort}`)}
-    ${openWork(run)}
+    <div id="open"></div>
     ${packs.length ? `
       <section class="panel"><h2>Luyện theo chuyên đề</h2>
         <form id="drill" class="filters">
@@ -125,8 +128,8 @@ export async function practice(root, params, refresh) {
       e.preventDefault();
       const minutes = readLimit(drill.minutes.value);
       if (Number.isNaN(minutes)) { toast(TIME_ERROR, true); return; }
-      if (!(await okToReplace(run))) return;
-      if (await startPractice(toDraw, filter(), Number(drill.count.value), context, minutes)) location.hash = '#/lam';
+      const id = await startPractice(toDraw, filter(), Number(drill.count.value), context, minutes);
+      if (id) location.hash = runPage(id);
     });
   }
 
@@ -143,13 +146,7 @@ export async function practice(root, params, refresh) {
     root.querySelector('#no-exam').textContent = shown ? '' : 'Không có đề nào khớp tên này.';
   });
 
-  root.querySelectorAll('[data-exam]').forEach((b) => b.addEventListener('click', async () => {
-    const pack = packs.find((p) => p.id === b.dataset.exam);
-    const minutes = await askExamTime(pack, run);
-    if (!minutes) return;
-    await startExam(pack, minutes);
-    location.hash = '#/lam';
-  }));
+  root.querySelectorAll('[data-exam]').forEach((b) => b.addEventListener('click', () => beginExam(packs.find((p) => p.id === b.dataset.exam))));
 
   root.querySelectorAll('[data-share]').forEach((b) => b.addEventListener('click', async () => {
     const row = b.closest('li');
@@ -168,17 +165,17 @@ export async function practice(root, params, refresh) {
 
   root.querySelectorAll('[data-remove]').forEach((b) => b.addEventListener('click', async () => {
     const pack = packs.find((p) => p.id === b.dataset.remove);
-    const message = pack.sample ? `Xóa "${pack.title}" cùng điểm và câu sai của đề mẫu này?` : `Xóa đề "${pack.title}"? Điểm và câu sai đã lưu vẫn được giữ.`;
+    const open = await withoutExam(pack.id);
+    const message = `${pack.sample ? `Xóa "${pack.title}" cùng điểm và câu sai của đề mẫu này?` : `Xóa đề "${pack.title}"? Điểm và câu sai đã lưu vẫn được giữ.`}${open.remove.length ? ' Bài đang làm dở của đề này cũng bị bỏ.' : ''}`;
     if (!(await ask(message, 'Xóa đề', true))) return;
-    const removed = { packs: [pack.id] };
+    const removed = { packs: [pack.id], settings: open.remove };
     if (pack.sample) {
       removed.cards = (await db.all('cards')).filter((c) => c.packId === pack.id).map((c) => c.id);
       removed.attempts = saved.filter((a) => a.sample && a.answers.every((x) => x.packId === pack.id)).map((a) => a.id);
     }
-    await db.commit({ remove: removed });
+    await db.commit({ put: { settings: open.put }, remove: removed });
     tidyOriginals();
     refresh();
   }));
+  return showOpenRuns(root.querySelector('#open'));
 }
-
-const okToReplace = (run) => (run ? ask(`Bài "${run.title}" đang làm dở sẽ bị bỏ. Bắt đầu bài mới?`, 'Bắt đầu bài mới', true) : true);

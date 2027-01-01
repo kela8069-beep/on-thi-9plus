@@ -30,7 +30,7 @@ import { withPicture } from '../pictures.js';
 import { askedPicture } from '../question.js';
 import { paperAgain } from '../question-again.js';
 import { findHeads } from '../question-lines.js';
-import { getRun, gradeAgain, gradeWaiting } from '../runs.js';
+import { gradeAgain, gradeWaiting } from '../runs.js';
 import { readImageWords, stopReading } from '../photo-text.js';
 import { guessSubject } from '../subject-guess.js';
 import { keepGoing } from '../keep-going.js';
@@ -909,13 +909,9 @@ export async function importView(root, params, refresh, toBook = null) {
     const fresh = new Map(pack.questions.map((q) => [`${pack.id}/${q.id}`, q]));
     const allCards = saved ? await db.all('cards') : [];
     const cards = allCards.filter((c) => fresh.has(c.id)).map((c) => ({ ...c, question: fresh.get(c.id), topic: fresh.get(c.id).topic, part: fresh.get(c.id).part, updatedAt: Date.now() }));
-    const run = saved ? await getRun() : null;
-    const work = saved && pack.subject !== saved.subject ? moveWork(pack, saved.subject, { attempts: await db.all('attempts'), cards: allCards, run }) : null;
-    // So does the set that is open.
-    const isOpen = !work && run?.items.some((i) => i.packId === pack.id);
-    const open = isOpen ? { ...run, items: run.items.map((i) => (i.packId === pack.id ? { ...i, question: fresh.get(keyOf(pack.id, i.question.id)) || i.question } : i)) } : work?.run;
+    const work = saved && pack.subject !== saved.subject ? moveWork(pack, saved.subject, { attempts: await db.all('attempts'), cards: allCards }) : null;
     try {
-      await db.commit({ put: { packs: [{ ...pack, addedAt: saved?.addedAt || Date.now(), updatedAt: Date.now() }], cards: work?.cards || cards, attempts: work?.attempts || [], settings: open ? [{ id: 'run', value: open }] : [] }, ...(open === null && { remove: { settings: ['run'] } }) });
+      await db.commit({ put: { packs: [{ ...pack, addedAt: saved?.addedAt || Date.now(), updatedAt: Date.now() }], cards: work?.cards || cards, attempts: work?.attempts || [] } });
       if (saved) for (const q of pack.questions) if (overrides[keyOf(pack.id, q.id)]) await setLevel(keyOf(pack.id, q.id), null);     // now part of the paper itself
     } catch { toast('Chưa lưu được, có thể máy đã hết chỗ trống.', true); return null; }
     return pack;

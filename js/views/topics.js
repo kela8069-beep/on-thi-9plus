@@ -2,14 +2,15 @@ import { shownSubjects, subjectOf } from '../chosen.js';
 import * as db from '../db.js';
 import { PARTS, PART_ORDER, REASONS, SUBJECTS, topicName } from '../exam-format.js';
 import { localDate, showDate } from '../dates.js';
-import { ask, esc, num, pageHead, pickSubject, typeset } from '../html.js';
+import { esc, num, pageHead, pickSubject, typeset } from '../html.js';
 import { icon } from '../icons.js';
 import { LEVELS, getLevels, keyOf, showTime } from '../level.js';
 import { countedCards, countedPacks, countedWork, getOff } from '../off.js';
 import { rankFor } from '../rank.js';
 import { RECENT_DAYS, lossesByLevel, lossesByPart, lossesByTopic, real } from '../stats.js';
 import { bindStars, getStars, starButton } from '../star.js';
-import { getRun, pickQuestions, startPractice } from '../runs.js';
+import { runPage } from '../open-runs.js';
+import { pickQuestions, startPractice } from '../runs.js';
 import { cardTitle } from '../card.js';
 import { outOfTen } from '../scoring.js';
 import { WORK_KINDS, hasScore } from '../history.js';
@@ -39,7 +40,7 @@ const bars = (rows, unit) => {
 export async function topics(root, params) {
   const subject = subjectOf(params);
   const day = localDate();
-  const [packs, saved, allCards, run, levels, stars, off] = await Promise.all([db.all('packs'), db.all('attempts'), db.all('cards'), getRun(), getLevels(), getStars(), getOff()]);
+  const [packs, saved, allCards, levels, stars, off] = await Promise.all([db.all('packs'), db.all('attempts'), db.all('cards'), getLevels(), getStars(), getOff()]);
   const [attempts, cards] = [countedWork(saved, off), countedCards(allCards, off)];
   const own = countedPacks(packs.filter((p) => !p.sample), off);
   const byTopic = lossesByTopic(attempts, subject, day);
@@ -93,8 +94,8 @@ export async function topics(root, params) {
   bindStars(root, stars);
 
   const drill = async (filter) => {
-    if (run && !(await ask(`Bài "${run.title}" đang làm dở sẽ bị bỏ. Bắt đầu bài mới?`, 'Bắt đầu bài mới', true))) return;
-    if (await startPractice(own, { subject, ...filter }, 10, { levels, rank })) location.hash = '#/lam';
+    const id = await startPractice(own, { subject, ...filter }, 10, { levels, rank });
+    if (id) location.hash = runPage(id);
   };
   root.querySelectorAll('[data-topic]').forEach((b) => b.addEventListener('click', () => drill({ topic: b.dataset.topic })));
   root.querySelector('#tough')?.addEventListener('click', () => drill({ level: 'missed' }));

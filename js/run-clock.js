@@ -4,15 +4,16 @@ const ASLEEP = 5000;     // no tick for so long: the device slept or the page wa
 
 // The rest is written down at every tick, in a place that is saved at once: a phone may close the app without a word.
 const note = (run) => { try { localStorage.setItem(KEY, `${run.id} ${Math.round(run.left)}`); } catch { /* the run itself keeps it too */ } };
-export const forgetClock = () => { try { localStorage.removeItem(KEY); } catch { /* nothing was noted */ } };
+const noted = () => { try { const [id, left] = (localStorage.getItem(KEY) || '').split(' '); return { id, left: Number(left) }; } catch { return {}; } };
+export const forgetClock = (runId) => { if (noted().id === runId) localStorage.removeItem(KEY); };
 
 // Sets run.left, in ms. Runs of older versions had an end time instead.
 export function openClock(run, now = Date.now()) {
   if (!run.minutes) return;
   run.left ??= run.endsAt ? run.endsAt - now : run.minutes * 60000;
   delete run.endsAt;
-  const [id, left] = (() => { try { return (localStorage.getItem(KEY) || '').split(' '); } catch { return []; } })();
-  if (id === run.id && Number(left) < run.left) run.left = Number(left);
+  const { id, left } = noted();
+  if (id === run.id && left < run.left) run.left = left;
 }
 
 // count(ms) gets the time that passed since the last tick.

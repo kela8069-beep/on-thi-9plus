@@ -4,28 +4,26 @@ import { PARTS, SUBJECTS, isFullExam, minutesFor } from './exam-format.js';
 import { localDate } from './dates.js';
 import { LEVELS, LEVEL_IDS, expectedMs, getLevels, keyOf, ownLevel, splitByLevel } from './level.js';
 import { rightAnswer } from './paper-work.js';
+import { addRun, dropRun, placeOf } from './open-runs.js';
 import { forgetClock, timeTaken } from './run-clock.js';
 import { hasNote, packCard, starCard } from './card.js';
 import { isBlank, round2, scoreQuestion, totalOf } from './scoring.js';
 import { getStars } from './star.js';
 
-export const getRun = () => db.getSetting('run');
-export const saveRun = (run) => db.setSetting('run', run);
-export const dropRun = () => { forgetClock(); return db.remove('settings', 'run'); };
-
-// minutes: the time limit, or null for no clock.
-function newRun(fields, items, minutes = null) {
-  // left: ms on the clock, see run-clock.js.
-  return { id: db.newId(), startedAt: Date.now(), minutes, left: minutes ? minutes * 60000 : null, pos: 0, items: items.map((i) => ({ ...i, answer: null, unsure: false, checked: false, ms: 0 })), ...fields };
+// Opens a new set, see open-runs.js, and gives its id. minutes: the time limit, or null for no clock.
+async function begin(fields, items, minutes = null) {
+  const id = db.newId();
+  // left: ms on the clock, see run-clock.js. at: when an answer was changed last, set once there is one.
+  await addRun({ id, startedAt: Date.now(), minutes, left: minutes ? minutes * 60000 : null, pos: 0, items: items.map((i) => ({ ...i, answer: null, unsure: false, checked: false, ms: 0 })), ...fields });
+  return id;
 }
 
-export async function startExam(pack, minutes) {
+export function startExam(pack, minutes) {
   const standard = minutesFor(pack.subject, pack.questions);
-  const run = newRun({
+  return begin({
     kind: 'exam', subject: pack.subject, title: pack.title, packId: pack.id, sample: pack.sample,
     full: isFullExam(pack.subject, pack.questions), standard,
   }, pack.questions.map((question) => ({ packId: pack.id, question })), minutes || standard);
-  await saveRun(run);
 }
 
 // What the ranking can choose: questions with a star, all that gave trouble, or these and new ones like those the user often misses.
@@ -83,7 +81,7 @@ const closest = (near, levelNow, rank, order) => (found) => {
   return order(found).sort((a, b) => far.get(a) - far.get(b));
 };
 
-// context.near: a level. The set then holds questions around it and goes from easy to hard.
+// context.near: a level. The set then holds questions around it and goes from easy to hard. Gives null when no question fits.
 export async function startPractice(packs, filter, count, context = {}, minutes) {
   const { subject, parts = [], topic, level } = filter;
   const { levels = {}, rank, near } = context;
@@ -91,14 +89,13 @@ export async function startPractice(packs, filter, count, context = {}, minutes)
   const levelNow = (f) => levels[keyOf(f.packId, f.question.id)] || ownLevel(f.question) || near;
   const found = drawQuestions(pickQuestions(packs, filter, context), parts, count, near ? closest(near, levelNow, rank, order) : order);
   if (near) found.sort((a, b) => levelNow(a) - levelNow(b));
-  if (!found.length) return false;
+  if (!found.length) return null;
   const what = topic ? SUBJECTS[subject].topics[topic] : { mine: 'Câu khó với bạn', missed: 'Câu khó với bạn', star: 'Câu có sao', hard: 'Câu 8+ và 9+' }[level] || (level ? `Câu ${LEVELS[level].toLowerCase()}` : '');
   const kinds = parts.map((p) => PARTS[p]).join(' và ');
-  await saveRun(newRun({
+  return begin({
     kind: 'practice', subject, title: [what, kinds].filter(Boolean).join(', ') || 'Luyện tổng hợp', packId: null, full: false,
     sample: found.some((f) => f.sample),
-  }, found.map(({ packId, question }) => ({ packId, question })), minutes));
-  return true;
+  }, found.map(({ packId, question }) => ({ packId, question })), minutes);
 }
 
 const sumOf = ({ subject, sample }, answers) => ({ subject, sample: !!sample, answers, ...totalOf(answers) });
@@ -196,20 +193,13 @@ export async function gradeAgain(pack, before) {
   return count;
 }
 
-// An answer can be filled in while the set is still open.
-export async function freshen(run) {
-  const old = run.items.filter((i) => i.question.unsolved);
-  if (!old.length) return;
-  const packs = new Map((await db.all('packs')).map((p) => [p.id, p]));
-  old.forEach((i) => { i.question = packs.get(i.packId)?.questions.find((q) => q.id === i.question.id) || i.question; });
-}
 
 // Saves the result and puts every missed or unsure question into the mistake book.
 export async function finishRun(run) {
   const finishedAt = Date.now();
   const today = localDate(new Date(finishedAt));
   // An exam opened by mistake says nothing about the user.
-  if (run.items.every((i) => isBlank(i.question, i.answer) && !i.checked)) { await dropRun(); return null; }
+  if (run.items.every((i) => isBlank(i.question, i.answer) && !i.checked)) { await dropRun(run.id); return null; }
   // In practice, questions never reached are left out rather than counted as wrong.
   const items = (run.kind === 'practice' ? run.items.filter((i) => i.checked || !isBlank(i.question, i.answer)) : run.items).map((i, n) => ({ ...i, place: n + 1 }));
   const { answers, cards } = await markPlaced(run, items.filter((i) => !i.question.unsolved), today);
@@ -219,8 +209,8 @@ export async function finishRun(run) {
     startedAt: run.startedAt, finishedAt, took: timeTaken(run), on: today, minutes: run.minutes || null, standard: run.standard || null, leftOut: run.items.length - items.length,
     ...(waiting.length ? { waiting } : {}),
   };
-  await db.commit({ put: { attempts: [attempt], cards }, remove: { settings: ['run'] } });
-  forgetClock();
+  await db.commit({ put: { attempts: [attempt], cards }, remove: { settings: [placeOf(run.id)] } });
+  forgetClock(run.id);
   return attempt;
 }
 
@@ -241,4 +231,4 @@ export async function savePaper({ subject, title, on, pack = null, items }) {
 }
 
 // Questions picked by hand from one paper, in the order of the paper.
-export const startChosen = async (pack, questions, minutes) => saveRun(newRun({ kind: 'practice', subject: pack.subject, title: `${pack.title}, ${questions.length} câu tự chọn`, packId: null, full: false, sample: pack.sample }, questions.map((question) => ({ packId: pack.id, question })), minutes));
+export const startChosen = (pack, questions, minutes) => begin({ kind: 'practice', subject: pack.subject, title: `${pack.title}, ${questions.length} câu tự chọn`, packId: null, full: false, sample: pack.sample }, questions.map((question) => ({ packId: pack.id, question })), minutes);

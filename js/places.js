@@ -1,6 +1,7 @@
 // Remembers where the user was in each tab. Screens stay in memory with everything typed, opened and scrolled to, so changing tabs loses nothing.
 import * as db from './db.js';
 import { localDate } from './dates.js';
+import { isOpenRun } from './open-runs.js';
 
 // Screens that hold unfinished work. They stay until the work is saved or canceled; lists are only kept while the data is the same.
 const WORK = ['them-loi', 'on-lai', 'nhap-de', 'cham-bai', 'diem-giay', 'chon-cau'];
@@ -14,7 +15,7 @@ const keyOf = (hash) => (!/[?&](id|bai)=/.test(hash) && /^#\/(nhap-de|them-loi)(
 
 export const dataChanged = () => { writes += 1; };
 db.onWrite((store, ids) => {
-  if (store === 'settings' && ids.every((id) => id === 'run')) return;     // an exam in progress is saved all the time
+  if (store === 'settings' && ids.every(isOpenRun)) return;     // an exam in progress is saved all the time
   dataChanged();
   // A form for something that was changed elsewhere would bring the old version back.
   for (const place of [...kept.values()]) if (['id', 'bai'].some((name) => ids.includes(place.params.get(name)))) drop(place);
@@ -37,6 +38,7 @@ export function leavePlace(place, nextTab) {
   const { hash, path, tab, screen } = place;
   place.top = scrollY;
   const isDone = 'done' in screen.dataset;
+  if (path === 'lam') dataChanged();       // lists say how far it is
   if (tab !== nextTab && tab) lastOf.set(tab, isDone ? screen.dataset.done : hash);
   // The home page is always drawn anew, and an exam in progress is saved by itself.
   if (isDone || !tab || path === 'lam' || (tab === nextTab && !WORK.includes(path))) { place.stop?.(); return; }

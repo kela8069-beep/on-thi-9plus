@@ -2,13 +2,14 @@
 import * as db from '../db.js';
 import { daysBetween } from '../dates.js';
 import { SUBJECTS, topicName } from '../exam-format.js';
-import { askExamTime } from '../exam-time.js';
-import { ask, esc, num, toast } from '../html.js';
+import { beginExam } from '../begin-exam.js';
+import { esc, num, toast } from '../html.js';
 import { chip } from '../icons.js';
 import { LEVELS, ratingName } from '../level.js';
 import { countedPacks } from '../off.js';
+import { runPage } from '../open-runs.js';
 import { rankFor } from '../rank.js';
-import { startExam, startPractice } from '../runs.js';
+import { startPractice } from '../runs.js';
 import { storeList, takeExam } from '../store.js';
 import { suggest } from '../suggest.js';
 
@@ -31,10 +32,10 @@ function reason({ next: { rate }, last, wanted, isFinal, isNew, weak, hasHarder 
   return `${got}. Đề này ${Math.abs(more) <= ABOUT_EQUAL ? 'khó tương đương' : more > 0 ? 'khó hơn một chút để lên dần' : 'dễ hơn cho vừa sức'}.`;
 }
 
-// data: { packs, attempts, cards, off, stars, levels, today, target, examDate, subjects, run, store }. attempts, cards, off: see off.js. store: the list of the exam store as it was last seen.
+// data: { packs, attempts, cards, off, stars, levels, today, target, examDate, subjects, open, store }. attempts, cards, off: see off.js. open: ids of the exams being done. store: the list of the exam store as it was last seen.
 // Resolves once the newest list was looked at.
 export async function nextExams(box, data) {
-  const { attempts, cards, off, stars, levels, today, subjects, run } = data;
+  const { attempts, cards, off, stars, levels, today, subjects } = data;
   let { packs, store } = data;
   let isLooking = !store.length;      // on a new device nothing is known about the store until its list arrives
   let list = [];
@@ -57,7 +58,7 @@ export async function nextExams(box, data) {
   };
 
   function draw() {
-    list = suggest({ ...data, packs, store, busy: run?.packId, picked });
+    list = suggest({ ...data, packs, store, picked });
     const counts = subjects.map((id) => [id, at(id).recent]);
     const about = [
       subjects.length > 1 && counts.some(([, n]) => n) && `Hai tuần qua: ${counts.map(([id, n]) => `${SUBJECTS[id].name} ${n} đề`).join(', ')}.`,
@@ -68,10 +69,10 @@ export async function nextExams(box, data) {
   draw();
 
   async function practise(subject, topic, count, near) {
-    if (run && !(await ask(`Bài "${run.title}" đang làm dở sẽ bị bỏ. Bắt đầu bài mới?`, 'Bắt đầu bài mới', true))) return;
     const { next } = at(subject);
     const rank = rankFor(subject, { attempts, cards, stars, levels, today });
-    if (await startPractice(countedPacks(packs.filter((p) => !p.sample && p.id !== next?.id), off), { subject, topic }, count, { levels, rank, near })) location.hash = '#/lam';
+    const id = await startPractice(countedPacks(packs.filter((p) => !p.sample && p.id !== next?.id), off), { subject, topic }, count, { levels, rank, near });
+    if (id) location.hash = runPage(id);
   }
 
   const go = {
@@ -99,10 +100,7 @@ export async function nextExams(box, data) {
         if (!box.isConnected) return;
         draw();
       }
-      const minutes = await askExamTime(pack, run);
-      if (!minutes) return;
-      await startExam(pack, minutes);
-      location.hash = '#/lam';
+      await beginExam(pack);
     },
   };
   box.addEventListener('click', (e) => {

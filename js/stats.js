@@ -19,7 +19,8 @@ export function averageScore(attempts, subject, last = 5) {
   return scores.length ? { value: round2(scores.reduce((a, b) => a + b, 0) / scores.length), count: scores.length } : null;
 }
 
-function recentAnswers(attempts, subject, today) {
+// Every answer of a subject in the last weeks, from exams and practice.
+export function recentAnswers(attempts, subject, today) {
   const since = addDays(today, -RECENT_DAYS);
   return real(attempts).filter((a) => a.subject === subject && a.on >= since).flatMap((a) => a.answers);
 }

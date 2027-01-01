@@ -37,6 +37,7 @@ import { withPicture } from '../js/pictures.js';
 import { alike } from '../js/question-again.js';
 import { drawQuestions, pickQuestions } from '../js/runs.js';
 import { countOn, openClock, stopwatch, timeTaken } from '../js/run-clock.js';
+import { catchUp, joinRuns, withQuestions } from '../js/open-runs.js';
 import { looksMisfiled, moveWork } from '../js/move-exam.js';
 import { guessSubject } from '../js/subject-guess.js';
 import { readLimit, readMinutes } from '../js/exam-time.js';
@@ -53,6 +54,7 @@ import { takeMarkedOptions } from '../js/marked-options.js';
 import { rankFor, troubleOf } from '../js/rank.js';
 import { averageScore, lossesByLevel, lossesByTopic } from '../js/stats.js';
 import { nextLevel, strengthOf, suggest } from '../js/suggest.js';
+import { biggestLosses, changeOf, lastScores, mistakesOf, paceOf, shareByLevel, workBySubject } from '../js/insights.js';
 import { countedCards, countedPacks, countedWork } from '../js/off.js';
 import { isFlag, isFlagId } from '../js/flags.js';
 
@@ -162,7 +164,7 @@ lines.push(`     ${JSON.stringify([easy, usual, tough])}`);
   const next = (list, more = {}) => suggest({ subjects: ['toan'], packs, attempts: list, today: '2027-01-10', target: 9, examDate: '2027-06-11', ...more })[0];
   const ids = (s) => s.choices.map((c) => c.id).join('');
   is('next exam: a harder one after a good score, an easier one after a weak score', [ids(next([did('b', 9, '2027-01-08')])), ids(next([did('b', 5, '2027-01-08')]))], ['ac', 'ca']);
-  is('next exam: nothing that was done, is open, waits for answers or is a sample', [ids(next([did('b', 9, '2027-01-08')], { busy: 'a' })), ids(next([], { packs: [paper('a', 'usual', { sample: true }), { ...packs[1], questions: [{ part: 'choice', unsolved: true }] }] })), next([], { packs: [{ ...packs[1], questions: [{ part: 'choice', unsolved: true }] }] }).unsolved], ['c', '', 1]);
+  is('next exam: nothing that was done, is open, waits for answers or is a sample', [ids(next([did('b', 9, '2027-01-08')], { open: ['a'] })), ids(next([], { packs: [paper('a', 'usual', { sample: true }), { ...packs[1], questions: [{ part: 'choice', unsolved: true }] }] })), next([], { packs: [{ ...packs[1], questions: [{ part: 'choice', unsolved: true }] }] }).unsolved], ['c', '', 1]);
   const held = paper('w', 'usual', { questions: [...packs[1].questions.slice(1), { ...packs[1].questions[0], id: 'u', unsolved: true }] });
   is('next exam: a question without an answer holds it back until the user leaves it out', [new Set(), new Set(['w/u'])].map((off) => next([], { packs: [held], off })).map((s) => [ids(s), s.unsolved]), [['', 1], ['w', 0]]);
   is('next exam: with extra time it counts as done, but not for the level', (({ last, recent }) => [last, recent])(next([did('b', 9, '2027-01-08', { minutes: 120, standard: 90 })])), [null, 1]);
@@ -754,13 +756,30 @@ is('"phản ứng" is not pH', [guessTopic('hoa', 'Phản ứng của glucose v�
       { id: '3', subject: 'toan', packId: null, answers: [a('other', '1', 'short', 0.5, 0.5)], score: 0.5, max: 0.5 },
       { id: '4', subject: 'toan', packId: null, answers: [], waiting: [{ packId: 'p', questionId: '2', part: 'choice', topic: 'khac' }], score: 0, max: 0 }],
     cards: [{ id: 'p/11', packId: 'p', subject: 'toan', topic: 'luong-giac', question: list[10], note: 'x' }, { id: 'other/1', packId: 'other', subject: 'toan', question: { id: '1' } }],
-    run: { id: 'r', kind: 'practice', subject: 'toan', pos: 2, items: [{ packId: 'p', question: list[0], answer: 'A', checked: true }, { packId: 'p', question: list[1], answer: null }, { packId: 'other', question: { id: '1' }, answer: null }] },
   };
   const done = moveWork(pack, 'toan', work, 5);
   is('work moves with its exam', done.attempts.map((x) => [x.id, x.subject, x.score, x.max, x.answers.map((y) => y.topic), x.waiting?.[0].topic ?? null]), [['1', 'hoa', 0.5, 0.75, ['polymer', 'polymer', 'polymer'], null], ['2', 'toan', 1, 1, [null, 'luong-giac'], null], ['4', 'hoa', 0, 0, [], 'polymer']]);
   is('mistakes move with it', done.cards.map((c) => [c.id, c.subject, c.topic, c.question.topic, c.note, c.updatedAt]), [['p/11', 'hoa', 'polymer', 'polymer', 'x', 5]]);
-  is('a mixed set keeps what was answered', [done.run.subject, done.run.pos, done.run.items.map((i) => [i.packId, i.subject ?? null])], ['toan', 1, [['p', 'hoa'], ['other', null]]]);
-  is('a set of that exam alone moves whole', moveWork(pack, 'toan', { ...work, run: { ...work.run, items: work.run.items.slice(0, 2) } }).run.subject, 'hoa');
+
+  // Sets that are not handed in yet: saved with the ids of their questions
+  const packs = new Map([['p', pack], ['other', { id: 'other', subject: 'toan', questions: [q('1', 'short', 'khac', { answer: '4' })] }]]);
+  const set = { id: 'r', kind: 'practice', subject: 'toan', pos: 2, items: [{ packId: 'p', question: '1', part: 'choice', answer: 'A', checked: true }, { packId: 'p', question: '2', part: 'choice', answer: null }, { packId: 'other', question: '1', part: 'short', answer: null }] };
+  const opened = withQuestions(set, packs);
+  is('a mixed set keeps what was answered', [opened.subject, opened.pos, opened.items.map((i) => [i.packId, i.question.topic, i.subject ?? null])], ['toan', 1, [['p', 'polymer', 'hoa'], ['other', 'khac', null]]]);
+  const alone = withQuestions({ ...set, kind: 'exam', items: set.items.slice(0, 2), pos: 1 }, packs);
+  is('a set of an exam that moved goes with it', [alone.subject, alone.pos, alone.items.length, alone.full, alone.standard > 0], ['hoa', 1, 2, false, true]);
+  is('a question that is gone leaves the set', [withQuestions({ ...set, items: [{ packId: 'p', question: '99', answer: 'A' }, ...set.items] , pos: 3 }, packs).pos, withQuestions({ ...set, items: [{ packId: 'p', question: '99', answer: 'A' }] }, packs)], [1, null]);
+  is('a question of another kind now has no answer', withQuestions({ ...set, items: [{ packId: 'other', question: '1', part: 'choice', answer: 'B', checked: true, ms: 7 }] }, packs).items.map((i) => [i.answer, i.checked, i.ms]), [[null, false, 7]]);
+  is('a question without an exam stays as it is', withQuestions({ ...set, items: [{ packId: 'x', question: { id: '5', part: 'choice' }, answer: 'B' }], pos: 0 }, packs).items[0].question.id, '5');
+
+  const half = (answers, more) => ({ id: 'r', minutes: 50, left: 1000, pos: 0, items: answers.map(([answer, at, ms = 0], i) => ({ packId: 'p', question: String(i + 1), answer, unsure: false, checked: false, ms, at })), ...more });
+  const mine = half([['A', 5, 30], ['B', 2, 10], [null]]);
+  is('two versions of a set: the later answer counts', [catchUp(mine, half([['C', 4, 20], ['D', 3, 40], ['A', 9, 5]], { left: 700 })), mine.items.map((i) => i.answer), mine.items.map((i) => i.ms), mine.left], [false, ['A', 'D', 'A'], [30, 40, 5], 700]);
+  is('the question on screen has another answer', catchUp(half([['A', 5]]), half([['C', 6]])), true);
+  const fewer = half([['A', 1], ['B', 1], ['C', 1]], { pos: 2 });
+  is('a question taken out on the other device', [catchUp(fewer, { ...half([]), items: [fewer.items[0], fewer.items[2]].map((i) => ({ ...i })) }), fewer.pos, fewer.items.length], [false, 1, 2]);
+  const joined = joinRuns({ value: half([['A', 5], [null]], { pos: 0, device: { id: 'a' } }), at: 5 }, { value: half([[null], ['B', 8]], { pos: 1, device: { id: 'b' } }), at: 8 });
+  is('both go on with one version', [joined.items.map((i) => i.answer), joined.pos, joined.device.id], [['A', 'B'], 1, 'b']);
 }
 
 { // Pages of a PDF in the wrong order
@@ -814,6 +833,42 @@ is('"phản ứng" is not pH', [guessTopic('hoa', 'Phản ứng của glucose v�
   is('history by month', byMonth(rows).map(([m, list]) => [m, list.length]), [['2026-12', 5], ['2026-11', 1]]);
   is('scores of whole exams', examScores(pickRows(rows, { subject: 'sinh' })), { count: 3, average: 7.5, best: 8 });
   is('no whole exam, no average', examScores(pickRows(rows, { kind: 'practice' })), null);
+}
+
+{ // The numbers behind the charts
+  const today = '2027-01-30';
+  const said = (topic, part, points, max, more = {}) => ({ topic, part, points, max, answer: 'A', ...more });
+  const work = (subject, on, more = {}) => ({ id: `${subject} ${on}`, kind: 'exam', subject, full: true, on, finishedAt: Date.parse(on), score: 5, max: 10, title: `Đề ${on}`, answers: [], ...more });
+  const answers = [said('este', 'choice', 0, 0.25), said('este', 'choice', 0.25, 0.25), { ...said('este', 'short', 0, 0.25), answer: null }];
+  const reviewed = { subject: 'hoa', history: [{ on: '2027-01-29', correct: true }, { on: '2027-01-29', correct: false, inRun: true }, { on: '2026-12-31', correct: true }] };
+  const days = [work('hoa', '2027-01-01', { answers }), work('hoa', '2026-12-31', { answers }), work('toan', '2027-01-20', { kind: 'paper' })];
+  is('work of the last 30 days, a paper with only a score counts too', workBySubject(days, [reviewed], ['toan', 'ly', 'hoa'], today), [{ subject: 'toan', count: 25 }, { subject: 'ly', count: 0 }, { subject: 'hoa', count: 3 }]);
+
+  const scores = [6, 6.5, 7, 7.5, 7, 8, 8.5, 9, 8.25, 9.5].map((score, i) => work('toan', `2027-01-${10 + i}`, { score }));
+  const last = lastScores([...scores].reverse().concat(work('toan', '2027-01-25', { kind: 'practice', full: false }), work('hoa', '2027-01-25')), 'toan');
+  is('the last eight whole exams, the oldest first', [last.map((s) => s.value), last[7].title], [[7, 7.5, 7, 8, 8.5, 9, 8.25, 9.5], 'Đề 2027-01-19']);
+  is('three against the three before', changeOf(last), { size: 3, before: 7.8, now: 8.9, value: 1.1 });
+  is('fewer exams, fewer on each side', [[], [8], [8, 7.5], [5, 8, 7.5], [5, 6, 7, 9]].map((list) => changeOf(list.map((value) => ({ value })))?.value ?? null), [null, null, -0.5, -0.5, 2.5]);
+
+  const lost = [work('hoa', '2027-01-10', { answers: [said('este', 'choice', 0, 0.25), said('amin', 'short', 0, 0.25), said('este', 'truefalse', 0.25, 1), said('khac', 'truefalse', 0, 1)] }),
+    work('toan', '2027-01-12', { answers: [said('day-so', 'short', 0, 0.5), said('day-so', 'choice', 0.25, 0.25), said(null, 'choice', 0, 0.25)] }), work('toan', '2026-10-12', { answers: [said('day-so', 'short', 0, 0.5)] })];
+  const found = biggestLosses(lost, ['toan', 'hoa'], today, 2);
+  is('the topics that cost most, over all subjects', found.topics.map((t) => [t.subject, t.id, t.lost, t.count]), [['hoa', 'este', 1, 2], ['toan', 'day-so', 0.5, 2]]);
+  is('the whole loss has the rest in it, and the kind behind it', [found.total, found.part], [3, 'truefalse']);
+  is('nothing lost', biggestLosses([], ['toan'], today), { topics: [], total: 0, part: null });
+
+  const split = (level, more) => ({ level, split: [{ level, lost: more.lost, max: more.max }], packId: 'p', questionId: `${level}`, ...more });
+  const levels = [work('hoa', '2027-01-10', { answers: [split(1, { lost: 0, max: 1 }), split(3, { lost: 0.25, max: 0.75 }), split(3, { lost: 0.25, max: 0.25 })] })];
+  is('share of the points at each level', shareByLevel(levels, 'hoa', today, {}).map((l) => [l.share, l.lost, l.max]), [[100, 0, 1], [null, 0, 0], [50, 0.5, 1], [null, 0, 0]]);
+
+  const timed = (part, ms, count) => Array.from({ length: count }, () => said('este', part, 1, 1, { ms, expectedMs: 1000 }));
+  const pace = (list) => paceOf([work('hoa', '2027-01-10', { answers: list })], 'hoa', today);
+  is('usual time beside the expected one', pace([...timed('choice', 500, 5), ...timed('short', 2000, 5), said('este', 'choice', 1, 1, { ms: 9000 })]), { count: 10, ms: 1250, expectedMs: 1000, slowest: { part: 'short', count: 5, ms: 2000, expectedMs: 1000 } });
+  is('too few answers say nothing', [pace(timed('choice', 500, 4)), pace([...timed('choice', 500, 5), ...timed('short', 2000, 4)]).slowest], [null, null]);
+
+  const card = (more) => ({ subject: 'hoa', ...more });
+  const book = [card({ mastered: true, history: [{ correct: true }] }), card({ history: [{ correct: false }, { correct: true }] }), card({ history: [{ correct: true }, { correct: false, inRun: true }] }), card({ history: [] }), card({}), card({ byStar: true, reason: 'chua-chac' }), card({ sample: true }), { subject: 'toan' }];
+  is('where the mistakes stand', mistakesOf(book, 'hoa'), { all: 5, learned: 1, better: 1, left: 3 });
 }
 
 { // Questions the user left out of the score
