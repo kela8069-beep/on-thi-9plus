@@ -1,4 +1,4 @@
-// The files an exam was made from. They stay on this device, so that the app can look at a question again when the user says its picture is wrong.
+// The files an exam and its answers were made from. They stay on this device, so that the app can look at a question or at the answers again when the user says something is wrong.
 import * as db from './db.js';
 import { ownDb, packFiles, unpackFiles } from './own-db.js';
 
@@ -10,6 +10,9 @@ const run = ownDb('on-thi-9plus-file-goc', ['about', 'files']);
 const quietly = async (work) => { try { return await work(); } catch (error) { console.warn('Original files:', error); return null; } };
 // Several exams can come from one file, which is then kept only once.
 const nameOf = (files) => files.map((f) => `${f.name}|${f.size}|${f.lastModified}`).join('/');
+// The answers of an exam are kept beside it, under a name of their own.
+const KEY = '|key';
+const isKey = ({ id }) => id.endsWith(KEY);
 
 // range, seen: as readPaper takes them. places: id of each question -> { page, y }, where it begins on the paper.
 export const keepOriginal = (id, files, { range = {}, seen = null, places = {} } = {}) => quietly(async () => {
@@ -28,6 +31,11 @@ export const originalOf = (id) => quietly(async () => {
   return files?.length ? { ...found, files } : null;
 });
 
+// about: { number, pages }: which exam of the file these answers belong to, when there are several, and the pages they stand on. seen: as readKeyFile takes it.
+export const keepKey = (id, files, { seen = null, ...about } = {}) => keepOriginal(id + KEY, files, { range: about, seen });
+// { files, range: { number, pages }, seen }, or null
+export const keptKey = (id) => originalOf(id + KEY);
+
 // The files of another exam that stood in the same file, for an exam without files of its own. The titles of such exams differ only in their number: "Bộ 15 đề, đề 5".
 const setOf = (title) => { const [, before, after] = /^(.*đề )\d+(.*)$/i.exec(title) || []; return before && before + after; };
 export const filesOfSet = (pack) => quietly(async () => {
@@ -36,13 +44,13 @@ export const filesOfSet = (pack) => quietly(async () => {
   return null;
 });
 
-// Takes away the files of exams that are not here any more, and the oldest ones when there are too many.
+// Takes away the files of exams that are not here any more, and when there are too many the oldest ones, first those of answers.
 export const tidyOriginals = () => quietly(async () => {
   const here = new Set(await db.keys('packs'));
   const kept = new Set();
   let room = ALL;
-  const gone = (await run('readonly', (about) => about.getAll())).sort((a, b) => b.at - a.at).filter(({ id, name, size }) => {
-    if (!here.has(id) || (!kept.has(name) && size > room)) return true;
+  const gone = (await run('readonly', (about) => about.getAll())).sort((a, b) => isKey(a) - isKey(b) || b.at - a.at).filter(({ id, name, size }) => {
+    if (!here.has(id.replace(KEY, '')) || (!kept.has(name) && size > room)) return true;
     if (!kept.has(name)) { kept.add(name); room -= size; }
     return false;
   });

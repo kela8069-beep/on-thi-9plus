@@ -1,13 +1,13 @@
-// Finds what somebody wrote by hand on a printed exam: Đ or S in front of the statements a) to d), and the number after "Đáp số".
+// Finds what somebody wrote by hand on a printed exam: Đ or S in front of the statements a) to d), and the number after "Đáp số" or in the margin.
 import { plainText } from './exam-kind.js';
-import { chancesOf, featuresOf, openNet, readNumber } from './hand-letters.js';
+import { chancesOf, featuresOf, openNet } from './hand-letters.js';
+import { readNumber } from './hand-numbers.js';
 import { DIGITS, DIGITS_AGAIN, TRUE_FALSE } from './hand-weights.js';
-import { byName, overlay } from './marked-options.js';
+import { besideOf, onHighlight } from './margin-marks.js';
+import { byName } from './marked-options.js';
 import { isPen } from './pen-marks.js';
 
 const HUES = [(r, b) => r > b + 30, (r, b) => b > r + 30];
-const wordsIn = (text) => plainText(text).split(/[^a-z0-9]+/).filter((w) => w.length > 1);
-const lastX = (line) => Math.max(...line.items.map((i) => i.x + i.w));
 
 function regionLines(pages, marks, mark) {
   const next = marks[marks.indexOf(mark) + 1] || { page: pages.length - 1, y: Infinity };
@@ -19,24 +19,6 @@ function statementsOf(lines) {
   const four = [];
   for (const at of lines) if (new RegExp(`^${'abcd'[four.length]}\\s*[.)]`).test(at.line.text)) { four.push(at); if (four.length === 4) break; }
   return four.length === 4 ? four : null;
-}
-
-// Where a printed line of the exam stands on the key: the line with the same words. x is where it begins there.
-function findLine(at, sheetPages, pages, there) {
-  const want = wordsIn(at.line.text);
-  const scored = there.map((o) => { const have = wordsIn(o.line.text); return { ...o, score: want.filter((w) => have.includes(w)).length / Math.max(1, want.length) }; }).sort((a, b) => b.score - a.score);
-  const best = scored[0];
-  if (!best || best.score < 0.4 || scored[1]?.score > best.score - 0.15) return null;
-  const size = pages[best.page].canvas.width / sheetPages[at.page].canvas.width;
-  const [left, width] = [at.line.items[0].x, lastX(at.line) - at.line.items[0].x];
-  const text = plainText(at.line.text);
-  const starts = best.line.items.flatMap((item) => {
-    const word = plainText(item.str).replace(/[^a-z0-9]/g, '');
-    const whole = word.length > 1 ? new RegExp(`(^|[^a-z0-9])${word}(?![a-z0-9])`).exec(text) : null;     // older iPhones know no lookbehind
-    const i = whole ? whole.index + whole[1].length : -1;
-    return i > 0 && i < 40 && text.indexOf(word, i + 1) < 0 ? [{ i, x: item.x - (i / text.length) * width * size }] : [];
-  }).sort((a, b) => a.i - b.i);
-  return starts.length ? { x: starts[0].x, y: best.line.y, h: at.line.items[0].h * size, page: best.page, left } : null;
 }
 
 // The pen strokes in a box, as a mask. core: strokes that do not touch this inner box belong to something else.
@@ -139,11 +121,21 @@ export function readTrueFalse(mark) {
   return null;
 }
 
-// Two networks have to read the same number, or it stays empty.
-export function readShort(strokes, h) {
-  if (strokes.loose > 6) return null;
-  const [a, b] = open().digits.map((net) => readNumber(net, strokes, h));
-  return a.text && a.text === b.text && a.text.length <= 4 && Math.min(a.sure, b.sure) >= 0.6 ? a.text : null;
+// The number that these strokes are: { text, isSure }. asked: { line, decimals }, see readNumber.
+export const readShort = (strokes, h, asked) => readNumber(open().digits, strokes, h, asked);
+
+const COUNT = { mot: 1, hai: 2, ba: 3, bon: 4, nhat: 1 };
+const ROUNDED = [
+  [/hang phan (muoi|tram|nghin|ngan)/g, (m) => ({ muoi: 1, tram: 2 })[m[1]] || 3],
+  [/(\d|mot|hai|ba|bon) chu so (?:phan )?(?:thap phan|sau dau)/g, (m) => COUNT[m[1]] || Number(m[1])],
+  [/chu so thap phan thu (nhat|hai|ba)/g, (m) => COUNT[m[1]]],
+  [/hang don vi|phan nguyen|so nguyen gan nhat|den hang (?:chuc|tram|nghin|ngan)/g, () => 0],
+];
+// How many decimals a question asks for, or null when it does not say, or says more than one thing.
+export function decimalsAsked(text) {
+  const plain = plainText(text).replace(/\s+/g, ' ');
+  const said = new Set(ROUNDED.flatMap(([words, countOf]) => [...plain.matchAll(words)].map(countOf)));
+  return said.size === 1 ? [...said][0] : null;
 }
 
 // Without the exam beside it: the pen covers "a)", but the words after it stand in one column. A statement is a line of that column with a mark in front.
@@ -174,7 +166,7 @@ function ownStatements(pages, lines) {
 const isShortLine = ({ line }) => /dap\s*(so|an)/.test(plainText(line.text));
 
 // Where a number is written: right after the words "Đáp số".
-function afterWords({ line, page }) {
+export function afterWords({ line, page }) {
   // A PDF may keep "Đáp số:" in several bits, so look for its colon.
   const from = Math.max(0, line.items.findIndex((i) => /^\W*d/.test(plainText(i.str))));
   const at = line.items.findIndex((i, k) => k >= from && i.str.includes(':'));
@@ -198,36 +190,84 @@ function pictureOf(pages, boxes) {
   return picture;
 }
 
+const ZOOMS = [3, 4.5, 2];       // how much larger a part of a page is drawn to read a number in it
+
+// A part of a page to read in. Photos cannot be drawn larger.
+async function drawPart(sheet, { x, y, w, h }, zoom) {
+  const box = { x0: Math.max(0, Math.round(x)), y0: Math.max(0, Math.round(y)), x1: Math.min(sheet.canvas.width, Math.round(x + w)), y1: Math.min(sheet.canvas.height, Math.round(y + h)) };
+  if (box.x1 - box.x0 < 5 || box.y1 - box.y0 < 5) return null;
+  if (sheet.enlarge) return sheet.enlarge(zoom, box);
+  const canvas = Object.assign(document.createElement('canvas'), { width: box.x1 - box.x0, height: box.y1 - box.y0 });
+  canvas.getContext('2d').drawImage(sheet.canvas, -box.x0, -box.y0);
+  return canvas;
+}
+
+// The number in a part of a page: { value }, or null when nothing is written there. When it is not clear at once, it is read in other sizes too, and two of them have to say the same.
+// inkOf(canvas, zoom): the strokes in it. size: height of the print. line: where the middle of the print stands in that part, or null.
+async function numberIn(sheet, part, { inkOf, size, line = null, decimals }) {
+  const said = [];
+  for (const zoom of sheet.enlarge ? ZOOMS : [1]) {
+    const canvas = await drawPart(sheet, part, zoom);
+    const strokes = canvas && inkOf(canvas, zoom);
+    if (canvas) canvas.width = 0;
+    if (!strokes) break;
+    said.push(readShort(strokes, size * zoom, { line: line === null ? null : line * zoom, decimals }));
+    if (said[0].isSure) break;
+  }
+  const sure = said.find((s) => s.isSure && (s === said[0] || said.filter((o) => o.text === s.text).length > 1));
+  return said.length ? { value: sure?.text ?? null } : null;
+}
+
+// The number behind the words "Đáp số": { value, box }, or null.
+async function numberBehind(pages, { x, y, h, page }, decimals) {
+  const part = { x: x + h * 0.1, y: Math.max(0, y - h * 2), w: h * 8, h: h * 3.3 };
+  const inkOf = (canvas, zoom) => strokesIn(canvas, { x: 0, y: 0, w: canvas.width, h: canvas.height }, { x: h * 0.1 * zoom, y: (y - h * 1.5 - part.y) * zoom, w: h * 6 * zoom, h: h * 2.2 * zoom });
+  const found = await numberIn(pages[page], part, { inkOf, size: h, line: y - h * 0.35 - part.y, decimals });
+  return found && { ...found, box: { x: x - h * 1.5, y: y - h * 2.2, w: Math.min(h * 14, pages[page].canvas.width - x + h * 1.5), h: h * 3.4, page } };
+}
+
+// The same for a number on a highlight in the margin. at: where "Câu 25" stands.
+async function numberBeside(pages, at, decimals) {
+  const part = besideOf(at);
+  const found = await numberIn(pages[at.page], part, { inkOf: (canvas, zoom) => onHighlight(canvas, at.h * zoom), size: at.h, decimals });
+  return found && { ...found, box: { ...part, w: part.w + at.h * 4, page: at.page } };
+}
+
 // What is written by hand in the second and third part of a key: name of the question -> { value, picture }. value is null when it cannot be read for sure.
-// sheet: { pages, marks } of the exam, when it is there.
-export function readHandMarks(pages, marks, parts, sheet = null) {
+// sheet: { pages, marks, over } of the exam, when it is there. over: see layOver in same-paper.js, or null when the key does not show the exam.
+export async function readHandMarks(pages, marks, parts, sheet = null) {
   const found = new Map();
-  const [here, there] = [byName(marks, parts), sheet ? byName(sheet.marks, parts) : new Map()];
-  const placed = sheet && overlay(pages, marks, sheet, parts);
+  const over = sheet?.over;
+  const [here, there] = [byName(marks, parts), over ? byName(sheet.marks, parts) : new Map()];
+  const startOf = ({ line, page }) => ({ x: line.items[0].x, y: line.y, h: line.items[0].h, page });
   for (const [name, mark] of here) {
     const part = name.split('-')[0];
     const lines = regionLines(pages, marks, mark);
     const printed = there.has(name) ? regionLines(sheet.pages, sheet.marks, there.get(name)) : [];
     if (part === 'truefalse') {
       const four = statementsOf(printed);
-      let places = four ? four.map((at) => findLine(at, sheet.pages, pages, lines)) : [];
+      let places = four ? four.map((at) => over.spot(startOf(at))) : [];
       if (!places.some(Boolean)) places = ownStatements(pages, lines);
       const looks = places.map((place, i) => {
         if (!place) return null;
-        const item = four?.[i].line.items[0];
-        const origin = item && { x: item.x, y: four[i].line.y, h: item.h };
+        const origin = four && startOf(four[i]);
         return lookAtMark(pages[place.page].canvas, place, origin ? printedHues(sheet.pages[four[i].page].canvas, markBox(origin), markCore(origin)) : []);
       });
       const value = looks.map(readTrueFalse);
       if (value.some((v) => v !== null)) found.set(name, { value, picture: pictureOf(pages, places.filter(Boolean).map((p) => ({ x: p.x - p.h * 2.6, y: p.y - p.h * 1.7, w: p.h * 6, h: p.h * 2.6, page: p.page }))) });
     } else if (part === 'short') {
+      const decimals = decimalsAsked(printed.map((at) => at.line.text).join(' '));
       const line = printed.findLast(isShortLine);
       const own = lines.findLast(isShortLine);
-      const place = (line && placed.spot({ ...afterWords(line) })) || (own && afterWords(own));
-      if (!place) continue;
-      const { x, y, h, page } = place;
-      const strokes = strokesIn(pages[page].canvas, { x: x + h * 0.1, y: y - h * 2, w: h * 8, h: h * 3.3 }, { x: x + h * 0.2, y: y - h * 1.5, w: h * 6, h: h * 2.2 });
-      if (strokes) found.set(name, { value: readShort(strokes, h), picture: pictureOf(pages, [{ x: x - h * 1.5, y: y - h * 2.2, w: Math.min(h * 14, pages[page].canvas.width - x + h * 1.5), h: h * 3.4, page }]) });
+      const place = (line && over.spot(afterWords(line))) || (own && afterWords(own));
+      const head = over && there.has(name) && over.headOf(there.get(name));
+      const beside = head && over.spot(head);
+      const numbers = [place && await numberBehind(pages, place, decimals), beside && await numberBeside(pages, beside, decimals)].filter(Boolean);
+      if (!numbers.length) continue;
+      // Two places that say different things leave it open.
+      const values = [...new Set(numbers.map((n) => n.value).filter(Boolean))];
+      const value = values.length === 1 ? values[0] : null;
+      found.set(name, { value, picture: pictureOf(pages, numbers.filter((n) => !value || n.value).map((n) => n.box)) });
     }
   }
   return found;

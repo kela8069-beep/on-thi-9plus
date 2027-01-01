@@ -14,6 +14,7 @@ import { pageOrder } from './page-order.js';
 import { findHeads, withHeads } from './question-lines.js';
 import { READERS, readLines, readSigns, stopReading, whiten } from './photo-text.js';
 import { openPhoto } from './photo.js';
+import { layOver } from './same-paper.js';
 import { withRows } from './table-rows.js';
 import { openWord } from './word-file.js';
 
@@ -25,6 +26,7 @@ const PHOTO_SIDE = 2400;
 const KEY_WIDTH = 1000;     // enough to see which option is marked in an answer file
 const SOLUTION_WIDTH = 900;
 const PROOF_ZOOM = 2;       // pictures of single answers are small, so they are drawn larger
+const NEIGHBORS = 2;        // questions in a row that may be shown together when their numbers were not read
 const MAX_PAGES = 24;       // drawn as pictures
 const MAX_TEXT_PAGES = 90;  // read for the answer key
 
@@ -82,6 +84,21 @@ function inkRows(ctx, width, height, from = 0, to = width) {
     right = Math.max(right, end);
   }
   return { ink: rows, left: Math.max(0, left - 12), right: Math.min(width, right + 12) };
+}
+
+// Notes in color beside the text of a key: the columns they reach, and the rows with text or notes.
+function notesBeside(ctx, { ink, left, right }, { width, height }) {
+  const { data } = ctx.getImageData(0, 0, width, height);
+  const columns = new Uint16Array(width);
+  const notes = Uint8Array.from(ink);
+  const isColor = (i) => Math.max(data[i], data[i + 1], data[i + 2]) - Math.min(data[i], data[i + 1], data[i + 2]) > 60;
+  for (let y = 0; y < height; y++) {
+    let n = 0;
+    for (const [from, to] of [[0, left], [right, width]]) for (let x = from; x < to; x++) if (isColor((y * width + x) * 4)) { columns[x] += 1; n += 1; }
+    if (n > 3) notes[y] = 1;
+  }
+  const reached = [...columns.keys()].filter((x) => columns[x] > 5);
+  return { notes, wide: [Math.max(0, Math.min(left, ...reached.map((x) => x - 8))), Math.min(width, Math.max(right, ...reached.map((x) => x + 8)))] };
 }
 
 // A PDF cuts words into pieces ("Câu 1" + "0."), so a space goes in only where the paper shows a gap.
@@ -171,10 +188,11 @@ async function openPdf(file, width, onRead = () => {}) {
           await page.render({ canvasContext: ctx, viewport: big }).promise;
           return canvas;
         },
-        // A part of the page, drawn larger.
-        async enlarge(zoom, { x0, y0, x1, y1 } = { x0: 0, y0: 0, x1: viewport.width, y1: viewport.height }) {
+        // A part of the page, drawn larger. turn: how much the page was turned around its middle to stand straight.
+        async enlarge(zoom, { x0, y0, x1, y1 } = { x0: 0, y0: 0, x1: viewport.width, y1: viewport.height }, turn = 0) {
           const { canvas, ctx } = newCanvas((x1 - x0) * zoom, (y1 - y0) * zoom);
-          await page.render({ canvasContext: ctx, viewport: page.getViewport({ scale: scale * zoom, offsetX: -x0 * zoom, offsetY: -y0 * zoom }) }).promise;
+          const [cx, cy, sin, cos] = [(viewport.width / 2 - x0) * zoom, (viewport.height / 2 - y0) * zoom, Math.sin(turn), Math.cos(turn)];
+          await page.render({ canvasContext: ctx, viewport: page.getViewport({ scale: scale * zoom, offsetX: -x0 * zoom, offsetY: -y0 * zoom }), ...(turn && { transform: [cos, sin, -sin, cos, cx - cos * cx + sin * cy, cy - sin * cx - cos * cy] }) }).promise;
           return canvas;
         } };
     },
@@ -264,10 +282,10 @@ async function knownPages(file, seen) {
   return texts.map((lines, i) => seen?.get(i + 1) || (seen && !lines.length && readBefore(i)) || { lines });
 }
 
-// Looks at these pages of an exam once more, as pictures, whatever text they have. isWanted(): false when nobody waits for it any more.
+// Looks at these pages once more, as pictures, whatever text they have. isWanted(): false when nobody waits for it any more. asKey: they are answers, not an exam.
 // Gives a map for readPaper: number of the page -> { lines, tilt, isPicture }. The lines of a picture have the measures of its large copy, the others those of the page.
-export async function lookCloser(file, numbers, onProgress = () => {}, isWanted = () => true) {
-  const doc = await openPaper(file);
+export async function lookCloser(file, numbers, onProgress = () => {}, isWanted = () => true, asKey = false) {
+  const doc = await openPaper(file, asKey ? KEY_WIDTH : PAGE_WIDTH);
   const left = (numbers || Array.from({ length: MAX_PAGES }, (_, i) => i + 1)).filter((n) => n <= doc.count);
   const total = left.length;
   const seen = new Map();
@@ -278,9 +296,11 @@ export async function lookCloser(file, numbers, onProgress = () => {}, isWanted 
       const page = await doc.page(n);
       const sharp = whiten(await largeOf(page));
       const rings = page.items.length ? [] : findRings(sharp);
-      const first = page.items.length ? null : await readPicture(page, sharp, false, rings);
+      const first = page.items.length ? null : await readPicture(page, sharp, asKey, rings);
       const boxes = turnBoxes(sharp);
-      const { lines, tilt } = await readLines(sharp, false, rings.filter((r) => !boxes.some((b) => r.x < b.x1 && r.x + r.w > b.x0 && r.y < b.y1 && r.y + r.h > b.y0)), !!first);
+      // The reader has two ways to find the lines. A page without text gets both, the way that was not used before comes second.
+      const asBlock = first ? !asKey : asKey;
+      const { lines, tilt } = await readLines(sharp, asKey, rings.filter((r) => !boxes.some((b) => r.x < b.x1 && r.x + r.w > b.x0 && r.y < b.y1 && r.y + r.h > b.y0)), asBlock);
       for (const box of unreadBoxes(boxes, lines)) {
         const { canvas, ctx } = newCanvas(box.x1 - box.x0 + 40, box.y1 - box.y0 + 24);
         ctx.drawImage(sharp, -box.x0 + 20, -box.y0 + 12);
@@ -290,7 +310,7 @@ export async function lookCloser(file, numbers, onProgress = () => {}, isWanted 
       }
       const scale = page.width / sharp.width;
       sharp.width = 0;
-      const own = linesOf(page.items);
+      const own = linesOf(asKey ? [...page.items, ...(page.formulas?.() || [])] : page.items);
       if (first) seen.set(n, { lines: addSeen(first.lines, lines), tilt: first.tilt, isPicture: true });
       else if (isPoorText(own, lines)) seen.set(n, { lines, tilt, isPicture: true });
       else seen.set(n, { lines: addSeen(own, lines.map((l) => ({ ...l, y: l.y * scale, height: l.height * scale, items: l.items.map((i) => ({ ...i, x: i.x * scale, w: i.w * scale, h: i.h * scale })) }))), isPicture: false });
@@ -322,7 +342,7 @@ function setStraight({ sharp, rings, found, failed }, canvas) {
     return { y: place(l.x, l.y)[1], height: l.height * scale, text: l.text, items: l.items.map((i) => ({ str: i.str, h: i.h * scale, w: i.w * scale, x: (i.x * scale - cx) * cos - y * sin + cx })) };
   });
   const moved = rings.map((r) => { const [x, y] = place(r.x + r.w / 2, r.y + r.h / 2); const [w, h] = [r.w * scale, r.h * scale]; return { ...r, x: x - w / 2, y: y - h / 2, w, h }; });
-  return { lines: lines.sort((a, b) => a.y - b.y), rings: moved, failed };
+  return { lines: lines.sort((a, b) => a.y - b.y), rings: moved, failed, turn };
 }
 
 // Adds the questions whose number is missing in the row, when their line can still be found.
@@ -392,6 +412,7 @@ export async function readPaper(file, official, onProgress = () => {}, { from = 
   let part = after?.part;
   const looks = new Map();          // seen, and the pages in pictures as they were read before
   let starts = asKey || (!seen && Array.isArray(file)) ? [] : !seen && heads;
+  if (asKey) seen?.forEach((page, n) => looks.set(n, page));
   if (!starts) {
     const all = await knownPages(file, seen);
     starts = findHeads(all.map((p) => p.lines)).heads;
@@ -461,12 +482,14 @@ export async function readPaper(file, official, onProgress = () => {}, { from = 
         for (const next of numbers.slice(i + 1, i + READERS)) if (!ahead.has(next)) ahead.set(next, openEarly(next).catch(() => null));
         const read = setStraight(await now || await scan(page, asKey), canvas);
         ({ lines, rings } = read);
+        if (read.turn && sheet.enlarge) sheet.enlarge = (zoom, box) => page.enlarge(zoom, box, read.turn);
         lines = lines.filter(isBelow);
         blind ||= read.failed;
       }
       const rows = page.rows ? page.rows() : asKey && !isPicture && lines.some((l) => TABLE.test(signsOf(l).shape)) ? gridRows(canvas, lines) : [];
       put(rows.length ? withRows(lines, rows) : lines);
-      Object.assign(sheet, { canvas, ...inkRows(ctx, canvas.width, canvas.height, ...(isPicture ? textColumns(lines, canvas.width) : [])), lines, rings });
+      const inked = inkRows(ctx, canvas.width, canvas.height, ...(isPicture ? textColumns(lines, canvas.width) : []));
+      Object.assign(sheet, { canvas, ...inked, ...(isPicture && asKey && notesBeside(ctx, inked, canvas)), lines, rings });
       pages.push(sheet);
       for (const [at, line] of lines.entries()) {
         while (others[0]?.y < line.y) endAt(others.shift(), sheet);
@@ -561,10 +584,11 @@ export function partsOf(pages, marks, official, printed, isPicture, isFree) {
   return questions.length ? fitParts(questions, cutQuestions(pages, marks).map((q) => partByWords(q.words)), official, { printed, unsure: isPicture, isFree }) : official;
 }
 
-// Single questions as they stand in the key, for answers that could not be read. A question whose start was not found is shown with its neighbors.
+// Single questions as they stand in the key, for answers that could not be read. A question whose start was not found is shown with the one before it, but only when nothing else can be meant:
+// a question far from its neighbors is not there at all, and the picture of another one would be taken for its answer.
 function questionIn(pages, marks, parts) {
-  const { places } = planParts(marks.filter((m) => m.kind === 'question'), parts);
   const found = marks.filter((m) => m.kind === 'question');
+  const { places } = planParts(found, parts);
   return (name) => {
     const [part, n] = [PART_ORDER.indexOf(name.split('-')[0]), Number(name.split('-')[1])];
     const next = places.findIndex((x) => x.part > part || (x.part === part && x.n > n));
@@ -572,9 +596,31 @@ function questionIn(pages, marks, parts) {
     if (at < 0) return [];
     const isThere = places[at].part === part && places[at].n === n;
     const mark = found[at];
+    if (!isThere && (places[at].part !== part || n - places[at].n > NEIGHBORS)) return [];
     const end = (isThere ? marks.slice(marks.indexOf(mark) + 1).find((m) => !m.isSolution) : found[at + 1]) || endOf(pages);
     return end.page - mark.page > 2 ? [] : cutBetween(pages, mark, end).strips;
   };
+}
+
+// The key is the exam with something written on it: the questions of the exam, where they stand on the key. What else closes a question there, such as "Lời giải", stays.
+// Words like "Hết" do not: the solution of the last question often goes on below them.
+function marksOfExam(exam, pages, marks, parts) {
+  const questions = exam.marks.filter((m) => m.kind === 'question');
+  const { places } = planParts(questions, parts);
+  const own = exam.marks.flatMap((m) => {
+    const head = exam.over.headOf(m);
+    const isHeading = m.kind !== 'question' && head && PART.test(head.line.text);
+    const at = head && (m.kind === 'question' || isHeading) && exam.over.spot(head);
+    if (!at) return [];
+    const place = { page: at.page, y: gapAbove({ y: at.y, height: at.h }, pages[at.page]) };
+    if (isHeading) return [{ ...place, kind: 'end', isSection: true }];
+    const { part, n } = places[questions.indexOf(m)];
+    return [{ ...place, kind: 'question', n: m.n, part, place: n, isFixed: true }];
+  });
+  const last = own.at(-1);
+  // Pages that come after the last question are not its solution.
+  if (last && last.page < pages.length - 1) own.push({ page: last.page, y: pages[last.page].canvas.height, kind: 'end', isSection: true });
+  return sortMarks([...own, ...marks.filter((m) => m.kind !== 'question' && m.isSolution)]);
 }
 
 // The part of the key that holds the answers of one part of the exam, for when a question is not there by itself: from the heading of the part, or of the whole key, to the first solution.
@@ -663,25 +709,30 @@ export async function readBox(place, part) {
 // sheet: { pages, marks } of the exam it belongs to.
 // number: which exam it is, for a key that serves several. rest: the key stands at the end of the exam file itself, see readPaper.
 // proofOf: see proofIn. It works until close() is called, and so does readBox for the places in this key.
-export async function readKeyFile(file, official, onProgress, sheet = null, number = null, rest = null) {
+export async function readKeyFile(file, official, onProgress, sheet = null, number = null, rest = null, seen = null) {
   const isShared = !rest && number && !Array.isArray(file) && hasExams((await readTextPages(file)).flat(), number);
-  const { pages, marks, text, parts, blind, isPicture, close } = await readPaper(file, official, onProgress, { asKey: true, ...(isShared && { number }), ...rest });
+  const read = await readPaper(file, official, onProgress, { asKey: true, seen, ...(isShared && { number }), ...rest });
+  const { pages, text, blind, isPicture, close } = read;
+  let { marks, parts } = read;
   sortMarks(marks);
-  const exam = sheet && { pages: sheet.pages, marks: sortMarks([...sheet.marks]) };
+  const paper = typeof sheet === 'function' ? (isPicture ? await sheet() : null) : sheet;
+  const exam = paper && { pages: paper.pages, marks: sortMarks([...paper.marks]) };
+  if (exam && isPicture) exam.over = layOver(exam, pages);
+  if (exam?.over) [marks, parts] = [marksOfExam(exam, pages, marks, official), official];
   // Questions from several papers go by their printed numbers, here too.
-  if (exam?.marks.some((m) => m.place)) {
+  else if (exam?.marks.some((m) => m.place)) {
     const own = new Map(exam.marks.filter((m) => m.kind === 'question').map((m) => [m.n, m]));
     marks.filter((m) => m.kind === 'question').forEach((m) => Object.assign(m, { part: own.get(m.n)?.part ?? 0, place: own.get(m.n)?.place ?? m.n, isFixed: true }));
   }
   let hand = null;
-  try { if (isPicture) hand = readHandMarks(pages, marks, parts, exam); } catch (error) { console.warn('Handwriting not read:', error); }
+  try { if (isPicture) hand = await readHandMarks(pages, marks, parts, exam); } catch (error) { console.warn('Handwriting not read:', error); }
   let strips = new Map();
   if (!isPicture) wipeRepeats(pages);
   try { strips = cutSolutions(pages, marks, parts, isPicture, exam); } catch (error) { console.warn('Solutions not cut:', error); }
   const solutions = drawAll(strips);
   const marked = takeMarkedOptions(pages, marks, parts, isPicture, exam, true);
   const questionOf = questionIn(pages, marks, parts);
-  return { text, blind, isPicture, marked: [...marked.choice, ...marked.truefalse].some(Boolean) ? marked : null, hand, solutions, proofOf: proofIn((name) => strips.get(name) || questionOf(name), areaIn(pages, marks)), close: () => { close(); freePages(pages); } };
+  return { text, blind, isPicture, numbers: pages.map((p) => p.page), marked: [...marked.choice, ...marked.truefalse].some(Boolean) ? marked : null, hand, solutions, proofOf: proofIn((name) => strips.get(name) || questionOf(name), areaIn(pages, marks)), close: () => { close(); freePages(pages); } };
 }
 
 // The solutions as pictures.
@@ -705,15 +756,15 @@ function trimmed(ink, from, to) {
 }
 const LEAST = 6;     // rows; less is a stray dot
 // The printed part of a page between two rows, to be drawn. null when there is none.
-export function stripOf({ canvas, ink }, start, end, left, width) {
-  const [from, to] = trimmed(ink, start, end);
-  return to - from > LEAST ? { canvas, left, width, ...padded(ink, from, to) } : null;
+export function stripOf({ canvas, ink, notes = ink }, start, end, left, width) {
+  const [from, to] = trimmed(notes, start, end);
+  return to - from > LEAST ? { canvas, left, width, ...padded(notes, from, to) } : null;
 }
 
 // What stands between two marks, across pages if needed: the parts of the pages, their words, and the last line. under: how much comes below that line, counted in lines.
 function cutBetween(pages, start, end) {
-  const left = Math.min(...pages.map((p) => p.left));
-  const right = Math.max(...pages.map((p) => p.right));
+  const left = Math.min(...pages.map((p) => p.wide?.[0] ?? p.left));
+  const right = Math.max(...pages.map((p) => p.wide?.[1] ?? p.right));
   const strips = [];
   let words = '';
   let last = null;
@@ -770,11 +821,12 @@ export function drawStrips(strips, small = false) {
   return picture;
 }
 
-// How much is written with a pen, counted in squares of the height of the print, so it does not depend on the size of the page.
-function penInk(strips, height) {
+// How much is written with a pen between the edges of the text, counted in squares of the height of the print, so it does not depend on the size of the page.
+function penInk(strips, height, pages) {
   let n = 0;
+  const [left, right] = [Math.min(...pages.map((p) => p.left)), Math.max(...pages.map((p) => p.right))];
   for (const s of strips) {
-    const { data } = s.canvas.getContext('2d').getImageData(s.left, s.from, s.width, s.to - s.from);
+    const { data } = s.canvas.getContext('2d').getImageData(left, s.from, Math.min(right, s.canvas.width) - left, s.to - s.from);
     for (let i = 0; i < data.length; i += 4) if (isPen(data[i], data[i + 1], data[i + 2])) n += 1;
   }
   return n / (height * height);
@@ -817,8 +869,8 @@ export function cutSolutions(pages, marks, parts, isPicture, exam = null) {
     const { strips, words } = cutBetween(pages, mark, end);
     if (isPicture) {
       const there = printed?.get(name);
-      const before = there ? penInk(cutQuestions(exam.pages, exam.marks)[exam.marks.filter((m) => m.kind === 'question').indexOf(there)].strips, examSize) : 0;
-      const ink = penInk(strips, size);
+      const before = there ? penInk(cutQuestions(exam.pages, exam.marks)[exam.marks.filter((m) => m.kind === 'question').indexOf(there)].strips, examSize, exam.pages) : 0;
+      const ink = penInk(strips, size, pages);
       const enough = NOTES[name.split('-')[0]];
       // A figure in color hides how much was written, so such a question is kept.
       if (ink > enough && (ink - before > enough || before > enough * 2)) out.set(name, strips);

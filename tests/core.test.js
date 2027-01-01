@@ -9,6 +9,8 @@ import { addDays, daysBetween } from '../js/dates.js';
 import { compare } from './toan-01.check.js';
 import { circled, findRings, ringed } from '../js/pen-marks.js';
 import * as hand from '../js/hand-marks.js';
+import { besideOf, onHighlight } from '../js/margin-marks.js';
+import { layOver } from '../js/same-paper.js';
 import { cleanText } from '../js/clean-text.js';
 import { cardFrom, hasReason, isWaiting, lotsOf, wrongAnswers, wrongOf } from '../js/card.js';
 import { planSync } from '../js/sync-plan.js';
@@ -654,10 +656,39 @@ is('"phản ứng" is not pH', [guessTopic('hoa', 'Phản ứng của glucose v�
   const D = (x) => { path(x, 'M38 40 L37 64'); path(x, 'M36 40 Q56 40 56 52 Q54 66 36 64'); path(x, 'M32 54 L48 50'); };
   is('handwritten S, Đ, nothing, a dash', [mark(S), mark(D), mark(() => {}), mark((x) => path(x, 'M34 54 L54 52'))], [false, true, null, null]);
   is('a blue "a)" that the exam prints is no mark', hand.lookAtMark(sheet((x) => { x.strokeStyle = '#1060d0'; S(x); }), place, hand.printedHues(sheet((x) => { x.strokeStyle = '#1060d0'; S(x); }), hand.markBox(place), hand.markCore(place))), null);
-  const number = (draw) => { const ink = hand.strokesIn(sheet(draw), { x: 40, y: 20, w: 160, h: 66 }, { x: 44, y: 30, w: 120, h: 44 }); return ink && hand.readShort(ink, 20); };
+  const sureOf = ({ text, isSure }) => (isSure ? text : null);
+  const number = (draw, asked) => { const ink = hand.strokesIn(sheet(draw), { x: 40, y: 20, w: 160, h: 66 }, { x: 44, y: 30, w: 120, h: 44 }); return ink && sureOf(hand.readShort(ink, 20, asked)); };
   const three = (x) => path(x, 'M62 40 Q76 34 76 44 Q74 50 66 50 Q80 52 77 62 Q70 70 60 62');
   is('handwritten 3: alone, in a ring, before a tick', [number(three), number((x) => { three(x); x.beginPath(); x.ellipse(69, 52, 22, 24, 0, 0, 7); x.stroke(); }), number((x) => { three(x); path(x, 'M96 54 L102 66 L126 34'); })], ['3', '3', '3']);
   is('scribbles are no number', number((x) => path(x, 'M50 40 L90 66 L60 70 L100 36 L120 60 L70 44')), null);
+  const moved = (draw, by) => (x) => { x.save(); x.translate(by, 0); draw(x); x.restore(); };
+  const both = (...draws) => (x) => draws.forEach((draw) => draw(x));
+  const comma = (x) => path(x, 'M91 61 Q92 65 88 71');
+  const minus = (x) => path(x, 'M48 54 L58 53');
+  is('a comma, a minus, two digits', [number(both(three, comma, moved(three, 38))), number(both(minus, moved(three, 6))), number(both(three, moved(three, 24)))], ['3,3', '-3', '33']);
+  is('decimals that are asked for', [number(both(three, moved(three, 24)), { decimals: 1 }), number(both(three, comma, moved(three, 38)), { decimals: 1 }), number(three, { decimals: 0 })], [null, '3,3', '3']);
+  is('how many decimals a question asks for', ['Làm tròn kết quả đến hàng phần mười.', '(kết quả làm tròn đến hàng phần trăm)', 'Làm tròn đến 3 chữ số thập phân', 'làm tròn đến chữ số thập phân thứ hai', 'làm tròn đến hàng đơn vị', 'Có bao nhiêu phát biểu đúng?', 'Không làm tròn phép tính trung gian, làm tròn đến hàng phần mười, sau đó đến hàng phần trăm'].map(hand.decimalsAsked), [1, 2, 3, 2, 0, null, null]);
+  // The same in the margin: dark blue on a yellow highlight, with the black "C" of "Câu 25" at the right edge.
+  const margin = (draw) => sheet((x) => { x.fillStyle = '#ffee30'; x.fillRect(44, 28, 170, 52); x.fillStyle = '#000'; x.font = '28px serif'; x.fillText('C', 246, 66); x.strokeStyle = '#102050'; draw(x); });
+  const beside = (draw) => { const ink = onHighlight(margin(draw), 20); return ink && sureOf(hand.readShort(ink, 20, {})); };
+  is('a number on a highlight', [beside(three), beside(both(three, moved(three, 24))), beside(() => {}), onHighlight(sheet(three), 20)], ['3', '33', null, null]);
+  is('the margin of a question', besideOf({ x: 100, y: 200, h: 10 }), { x: 10, y: 178, w: 89.7, h: 37 });
+}
+{
+  // A key that is the exam itself: larger, moved, with more room between the questions and some lines hidden by the pen.
+  const words = ['trong không gian với hệ tọa độ', 'một mẫu số liệu ghép nhóm về chiều cao', 'giá trị cực đại của hàm số bậc ba', 'thể tích khối lăng trụ đứng tam giác', 'nghiệm của phương trình mũ cơ bản', 'nguyên hàm của một hàm lượng giác', 'xác suất lấy được hai viên bi đỏ',
+    'khoảng cách giữa hai đường thẳng chéo nhau', 'đường tiệm cận ngang đồ thị phân thức', 'cấp số nhân lùi vô hạn tổng bằng', 'tập xác định logarit chứa tham số thực', 'phương trình mặt phẳng đi qua ba điểm', 'diện tích hình phẳng giới hạn bởi parabol', 'lãi suất ngân hàng gửi tiết kiệm hằng năm'];
+  const line = (text, x, y, h) => ({ y, height: h, text, items: [{ str: text, x, w: text.length * h * 0.5, h }] });
+  const mine = words.map((text, i) => line(text, 50, 40 + i * 30, 10));
+  const marks = [0, 1, 2, 3, 4, 5, 6].map((k) => ({ page: 0, y: 25 + k * 60, kind: 'question' }));
+  const at = (i) => 70 + i * 60 + Math.floor(i / 2) * 25;
+  const theirs = words.map((text, i) => line(text, 110, at(i), 20)).filter((_, i) => i !== 4 && i !== 9);
+  const sheetOf = (lines, height) => ({ lines, canvas: { height } });
+  const over = layOver({ pages: [sheetOf(mine, 500)], marks }, [sheetOf(theirs, 1200)]);
+  const near = (p, x, y) => !!p && Math.abs(p.x - x) < 3 && Math.abs(p.y - y) < 3 && Math.abs(p.h - 20) < 1;
+  is('a hidden line is found beside the rest of its question', [near(over.spot({ page: 0, x: 50, y: 160, h: 10 }), 110, at(4)), near(over.spot({ page: 0, x: 60, y: 310, h: 10 }), 130, at(9))], [true, true]);
+  is('where a question begins', [over.headOf(marks[2]).line.text, near(over.spot(over.headOf(marks[2])), 110, at(4))], [words[4], true]);
+  is('another paper', layOver({ pages: [sheetOf(mine, 500)], marks }, [sheetOf(words.map((_, i) => line(`dòng chữ khác hẳn số ${i}`, 110, at(i), 20)), 1200)]), null);
 }
 
 {

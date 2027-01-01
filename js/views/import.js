@@ -20,7 +20,7 @@ import { LEVELS, getLevels, keyOf, levelsOf, ownLevel, rateExam, setLevel, shift
 import { looksMisfiled, moveWork } from '../move-exam.js';
 import { guessLevel } from '../level-guess.js';
 import { takeMarkedOptions } from '../marked-options.js';
-import { keepOriginal } from '../originals.js';
+import { keepKey, keepOriginal, keptKey, originalOf } from '../originals.js';
 import { checkPack, PACK_FORMAT } from '../pack.js';
 import { DOCS, OLD_WORD, isKeyName, sortFiles, titleOf, whyNot } from '../paper-files.js';
 import { cleanNumber, kindByAnswer } from '../key-solutions.js';
@@ -28,6 +28,7 @@ import { cutQuestions, cutSolutions, drawAll, drawStrips, freePages, kindOf, lin
 import { areCollected, areMixed, collectedParts, isCutShort, lostNumbers, partByWords, planParts, wholeParts } from '../paper-parts.js';
 import { withPicture } from '../pictures.js';
 import { askedPicture } from '../question.js';
+import { paperAgain } from '../question-again.js';
 import { findHeads } from '../question-lines.js';
 import { getRun, gradeAgain, gradeWaiting } from '../runs.js';
 import { readImageWords, stopReading } from '../photo-text.js';
@@ -87,7 +88,10 @@ export async function importView(root, params, refresh, toBook = null) {
   })) : [];
   const asked = subject;          // the subject this page was opened for, used when an exam does not show its own
   const from = /^#\//.test(params.get('ve') || '') ? params.get('ve') : null;
-  let job = null;                 // the exam on screen: { files, key, subject, title, range, seen, looked }. seen: what a closer look at its pages found. looked: the pages that had one
+  let job = null;                 // the exam on screen: { files, key, subject, title, range, seen, looked, … }. seen: what a closer look at its pages found. looked: the pages that had one
+  // Its answers: { key, number, keyPages, keySeen }. key: their files. number: which exam of that file it is. keyPages: where they stand. keySeen: what a closer look found there. A new exam has them in its job.
+  const savedKey = {};
+  const ofKey = () => job || savedKey;
   let jobs = [];                  // all exams of this round, when there are several
   let busy = false;
   let gone = false;               // the user left this page
@@ -147,6 +151,7 @@ export async function importView(root, params, refresh, toBook = null) {
       <section class="panel" id="key"><h2>${toBook ? 'Chọn câu để lưu' : saved ? 'Đáp án' : '2. Đáp án'}</h2>
         <div class="picks"><label class="btn quiet" for="keyfile">${icon('file')}Chọn file hoặc ảnh đáp án</label><input class="sr" id="keyfile" type="file" accept="${DOCS},image/*" multiple>
         <label class="btn quiet touch" for="keycamera">${icon('camera')}Chụp đáp án</label><input class="sr" id="keycamera" type="file" accept="image/*" capture="environment">
+        <button type="button" class="btn quiet" id="look-key" hidden>${icon('scan')}<span></span></button>
         <button type="button" class="btn quiet" id="paste" aria-expanded="false"${toBook ? ' hidden' : ''}>Dán đáp án</button></div>
         <div id="paste-box" hidden><label class="field">Dán hoặc gõ cả dãy đáp án<textarea id="typed" rows="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="1.B 2.A 3.C hoặc BAC…&#10;ĐSĐĐ ĐSĐS…&#10;4,8; 0,88; 540…"></textarea></label>
         <p class="hint">Dán cả bảng đáp án cũng được. Phần Đúng/Sai gõ d và s, không cần bỏ dấu. ${COPY}</p><button type="button" class="btn" id="typed-go">Điền đáp án</button></div>
@@ -242,6 +247,9 @@ export async function importView(root, params, refresh, toBook = null) {
     }
     $('#missing').textContent = open ? `Còn ${open} câu thiếu đáp án` : 'Đã đủ đáp án';
     $('#missing').disabled = !open;
+    const files = filesOfKey();
+    $('#look-key').hidden = !files;
+    if (files) $('#look-key span').textContent = `Quét lại ${files[0].type.startsWith('image/') ? 'ảnh' : 'file'} đáp án`;
     const rated = !toBook && pieces.length && list.length === pieces.length && rateExam({ id: '', subject, questions: buildQuestions(list) });
     $('#rating').innerHTML = rated ? `Độ khó cả đề: <b class="rating">${rated.name}</b>` : '';
   }
@@ -479,30 +487,43 @@ export async function importView(root, params, refresh, toBook = null) {
     tell();
   }
 
-  // The answers that stand in the exam file itself: marked, under each question, or in a key at the end.
+  // What only a closer look found can be misread, so it is not sure, and what the file itself says counts more.
+  function weighSeen(read, all, own) {
+    if (all.by !== 'file' || !all.text.some((l) => l.isSeen || l.own)) return;
+    const lines = all.text.map(withoutSeen);
+    const sure = own && isCollected ? findAlone(lines, lines.slice(0, text.length)) : findAnswers(lines, parts, code, !own);
+    slots().forEach(({ name, part }) => {
+      const n = Number(name.split('-')[1]);
+      const told = sure[part][n - 1] ?? all.marked?.[part]?.[n - 1] ?? null;
+      if (told !== null && isAnswered(part, told)) {
+        answers.set(name, { value: told, by: 'file' });
+        read.taken.add(name);
+        if (!sure.doubts.has(name)) doubts.delete(name);
+      } else if (read.taken.has(name) && answers.get(name).by === 'file') answers.get(name).by = 'photo';
+    });
+    tellAnswers(all, own, read.pickCode, read.taken);
+  }
+  const countRead = ({ taken, pickCode }) => (pickCode ? null : slots().filter((s) => taken.has(s.name)).length);
+
+  // The answers that stand in the exam file itself: marked, under each question, or in a key at the end. Gives how many were read, or null when the user has to choose the code of the paper first.
   async function openOwn(status = '#found', label = '') {
     const by = isPicture ? 'photo' : 'file';
     let key = null;
     if (rest) {
-      try { key = await readKeyFile(rest.files, parts, (n, total) => say(status, `${label}Đang đọc đáp án trong ${by === 'photo' ? 'ảnh' : 'file'}, trang ${n}/${total}…`), marks.length ? { pages, marks } : null, null, rest); } catch (error) { console.error(error); }
-      if (gone) { key?.close(); return; }
+      try { key = await readKeyFile(rest.files, parts, (n, total) => say(status, `${label}Đang đọc đáp án trong ${by === 'photo' ? 'ảnh' : 'file'}, trang ${n}/${total}…`), marks.length ? { pages, marks } : null, null, rest, job.key ? null : job.keySeen); } catch (error) { console.error(error); }
+      if (gone) { key?.close(); return 0; }
+      if (key && !job.key) job.keyPages = key.numbers;
     }
     const all = { text: [...text, ...(key ? key.text : rest?.lines || [])], marked: ownMarks || key?.marked, hand: key?.hand, by };
     const read = takeAnswers(all, true);
-    // What only a closer look found can be misread, so it is not sure.
-    if (by === 'file' && text.some((l) => l.isSeen || l.own)) {
-      const inside = text.map(withoutSeen);
-      const lines = [...inside, ...all.text.slice(text.length)];
-      const sure = isCollected ? findAlone(lines, inside) : findAnswers(lines, parts, code);
-      read.taken.forEach((name) => { const [part, n] = name.split('-'); const one = answers.get(name); if (one.by === by && JSON.stringify(sure[part][n - 1] ?? null) !== JSON.stringify(one.value)) one.by = 'photo'; });
-      tellAnswers(all, true, read.pickCode, read.taken);
-    }
+    weighSeen(read, all, true);
     if (key?.solutions.size) solutions = key.solutions;
     await settle(read, by, key ? key.proofOf : proofInside(pages, marks, parts), () => tellAnswers(all, true, read.pickCode, read.taken));
     key?.close();
-    if (gone) return;
+    if (gone) return 0;
     showSolutions();
     drawControls();
+    return countRead(read);
   }
 
   function say(where, message) { $(where).hidden = !message; $(where).textContent = message; }
@@ -516,21 +537,90 @@ export async function importView(root, params, refresh, toBook = null) {
     $('#keyphotos-list').innerHTML = keyPhotos.map((url) => figure(url, 'Ảnh đáp án')).join('');
   }
 
-  // files: one document, or photos that are already cropped.
+  // The paper of a saved exam, or null when its file is not here any more.
+  async function paperOfSaved() {
+    const from = await originalOf(saved.id);
+    try { return from && await paperAgain(from, saved); } catch (error) { console.warn('Exam not opened again:', error); return null; }
+  }
+
+  // files: one document, or photos that are already cropped. Gives what openOwn gives.
   async function openKey(files, status = '#found') {
     const isPhoto = await kindOf(files[0]) === 'photo';
     if (isPhoto) showKeyPhotos(files);
-    const key = await readKeyFile(isPhoto ? files : files[0], parts, (n, total) => say(status, `Đang đọc đáp án, trang ${n}/${total}…`), pages.length && marks.length ? { pages, marks } : null, job ? (code?.startsWith('#') ? Number(code.slice(1)) : job.number || null) : null);
-    if (gone) { key.close(); return; }
+    const mine = ofKey();
+    let paper = null;
+    const sheet = saved ? async () => { paper = await paperOfSaved(); return paper; } : pages.length && marks.length ? { pages, marks } : null;
+    let key;
+    try { key = await readKeyFile(isPhoto ? files : files[0], parts, (n, total) => say(status, `Đang đọc đáp án, trang ${n}/${total}…`), sheet, code?.startsWith('#') ? Number(code.slice(1)) : mine.number || null, null, mine.keySeen); } finally { if (paper) freePages(paper.pages); }
+    if (gone) { key.close(); return 0; }
+    mine.keyPages = key.numbers;
     const all = { ...key, by: key.isPicture ? 'photo' : 'file' };
     const read = takeAnswers(all);
+    weighSeen(read, all, false);
     solutions = key.solutions.size ? key.solutions : ownSolutions;
     await settle(read, all.by, key.proofOf, () => tellAnswers(all, false, read.pickCode, read.taken));
     key.close();
-    if (gone) return;
+    if (gone) return 0;
     if (!key.text.length) say('#found', key.blind && !navigator.onLine ? 'Lần đầu đọc chữ trong ảnh cần có mạng. Bạn nhìn ảnh rồi bấm đáp án ở dưới.' : 'App không đọc được chữ trong ảnh này. Bạn nhìn ảnh rồi bấm đáp án ở dưới.');
     showSolutions();
     drawControls();
+    return countRead(read);
+  }
+
+  // The files of the answers on screen: those the user chose, or the exam itself when they stand at its end. null: there are none.
+  const filesOfKey = () => ofKey().key || (rest && [rest.files].flat());
+
+  // Reads the answers once more: their pages are looked at more closely, and the exam is laid over them as it is cut now. What the user answered stays, and what the file itself says in print.
+  // Gives { added, changed, pictured, error }, how many answers are new or different and how many questions got another picture of theirs, or null when the user went on to something else.
+  async function lookAtKey() {
+    const mine = ofKey();
+    const here = round;
+    const isHere = () => !gone && round === here;
+    const files = filesOfKey();
+    const stand = () => slots().map((s, i) => ({ ...s, value: JSON.stringify(s.answer), picture: s.done ? null : keyPictureOf(s, i) }));
+    const before = stand();
+    const old = { answers: new Map(answers), doubts: new Set(doubts), written, proofs, crops, solutions, seen: mine.keySeen, said: $('#found').textContent };
+    const left = mine.keyPages?.filter((n) => !mine.keySeen?.has(n));
+    if (left?.length > 6 && before.every((s) => s.done && !isUnsure(s)) && !(await ask(`Đề này đã đủ đáp án. Soi kỹ lại ${left.length} trang đáp án có thể mất vài phút.`, 'Soi kỹ'))) return null;
+    let error = null;
+    if (!left || left.length) {
+      try {
+        const more = await lookCloser(await kindOf(files[0]) === 'photo' ? files : files[0], left || null, (n, total) => say('#found', `Đang soi kỹ ${total} trang đáp án, xong ${n}/${total}…`), isHere, true);
+        mine.keySeen = new Map([...(mine.keySeen || []), ...more]);
+      } catch (e) { console.warn('No closer look at the answers:', e); error = e; }
+      if (!isHere()) return null;
+    }
+    [proofs, crops] = [new Map(), new Map()];
+    const count = await (mine.key ? openKey(mine.key) : openOwn());
+    if (!isHere() || count === null) return null;
+    if (count < before.filter((s) => s.done && s.by).length) {
+      // The first reading was better.
+      answers.clear();
+      old.answers.forEach((a, name) => answers.set(name, a));
+      ({ doubts, written, proofs, crops, solutions } = old);
+      mine.keySeen = old.seen;
+      say('#found', old.said);
+    } else {
+      before.filter((s) => s.done && (!s.by || (!saved && s.by === 'file' && !old.doubts.has(s.name)))).forEach((s) => { answers.set(s.name, old.answers.get(s.name)); doubts.delete(s.name); });
+    }
+    showSolutions();
+    drawControls();
+    const now = new Map(stand().map((s) => [s.name, s]));
+    const both = before.flatMap((s) => (now.has(s.name) ? [[s, now.get(s.name)]] : []));
+    return {
+      added: both.filter(([a, b]) => !a.done && b.done).length,
+      changed: both.filter(([a, b]) => a.done && b.done && a.value !== b.value).length,
+      pictured: both.filter(([a, b]) => b.picture && a.picture !== b.picture).length,
+      error,
+    };
+  }
+
+  function tellKeyLook({ added, changed, pictured, error }) {
+    const news = [added && `đọc thêm được ${added} đáp án`, changed && `sửa lại ${changed} đáp án`, pictured && `thay ảnh đáp án của ${pictured} câu`].filter(Boolean);
+    if (news.length) return toast(`Quét lại xong: ${news.join(', ')}.`);
+    if (error) return toast(whyNot(error, 'App chưa soi kỹ được đáp án. Bạn thử lại nhé.'), true);
+    const open = slots().filter((s) => !s.done).length;
+    return toast(open ? `Đã quét lại, vẫn còn ${open} câu chưa đọc được đáp án.` : 'Đã quét lại, kết quả vẫn như trước.');
   }
 
   // Choices made by hand stay with the question that starts at the same mark, and its picture as long as it ends at the same place.
@@ -801,6 +891,11 @@ export async function importView(root, params, refresh, toBook = null) {
   // Where each question begins on the paper, so that it can be cut again later: see originals.js.
   const placesOf = () => Object.fromEntries(pieces.map((p, i) => [String(i + 1), { page: pages[p.mark.page].page, y: Math.round(p.mark.y) }]));
 
+  async function keepFiles(id, one) {
+    if (one.files) await keepOriginal(id, one.files, one);
+    if (one.key) await keepKey(id, one.key, { seen: one.keySeen, number: one.number, pages: one.keyPages });
+  }
+
   const makePack = () => ({
     format: PACK_FORMAT, id: saved?.id || job?.id || `de-${db.newId()}`, subject, title: form.title.value.trim(), source: saved?.source || '', ...(saved?.rev && { rev: saved.rev }),
     questions: buildQuestions(slots()).map((q, i) => ({ ...q, image: imageOf(pieces[i]) })),
@@ -1056,6 +1151,11 @@ export async function importView(root, params, refresh, toBook = null) {
   if (saved) {
     drawQuestions();
     addEventListener('pictures', onPictures);
+    keptKey(saved.id).then((kept) => {
+      if (!kept || gone || savedKey.key) return;
+      Object.assign(savedKey, { key: kept.files, keySeen: kept.seen, keyPages: kept.range.pages || null, number: kept.range.number || null });
+      drawKey();
+    });
     form.subject.addEventListener('change', () => quietly(changeSaved, 'Chưa đổi được môn, bạn thử lại nhé.'));
     const row = root.querySelectorAll('#questions details')[saved.questions.findIndex((q) => q.id === params.get('cau'))];
     if (row) { row.open = true; setTimeout(() => row.scrollIntoView({ block: 'center' }), 60); }
@@ -1116,7 +1216,7 @@ export async function importView(root, params, refresh, toBook = null) {
         const isSaved = toBook ? await saveCards(j.raw.cards) : await savePack(j.raw);
         if (isSaved === null) { drawBatch(); return; }
         j.saved = true;
-        if (!toBook) await keepOriginal(j.id, j.files, j);
+        if (!toBook) await keepFiles(j.id, j);
         count += toBook ? isSaved : 1;
         all += j.count;
       }
@@ -1135,13 +1235,26 @@ export async function importView(root, params, refresh, toBook = null) {
     const doc = files[kinds.findIndex((k) => k !== 'photo')];
     const chosen = doc ? [doc] : await cropPhotos(files);
     if (!chosen) return;
-    if (!saved) { job.key = chosen; if (jobs.length === 1) addUnfinished({ key: chosen }); }
+    Object.assign(ofKey(), { key: chosen, keySeen: null, keyPages: null, ...(saved && { number: null }) });
+    if (!saved && jobs.length === 1) addUnfinished({ key: chosen });
+    drawKey();
     say('#found', 'Đang mở đáp án…');
     try { await openKey(chosen); } catch (error) { say('#found', whyNot(error, 'Không đọc được file đáp án này. Bạn thử file khác, dán, hoặc bấm từng câu ở dưới.')); throw error; }
     $('#found').scrollIntoView({ block: 'center' });
   }, 'Không đọc được đáp án này. Hãy thử file hoặc ảnh khác.');
   onFiles('#keyfile', keyFiles);
   onFiles('#keycamera', keyFiles);
+  $('#look-key').addEventListener('click', () => quietly(async () => {
+    $('#look-key').disabled = true;
+    try {
+      const found = await lookAtKey();
+      if (!found) return;
+      if (jobs.length > 1) summary();        // so the list has it too when the user goes back
+      keepEdits();
+      tellKeyLook(found);
+      $('#found').scrollIntoView({ block: 'center' });
+    } finally { $('#look-key').disabled = false; }
+  }, 'Chưa quét lại được đáp án, bạn thử lại nhé.'));
   $('#keyphotos-hide').addEventListener('click', () => showKeyPhotos([]));
   $('#paste').addEventListener('click', () => {
     const box = $('#paste-box');
@@ -1219,7 +1332,7 @@ export async function importView(root, params, refresh, toBook = null) {
     if (open && !(await ask(`Còn ${open} câu chưa có đáp án. Lưu đề trước rồi điền đáp án sau?`, 'Lưu đề'))) return;
     const pack = await savePack(makePack());
     if (!pack) return;
-    if (!saved) keepOriginal(pack.id, job.files, { ...job, places: placesOf() });
+    keepFiles(pack.id, saved ? savedKey : { ...job, places: placesOf() });
     const again = saved ? await gradeAgain(pack, saved.questions) : 0;
     const graded = saved ? await gradeWaiting() : 0;
     toast(`${saved ? `Đã lưu thay đổi.${graded ? ` App vừa chấm ${graded} câu bạn đã làm.` : ''}${again ? ` Điểm của ${again} câu đã làm được chấm lại.` : ''}` : `Đã thêm đề ${pack.questions.length} câu.`}${open ? ` Còn ${open} câu chờ đáp án.` : ''}`);

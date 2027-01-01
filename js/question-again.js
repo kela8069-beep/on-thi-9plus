@@ -57,9 +57,9 @@ export function alike(a, b) {
   return best;
 }
 
-// from: { files, range, seen, places }, see originals.js. questions: all of the exam, as far as they are known.
-// Gives { pages, marks, pieces, ids, at, old, isSure }, or null when the question is not there. ids: which question of the exam each piece is. at: the place of the wanted one among them. old: the print of the picture it has now.
-export async function findAgain({ files, range = {}, seen = null, places = {} }, { subject, question, questions }, onProgress) {
+// The paper of an exam once more: { pages, marks, ids, parts, isPicture, isKnown }. from: { files, range, seen, places }, see originals.js. questions: all of the exam, as far as they are known.
+// ids: which question of the exam begins at each of its marks. isKnown: that was looked over when the exam was saved.
+async function openAgain({ files, range = {}, seen = null, places = {} }, { subject, questions }, onProgress) {
   const isPhoto = await kindOf(files[0]) === 'photo';
   const official = SUBJECTS[subject].parts;
   const { pages, marks: read, printed, isPicture } = await readPaper(isPhoto ? files : files[0], official, onProgress, { ...range, seen });
@@ -71,10 +71,24 @@ export async function findAgain({ files, range = {}, seen = null, places = {} },
   const parts = known.length ? Object.fromEntries(PART_ORDER.map((part) => [part, { ...official[part], count: of(part).length }])) : partsOf(pages, marks, official, printed, isPicture, isSchool(subject));
   const plan = known.length ? [] : planParts(starts, parts).places;
   const ids = starts.map((m, i) => m.id || of(PART_ORDER[plan[i].part])[plan[i].n - 1]?.id || null);
+  return { pages, marks, ids, parts, isPicture, isKnown: known.length > 0 };
+}
+
+// The paper of a saved exam for readKeyFile, which lays it over the key: { pages, marks }.
+export async function paperAgain(from, { subject, questions }) {
+  const { pages, marks, ids } = await openAgain(from, { subject, questions });
+  const parts = new Map(questions.map((q) => [q.id, PART_ORDER.indexOf(q.part)]));
+  const known = new Map(marks.filter((m) => m.kind === 'question').map((m, i) => [m, parts.get(ids[i])]));
+  return { pages, marks: marks.flatMap((m) => (m.kind !== 'question' ? [m] : known.get(m) === undefined ? [] : [{ ...m, part: known.get(m), isFixed: true }])) };
+}
+
+// Gives { pages, marks, pieces, ids, at, old, isSure }, or null when the question is not there. ids: which question of the exam each piece is. at: the place of the wanted one among them. old: the print of the picture it has now.
+export async function findAgain(from, { subject, question, questions }, onProgress) {
+  const { pages, marks, ids, parts, isPicture, isKnown } = await openAgain(from, { subject, questions }, onProgress);
   takeMarkedOptions(pages, marks, parts, isPicture);
   const pieces = cutQuestions(pages, marks);
   const old = await printOfPicture(question.image);
-  let at = known.length ? ids.indexOf(question.id) : -1;
+  let at = isKnown ? ids.indexOf(question.id) : -1;
   let isSure = at >= 0;
   if (!isSure) {
     const best = pieces.map((p, i) => ({ i, score: alike(old, printOfPiece(p)).score })).sort((a, b) => b.score - a.score)[0];

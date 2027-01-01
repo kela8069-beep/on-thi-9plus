@@ -85,7 +85,6 @@ function lettersOf(pages, marks, mark, small, isPicture, isLoose = false) {
 }
 
 const middle = (list) => [...list].sort((a, b) => a - b)[list.length >> 1];
-const QUESTION = /^c[âa]u/i;
 
 // The mark of each question under its name in the exam, such as truefalse-2.
 export function byName(marks, parts) {
@@ -94,35 +93,15 @@ export function byName(marks, parts) {
 }
 
 // A key filled in by hand on the printed exam: the exam itself knows where the letters are, also when a ring or an unusual font makes them hard to read.
-// The two are laid over each other by the questions both show. Gives a function for the letters of one question on the pages of the key: A to D, or a to d of a true/false question. [] when they are not known.
-export function overlay(pages, marks, sheet, parts) {
-  const byPlace = (list) => byName(list, parts);
-  const headOf = (all, mark) => {
-    const line = all[mark.page].lines.find((l) => l.y > mark.y && QUESTION.test(l.text));
-    const word = line?.items.find((i) => QUESTION.test(i.str.trim()));
-    return word && { x: word.x, y: line.y, page: mark.page };
+// sheet: { pages, marks, over } of the exam, over: see layOver in same-paper.js. Gives a function for the letters A to D of a question on the pages of the key: [] when they are not known.
+function lettersFrom(sheet, parts) {
+  const there = sheet?.over ? byName(sheet.marks, parts) : new Map();
+  return (n) => {
+    const mark = there.get(`choice-${n}`);
+    const four = mark ? lettersOf(sheet.pages, sheet.marks, mark, false, false) : [];
+    const own = four.flatMap((l) => { const at = sheet.over.spot(l); return at ? [{ ...at, letter: l.letter }] : []; });
+    return own.length === 4 ? own : [];
   };
-  const [there, here] = [byPlace(sheet.marks), byPlace(marks)];
-  const pairs = [...there].flatMap(([name, mark]) => { const [a, b] = [headOf(sheet.pages, mark), here.has(name) && headOf(pages, here.get(name))]; return a && b ? [{ a, b }] : []; });
-  const fits = sheet.pages.map((_, p) => {
-    const onPage = pairs.filter(({ a }) => a.page === p);
-    const page = middle(onPage.map(({ b }) => b.page));
-    const same = onPage.filter(({ b }) => b.page === page);
-    const slopes = same.flatMap((s, i) => same.slice(i + 1).filter((o) => o.a.y - s.a.y > 20).map((o) => (o.b.y - s.b.y) / (o.a.y - s.a.y)));
-    if (!slopes.length) return null;
-    const size = middle(slopes);
-    const [left, top] = [middle(same.map(({ a, b }) => b.x - a.x * size)), middle(same.map(({ a, b }) => b.y - a.y * size))];
-    const isClose = same.filter(({ a, b }) => Math.abs(a.y * size + top - b.y) < 8 && Math.abs(a.x * size + left - b.x) < 12).length;
-    return isClose >= 2 && isClose > same.length / 2 ? { page, size, left, top } : null;
-  });
-  // spot: where a point of the exam is on the key, or null.
-  const spot = ({ page: p, x, y, h }) => { const fit = fits[p]; return fit && { x: x * fit.size + fit.left, y: y * fit.size + fit.top, h: h * fit.size, page: fit.page }; };
-  const lettersAt = (n, part = 'choice') => {
-    const mark = there.get(`${part}-${n}`);
-    const four = mark ? lettersOf(sheet.pages, sheet.marks, mark, part === 'truefalse', false) : [];
-    return four.length === 4 && four.every((l) => fits[l.page]) ? four.map((l) => { const { page, size, left, top } = fits[l.page]; return { letter: l.letter, x: l.x * size + left, y: l.y * size + top, h: l.h * size, page }; }) : [];
-  };
-  return Object.assign(lettersAt, { spot });
 }
 
 // Letters in an unusual font are misread in a picture ("4. 8. G. 0."), but options stand in columns: one, two or four in a row.
@@ -173,7 +152,7 @@ function takeMarkedStatements(pages, marks, questions) {
 }
 
 // marks: sorted. parts: the parts of the paper; multiple choice comes first, then true/false.
-// sheet: { pages, marks } of the exam, when this is its key in pictures. isKey: the marks may stay on the pages.
+// sheet: { pages, marks, over } of the exam, when this is its key in pictures. isKey: the marks may stay on the pages.
 // Returns { choice, truefalse }: a letter or four true/false values under the printed number (Câu 1 first), null where nothing stands out.
 export function takeMarkedOptions(pages, marks, parts, isPicture = false, sheet = null, isKey = false) {
   const count = parts.choice.count;
@@ -191,7 +170,7 @@ export function takeMarkedOptions(pages, marks, parts, isPicture = false, sheet 
   const lines = [];
   const rings = pages.flatMap((p, page) => (p.rings || findRings(p.canvas)).map((r) => ({ ...r, page })));
   const used = [];
-  const placed = isPicture && sheet ? overlay(pages, marks, sheet, parts) : () => [];
+  const placed = lettersFrom(isPicture ? sheet : null, parts);
   const columns = isPicture ? columnsOf(pages) : null;
   const byHand = rings.length >= Math.max(3, total / 3);
   let colored = false;
