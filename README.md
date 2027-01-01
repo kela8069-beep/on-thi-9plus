@@ -37,7 +37,7 @@ Web app ôn thi tốt nghiệp THPT bốn môn Toán, Lý, Hóa, Sinh. HTML, CSS
 - `style.css`: toàn bộ giao diện, màu là biến ở đầu tệp, có bản sáng và bản tối. `js/icons.js`: các hình nhỏ, `js/small-charts.js`: vòng điểm và đường điểm ở trang Hôm nay
 - `mau/`: đề mẫu, cũng là ví dụ về định dạng đề
 - `tests/`: mở `/tests/` trong trình duyệt để kiểm tra phần lõi
-- `sw.js`: chạy offline. Khi thêm tệp mới, thêm tên vào `OWN` và tăng số trong `CACHE`
+- `sw.js`: lưu cả app trên máy và mở từ đó, nên vẫn vào được khi mất mạng hoặc khi có sóng mà mạng không trả lời. Mỗi lần mở chỉ hỏi máy chủ số trong `CACHE`, chờ nhiều nhất 1,5 giây. Vì vậy mỗi lần sửa app phải tăng số đó, không thì các máy giữ bản cũ. Khi thêm tệp mới, thêm tên vào `OWN`. Các danh sách `.json` thì lần nào cũng lấy bản mới. Ở `localhost` và `127.0.0.1` app luôn lấy file từ máy chủ, muốn thử phần này thì mở bằng tên khác, ví dụ `on-thi.localhost`
 - `js/start-check.js`: chạy trước app. GitHub Pages cho trình duyệt giữ file 10 phút, nên sau khi cập nhật có thể lẫn file cũ và mới làm app trống. Tệp này tải lại mọi file một lần, vẫn không được thì hiện nút Tải lại
 - `js/sync.js`: đồng bộ các máy của một người qua kho GitHub riêng tư của họ (`#/dong-bo`), so ba bên bằng giờ sửa cuối (`js/sync-plan.js`). `js/git-hub.js` ghi mọi thay đổi trong một commit, máy kia ghi trước thì đọc lại rồi gộp. Mã truy cập chỉ nằm trong IndexedDB của máy, không vào tệp sao lưu và không vào kho này
 - `js/clean-text.js`: sửa chữ dán từ nơi khác (dấu rời, font TCVN3, VNI, Symbol, chữ kiểu toán học, `\( \)`)
