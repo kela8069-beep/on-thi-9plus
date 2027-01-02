@@ -2,7 +2,7 @@
 // and then removes them from the page, so the pictures used for practice do not show the answer.
 import { PART_ORDER } from './exam-format.js';
 import { planParts } from './paper-parts.js';
-import { circled, eraseRings, findRings, ringed } from './pen-marks.js';
+import { circled, closedRound, eraseRings, findRings, ringed } from './pen-marks.js';
 
 const COLORS = { red: (r, g, b) => r > g + 60 && r > b + 60, blue: (r, g, b) => b > r + 60 && b > g + 20, green: (r, g, b) => g > r + 50 && g > b + 20, yellow: (r, g, b) => r > 190 && g > 190 && b < 150 };
 
@@ -174,6 +174,7 @@ export function takeMarkedOptions(pages, marks, parts, isPicture = false, sheet 
   const columns = isPicture ? columnsOf(pages) : null;
   const byHand = rings.length >= Math.max(3, total / 3);
   let colored = false;
+  const canvasOf = (page) => pages[page].canvas;
   inPart(0).forEach((mark, i) => {
     const n = numbers.choice[i] - 1;
     let known = placed(n + 1);
@@ -182,13 +183,15 @@ export function takeMarkedOptions(pages, marks, parts, isPicture = false, sheet 
     const four = known.length ? known : read;
     if (!four.length) return;
     const hit = ringed(four, rings, known.length > 0);
-    if (hit?.letter) { answers[n] = hit.letter; used.push(hit.ring); return; }
+    const round = isKey && isPicture && four.length === 4 ? closedRound(four, canvasOf) : null;
+    // Two rings that say different things leave it open.
+    if (hit?.letter && round && round !== hit.letter) return;
+    if (hit?.letter || round) { answers[n] = hit?.letter || round; if (hit?.letter) used.push(hit.ring); return; }
     // Between rings, a letter in the color of the pen is one that was crossed out.
     if (known.length && byHand) {
       const drawn = byLayout(pages, marks, mark, columns);
       const second = [read.length && ringed(read, rings), drawn.length && ringed(drawn, rings, true)].find((r) => r?.letter);
       if (second) used.push(second.ring);
-      const canvasOf = (page) => pages[page].canvas;
       answers[n] = second?.letter || circled(four, canvasOf) || (drawn.length ? circled(drawn, canvasOf) : null);
       return;
     }

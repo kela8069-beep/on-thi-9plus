@@ -52,7 +52,7 @@ Web app ôn thi tốt nghiệp THPT bốn môn Toán, Lý, Hóa, Sinh. HTML, CSS
 
 ## Định dạng đề
 
-File đáp án khoanh tay: `js/pen-marks.js` tìm vòng khoanh quanh A, B, C, D; `js/hand-marks.js` tìm chữ Đ, S cạnh a) b) c) d) và số sau "Đáp số", `js/margin-marks.js` tìm số ghi ở lề cạnh "Câu 25", `js/hand-numbers.js` ghép các nét thành số có dấu trừ, dấu phẩy, `js/hand-letters.js` nhận từng chữ bằng mạng nhỏ. Trọng số ở `js/hand-weights.js`: Đ, S học từ nét vẽ bằng máy, chữ số học thêm từ khoảng 1.500 chữ số thầy cô viết trên file đáp án (chỉ giữ trọng số, không giữ ảnh). Số nào không rõ thì để trống và hiện ảnh đáp án của câu đó.
+File đáp án khoanh tay: `js/pen-marks.js` tìm vòng khoanh quanh A, B, C, D; `js/hand-marks.js` tìm chữ Đ, S cạnh a) b) c) d) và số sau "Đáp số", `js/margin-marks.js` tìm số ghi ở lề cạnh "Câu 25", `js/hand-ink.js` tách nét của một số khỏi vòng khoanh và dòng tính, `js/hand-numbers.js` ghép các nét thành số có dấu trừ, dấu phẩy, `js/hand-letters.js` nhận từng chữ bằng mạng nhỏ. Trọng số ở `js/hand-weights.js`: Đ, S học từ nét vẽ bằng máy, chữ số học thêm từ khoảng 1.500 chữ số thầy cô viết trên file đáp án (chỉ giữ trọng số, không giữ ảnh). Số nào không rõ thì để trống và hiện ảnh đáp án của câu đó.
 
 Đáp án viết ngay trên đề: `js/same-paper.js` dò từng dòng chữ của đề trên file đáp án để biết mỗi câu nằm ở đâu, kể cả khi bút che mất "Câu 25" hay các câu bị giãn ra. Nút "Quét lại file đáp án" (`lookAtKey` trong `js/views/import.js`) soi kỹ các trang đáp án rồi ghép lại với đề theo chỗ tách hiện tại; câu người dùng tự điền và đáp án in sẵn trong file thì giữ nguyên.
 

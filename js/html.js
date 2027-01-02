@@ -65,9 +65,12 @@ function openForm(content, yes, answerOf) {
   const form = dialog.querySelector('form');
   return new Promise((resolve) => {
     // The buttons answer at once. The close event covers Esc and dialog.close(); it can arrive late, even after the next question has opened.
-    const settle = (answer) => { dialog.removeEventListener('close', closed); resolve(answer); };
+    const settle = (answer) => { dialog.removeEventListener('close', closed); removeEventListener('hashchange', leave); resolve(answer); };
     const closed = () => { if (!dialog.open) settle(null); };
+    // A question belongs to its page: going back closes it.
+    const leave = () => { if (dialog.open) dialog.close(); settle(null); };
     dialog.addEventListener('close', closed);
+    addEventListener('hashchange', leave);
     form.addEventListener('submit', (e) => settle(answerOf(form, e.submitter)));
     form.querySelector('[value=no]').addEventListener('click', () => { dialog.close(); settle(null); });
   });

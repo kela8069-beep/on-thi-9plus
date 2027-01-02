@@ -13,6 +13,9 @@ export function isPen(r, g, b) {
 // Red on blue print is one stroke when all pens count, so each hue is also looked at alone.
 const HUES = [() => true, (r, b) => r > b + 30, (r, b) => b > r + 30];
 const covers = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+// A stroke of the pen closes an area in this much print; less is the letter itself. In heights of the print: the least and the most of a ring.
+const RING = { least: 0.95, wide: 3.6, high: 3.2 };
+const GAPS = [0, 1, 2, 3];        // pixels; a ring that is not quite closed
 
 // box: the pixels of one stroke. True when they run around an empty middle.
 function isRing(points, { l, t, r, b }) {
@@ -87,6 +90,108 @@ function ringsOf(data, width, height, scale, inHue) {
   return rings;
 }
 
+// How far each pixel of an area is from its edge, in thirds of a pixel.
+function depthOf(area, w, h) {
+  const depth = new Uint16Array(w * h);
+  const at = (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : depth[y * w + x]);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (area[y * w + x]) depth[y * w + x] = Math.min(at(x, y - 1) + 3, at(x - 1, y) + 3, at(x - 1, y - 1) + 4, at(x + 1, y - 1) + 4);
+  for (let y = h - 1; y >= 0; y--) for (let x = w - 1; x >= 0; x--) if (area[y * w + x]) depth[y * w + x] = Math.min(depth[y * w + x], at(x, y + 1) + 3, at(x + 1, y) + 3, at(x + 1, y + 1) + 4, at(x - 1, y + 1) + 4);
+  return depth;
+}
+
+function widened(mask, w, h) {
+  const out = Uint8Array.from(mask);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (!mask[y * w + x] && ((x && mask[y * w + x - 1]) || (x < w - 1 && mask[y * w + x + 1]) || (y && mask[(y - 1) * w + x]) || (y < h - 1 && mask[(y + 1) * w + x]))) out[y * w + x] = 1;
+  return out;
+}
+
+// The pieces of a mask: { l, r, t, b }.
+function boxesIn(mask, w, h) {
+  const left = Uint8Array.from(mask);
+  const out = [];
+  for (let start = 0; start < left.length; start++) {
+    if (!left[start]) continue;
+    left[start] = 0;
+    const queue = [start];
+    const box = { l: w, r: 0, t: h, b: 0 };
+    while (queue.length) {
+      const i = queue.pop();
+      const [x, y] = [i % w, Math.floor(i / w)];
+      box.l = Math.min(box.l, x); box.r = Math.max(box.r, x); box.t = Math.min(box.t, y); box.b = Math.max(box.b, y);
+      for (const next of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (next >= 0 && next < left.length && left[next]) { left[next] = 0; queue.push(next); }
+    }
+    out.push(box);
+  }
+  return out;
+}
+
+// The round areas that pen strokes close in around a letter in a part of a page, { x, y } of their middles. Unlike findRings this also sees a ring in the color of the letter itself, and one that runs into other lines:
+// everything that cannot be reached from outside is filled, and what stays when its rim is taken off is round and as large as a ring. size: height of the print.
+function closedIn(canvas, box, size) {
+  const [x0, y0] = [Math.max(0, Math.round(box.x)), Math.max(0, Math.round(box.y))];
+  const [w, h] = [Math.min(canvas.width - x0, Math.round(box.w)), Math.min(canvas.height - y0, Math.round(box.h))];
+  if (w < size || h < size) return [];
+  const { data } = canvas.getContext('2d').getImageData(x0, y0, w, h);
+  const found = [];
+  for (const inHue of HUES.slice(1)) {
+    const pen = new Uint8Array(w * h);
+    for (let i = 0; i < pen.length; i++) if (isPen(data[i * 4], data[i * 4 + 1], data[i * 4 + 2]) && inHue(data[i * 4], data[i * 4 + 2])) pen[i] = 1;
+    if (pen.reduce((n, v) => n + v, 0) < size) continue;
+    let wall = pen;
+    for (const gap of GAPS) {
+      if (gap) wall = widened(wall, w, h);
+      const area = new Uint8Array(w * h).fill(1);
+      const queue = [];
+      const reach = (i) => { if (area[i] && !wall[i]) { area[i] = 0; queue.push(i); } };
+      for (let x = 0; x < w; x++) { reach(x); reach((h - 1) * w + x); }
+      for (let y = 0; y < h; y++) { reach(y * w); reach(y * w + w - 1); }
+      while (queue.length) { const i = queue.pop(); const x = i % w; if (x) reach(i - 1); if (x < w - 1) reach(i + 1); if (i >= w) reach(i - w); if (i < w * (h - 1)) reach(i + w); }
+      const rim = size * 0.25;
+      const core = depthOf(area, w, h).map((d) => (d > (gap + rim) * 3 ? 1 : 0));
+      for (const { l, r, t, b } of boxesIn(core, w, h)) {
+        const [wide, high] = [r - l + 1 + rim * 2, b - t + 1 + rim * 2];
+        if (Math.min(wide, high) < size * RING.least || wide > size * RING.wide || high > size * RING.high) continue;
+        const [x, y] = [(l + r) / 2, (t + b) / 2];
+        let ink = 0;         // a letter stands in the middle
+        for (let py = Math.max(0, Math.round(y - high / 2)); py < Math.min(h, y + high / 2); py++) for (let px = Math.max(0, Math.round(x - wide / 2)); px < Math.min(w, x + wide / 2); px++) {
+          const i = py * w + px;
+          if (Math.hypot((px - x) / (wide / 2), (py - y) / (high / 2)) < 0.62 && (pen[i] || data[i * 4] * 0.3 + data[i * 4 + 1] * 0.59 + data[i * 4 + 2] * 0.11 < 150)) ink += 1;
+        }
+        const one = { x: x0 + x, y: y0 + y };
+        if (ink > size * size * 0.03 && !found.some((o) => Math.hypot(o.x - one.x, o.y - one.y) < size * 0.5)) found.push(one);
+      }
+    }
+  }
+  return found;
+}
+
+// The only letter of a question that stands in a ring, or null. four: where the letters A to D are. They can be off by some letters, the rows of a key are not always set as those of the exam.
+// canvasOf: the page a letter is on.
+export function closedRound(four, canvasOf) {
+  const size = four[0].h;
+  const held = new Set();
+  for (const page of new Set(four.map((l) => l.page))) {
+    const own = four.filter((l) => l.page === page);
+    const beside = own.flatMap((a) => own.filter((b) => b !== a && Math.abs(a.y - b.y) < size).map((b) => Math.abs(a.x - b.x)));
+    const off = Math.min(Math.min(...beside, size * 8) * 0.45, size * 4);
+    const [left, top] = [Math.min(...own.map((l) => l.x)) - off - size, Math.min(...own.map((l) => l.y)) - size * 2];
+    const box = { x: left, y: top, w: Math.max(...own.map((l) => l.x)) + off + size * 2 - left, h: Math.max(...own.map((l) => l.y)) + size * 1.2 - top };
+    for (const ring of closedIn(canvasOf(page), box, size)) {
+      const [near] = own.map(({ letter, x, y }) => ({ letter, dx: Math.abs(ring.x - x - size * 0.4), dy: Math.abs(ring.y - y + size * 0.4) })).filter((l) => l.dx < off && l.dy < size * 0.9).sort((a, b) => a.dx + a.dy * 2 - b.dx - b.dy * 2);
+      if (near) held.add(near.letter);
+    }
+  }
+  return held.size === 1 ? [...held][0] : null;
+}
+
+// Letters printed in the color of the pen: then there is pen everywhere.
+const isPrintedIn = (inHue, four, canvasOf) => four.filter(({ x, y, h, page }) => {
+  const { data } = canvasOf(page).getContext('2d').getImageData(Math.round(x), Math.round(y - h * 0.8), Math.ceil(h * 0.8), Math.ceil(h * 0.8));
+  let ink = 0;
+  for (let i = 0; i < data.length; i += 4) if (isPen(data[i], data[i + 1], data[i + 2]) && inHue(data[i], data[i + 2])) ink += 1;
+  return ink > h * h * 0.06;
+}).length >= 3;
+
 // Rings that run into other pen lines are not one clean stroke. When it is known where the letters are, the pen around each one still tells:
 // a ring touches nearly every direction, a cross or an underline only a few. canvasOf: the page a letter is on.
 export function circled(four, canvasOf) {
@@ -104,6 +209,7 @@ export function circled(four, canvasOf) {
       return sectors.size;
     });
     const best = seen.indexOf(Math.max(...seen));
+    if (isPrintedIn(inHue, four, canvasOf)) continue;
     if (seen[best] >= SECTORS - 4 && seen.every((n, i) => i === best || n <= SECTORS / 2 + 1)) return four[best].letter;
   }
   return null;

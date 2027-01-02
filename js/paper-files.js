@@ -12,7 +12,7 @@ export const OLD_WORD = 'File .doc đời cũ hoặc file Word có mật khẩu 
 // What to tell the user when a file could not be read. other: when nothing is known about it.
 export const whyNot = (error, other) => (error?.name === 'OldWord' ? OLD_WORD : error?.name === 'PasswordException' ? 'File PDF này có mật khẩu nên app không mở được.' : navigator.onLine ? other : 'Lần đầu đọc file cần có mạng. Hãy thử lại khi có mạng.');
 
-const KEY_NAME = /\b(dap an|loi giai|huong dan (giai|cham)|hdg|hdc|giai chi tiet|viet tay|bvt|key)\b/;      // bvt: bản viết tay
+const KEY_NAME = /\b(dap an|loi giai|huong dan (giai|cham)|hdg|hdc|giai chi tiet|viet tay|bvt|handover|key)\b/;      // bvt: bản viết tay, and a handover is what a teacher wrote on the exam
 const BOTH = /\bde\b.*\b(va|kem|co|\+)\s+(dap an|loi giai|da)\b/;
 
 const cleanName = (name) => name.normalize('NFC').replace(/\.[a-z0-9]{2,5}$/i, '').replace(/(\d)-(?=\d)/g, '$1–').replace(/[-_+]+/g, ' ').replace(/\(\d+\)/g, ' ').replace(/\s+/g, ' ').trim();
@@ -23,10 +23,14 @@ export function isKeyName(name) {
   return !BOTH.test(plain) && (KEY_NAME.test(plain) || /^(ĐA|DA|đa)\s|\s(ĐA|DA)$/.test(clean));
 }
 
-const WORDS_OUT = new Set(['de', 'da', 'dap', 'an', 'loi', 'giai', 'chi', 'tiet', 'hdg', 'hdc', 'key', 'huong', 'dan', 'cham', 'thi', 'viet', 'tay', 'bvt', 'pdf']);
+const WORDS_OUT = new Set(['de', 'da', 'dap', 'an', 'loi', 'giai', 'chi', 'tiet', 'hdg', 'hdc', 'key', 'huong', 'dan', 'cham', 'thi', 'viet', 'tay', 'bvt', 'handover', 'pdf']);
+const CODE = /^(?=.*\d)[a-z].{3,}$/;       // "tap2c3"
 // Long numbers are added by the site a file came from.
-const wordsOf = (name) => new Set(plainText(cleanName(name)).replace(/\d{8,}/g, ' ').split(/[^a-z0-9]+/).filter((w) => w && !WORDS_OUT.has(w)));
+export const wordsOf = (name) => new Set(plainText(cleanName(name)).replace(/\d{8,}/g, ' ').split(/[^a-z0-9]+/).filter((w) => w && !WORDS_OUT.has(w)));
 const share = (a, b) => { const same = [...a].filter((x) => b.has(x)).length; return same / Math.max(1, a.size + b.size - same); };
+// "handover - TAP2C3" belongs to "TAP2C3 - Bài tập tổng hợp …": the short name is a part of the long one and holds its code.
+const isPartOf = (a, b) => [...a].some((w) => CODE.test(w)) && [...a].every((w) => b.has(w));
+const isSameName = (a, b) => share(a, b) === 1 || isPartOf(a, b) || isPartOf(b, a);
 
 // "SINH_THPT_ĐỀ_02": which exam of a key for several this file is.
 const numberInName = (name) => Number(/\b(?:de|so)\s+(?:so\s+)?0?(\d{1,2})\b/.exec(plainText(cleanName(name)))?.[1]) || null;
@@ -74,7 +78,7 @@ async function scan(file, onProgress) {
 export function fits(key, exam) {
   if (key.subject && exam.subject && key.subject !== exam.subject) return 0;
   const same = [...key.starts].filter((s) => exam.starts.has(s)).length / Math.max(1, exam.starts.size);
-  return Math.max(same, share(key.words, exam.words));
+  return Math.max(same, share(key.words, exam.words), isSameName(key.words, exam.words) ? 0.8 : 0);
 }
 
 // Returns { jobs, spare }: a job is one exam with its key, if there is one. spare: keys that fit no exam.
@@ -84,7 +88,9 @@ export async function sortFiles(files, onProgress = () => {}) {
   // Two files with the same questions: the one that also explains them is the key, whatever it is called.
   const explains = (f) => f.lines.filter((l) => KEY_START.test(l.text)).length > 5;
   const repeats = (f) => explains(f) && seen.some((o) => o !== f && !explains(o) && o.starts.size > 5 && fits(f, o) > 0.7);
-  const isKey = (f) => f.named || repeats(f) || f.starts.size < 5 && f.lines.length > 0 && !f.exams.length;
+  // Pictures without any text beside a printed exam of the same name: somebody wrote on it.
+  const isWrittenOn = (f) => !f.lines.length && seen.some((o) => o.starts.size >= 5 && !o.named && isSameName(f.words, o.words));
+  const isKey = (f) => f.named || repeats(f) || isWrittenOn(f) || f.starts.size < 5 && f.lines.length > 0 && !f.exams.length;
   const exams = seen.filter((f) => !isKey(f));
   let keys = seen.filter(isKey);
   const pairs = keys.flatMap((key) => exams.map((exam) => ({ key, exam, score: fits(key, exam) }))).sort((a, b) => b.score - a.score);

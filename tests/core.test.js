@@ -7,7 +7,8 @@ import { reviewQueue } from '../js/review-queue.js';
 import { afterReview, dueDay, firstStep, isDue } from '../js/schedule.js';
 import { addDays, daysBetween } from '../js/dates.js';
 import { compare } from './toan-01.check.js';
-import { circled, findRings, ringed } from '../js/pen-marks.js';
+import { circled, closedRound, findRings, ringed } from '../js/pen-marks.js';
+import { resultInk } from '../js/hand-ink.js';
 import * as hand from '../js/hand-marks.js';
 import { besideOf, onHighlight } from '../js/margin-marks.js';
 import { layOver } from '../js/same-paper.js';
@@ -19,7 +20,7 @@ import { blobSha } from '../js/git-hub.js';
 import { byMonth, examScores, isOfExam, pickRows, withTries } from '../js/history.js';
 import { moveFrame } from '../js/crop.js';
 import { pageOrder } from '../js/page-order.js';
-import { isKeyName, subjectIn, titleOf } from '../js/paper-files.js';
+import { fits, isKeyName, subjectIn, titleOf, wordsOf } from '../js/paper-files.js';
 import { splitExams } from '../js/exam-split.js';
 import { findHeads, withHeads } from '../js/question-lines.js';
 import { addSeen, boxLine, isPoorText, turnBoxes, unreadBoxes, withoutSeen } from '../js/closer-look.js';
@@ -343,6 +344,12 @@ is('typed answers of several codes', readTyped('Câu 101 102\n1 A B\n2 C D', TOA
 is('numbers a site adds to a name', titleOf('p3_de301_1794748923124156138423.pdf'), 'p3 de301');
 is('a key called bvt', isKeyName('SINH_THPT_ĐỀ_01-bvt.pdf'), true);
 is('key files by name', ['ĐA-HKI-KHÁNH-HÒA (1).pdf', 'dap an de 5.docx', 'Đề số 3 - lời giải chi tiết.pdf', 'ĐỀ-HKI-KHÁNH-HÒA.pdf', 'Đề THPT Đa Phúc.pdf', 'Sở Đà Nẵng 2027.pdf', 'Đề và đáp án Hóa.pdf'].map(isKeyName), [true, true, true, false, false, false, false]);
+{
+  const file = (name) => ({ starts: new Set(), words: wordsOf(name) });
+  const pair = (key, exam) => fits(file(key), file(exam)) > 0.7;
+  is('a handover is a key', ['handover - TAP2C3.pdf', 'TAP2C3 - Bài tập tổng hợp.pdf'].map(isKeyName), [true, false]);
+  is('a key that names the code of its exam', [pair('handover - TAP2C3.pdf', 'TAP2C3 - Bài tập tổng hợp.pdf'), pair('handover - TAP2C3.pdf', 'TAP2C4 - Toán thực tế.pdf'), pair('Sở Hà Nam.pdf', 'Sở Hà Nội.pdf'), pair('đáp án đề 2.pdf', 'đề 2 - Sở Huế.pdf')], [true, false, false, false]);
+}
 is('titles from file names', ['ĐỀ-HKI-KHÁNH-HÒA (1).pdf', 'BỘ 15 ĐỀ 8-9 ĐIỂM-ĐỀ.pdf', 'Sở Hà Nội lần 1_2027.docx'].map(titleOf), ['HKI Khánh Hòa', 'Bộ 15 Đề 8–9 Điểm', 'Sở Hà Nội lần 1 2027']);
 is('subject of a paper', [subjectIn('a.pdf', textLines('MÔN: Toán - Khối 12')), subjectIn('a.pdf', textLines('Môn thi: VẬT LÍ')), subjectIn('de hoa hoc.pdf', []), subjectIn('a.pdf', textLines('Họ tên thí sinh'))], ['toan', 'ly', 'hoa', null]);
 {
@@ -360,6 +367,8 @@ is('subject of a paper', [subjectIn('a.pdf', textLines('MÔN: Toán - Khối 12'
   const body = 'Ở một loài thực vật, xét hai cặp gene?';
   is('other ways to number questions', [marked([`Câu 1 ${body}`, `Câu 2 – ${body}`, `Câu hỏi 3: ${body}`, `Cau 4, ${body}`]), marked([1, 2, 3, 4, 5].map((n) => `Bài ${n}. ${body}`)), marked([1, 2, 3, 4, 5, 6].flatMap((n) => [`${n}. ${body}`, 'A. Một B. Hai C. Ba D. Bốn'])).filter((t) => !t.startsWith('A'))],
     [['Câu 1. Ở', 'Câu 2. Ở', 'Câu 3. Ở', 'Câu 4. Ở'], [1, 2, 3, 4, 5].map((n) => `Câu ${n}. Ở`), [1, 2, 3, 4, 5, 6].map((n) => `Câu ${n}. Ở`)]);
+  const numbered = (under) => marked([1, 2, 3, 4, 5, 6, 7].flatMap((n) => [`${n}. ${body}`, ...under(n)])).filter((t) => /^(Câu )?\d/.test(t));
+  is('numbers alone, for a paper without options', [numbered((n) => (n % 3 ? ['Đáp số:'] : ['a) Một', 'b) Hai', 'c) Ba', 'd) Bốn'])), numbered(() => [])], [[1, 2, 3, 4, 5, 6, 7].map((n) => `Câu ${n}. Ở`), [1, 2, 3, 4, 5, 6, 7].map((n) => `${n}. ${body}`.slice(0, 8))]);
   is('the sign stands before the number', marked([`Câu 1. ${body}`, `Câu 2. ${body}`, `Câu . 3 các cấu hình sau, có bao nhiêu cấu hình đúng?`, `Câu. 4 ${body}`]).slice(2), ['Câu 3. c', 'Câu 4. Ở']);
   const spread = (lines) => starts(lines.map((text, i) => ({ text, y: i * 35, height: 26 }))).map((l) => l.text).filter((t) => /^Câu \d+\. ?/.test(t)).map((t) => parseInt(t.slice(4), 10));
   is('numbers that stand alone on their line', [spread([1, 2, 3, 4, 5].flatMap((n) => (n % 2 ? [`Câu ${n} ${body}`, 'thêm một dòng của câu này'] : [`Câu ${n}`, '𝑦', body]))), spread([1, 2, 3, 4].flatMap((n) => [`Câu ${n}`, body]))], [[1, 2, 3, 4, 5], [1, 2, 3, 4]]);
@@ -411,6 +420,23 @@ is('photographed key is tidied', tidyKey(textLines('Câu 1 2 3 $ 5 IuH\nĐáp á
   is('a ring around a word next to the options', [ringed(four, [...rings, word]), ringed(four, [...rings, word], true)?.letter], [null, 'B']);
   is('a letter printed in color is not a ring', ringed(four, [{ ...rings[0], x: four[0].x, y: four[0].y - four[0].h * 0.75, w: four[0].h * 0.75, h: four[0].h * 0.8 }]), null);
   is('two rings are not an answer', ringed(four, [...rings, { ...rings[0], x: rings[0].x + 250 }]), null);
+}
+{
+  // Letters printed in the blue of the pen, and rings that run into a line of working.
+  const page = Object.assign(document.createElement('canvas'), { width: 1000, height: 200 });
+  const x = page.getContext('2d');
+  const four = [...'ABCD'].map((letter, i) => ({ letter, x: 100 + i * 220, y: 110, h: 20, page: 0 }));
+  const look = (...marks) => {
+    x.fillStyle = '#fff'; x.fillRect(0, 0, 1000, 200);
+    x.fillStyle = x.strokeStyle = '#1a3fd0'; x.font = '26px serif'; x.lineWidth = 3;
+    four.forEach((l) => x.fillText(`${l.letter}.`, l.x, l.y));
+    x.fillText('(1; 2; 3)', 140, 110);
+    for (const draw of marks) { x.beginPath(); draw(); x.stroke(); }
+    return closedRound(four, () => page);
+  };
+  const ring = (i, to = 6.3) => () => x.ellipse(110 + i * 220, 102, 22, 24, 0, 0, to);
+  const line = () => { x.moveTo(330, 126); x.lineTo(560, 120); };
+  is('a ring in the color of the print', [look(ring(1)), look(ring(1), line), look(ring(2, 6.15)), look(), look(line), look(ring(0), ring(3))], ['B', 'B', 'C', null, null, null]);
 }
 {
   const m = (o) => new Map(Object.entries(o));
@@ -725,9 +751,12 @@ is('"phản ứng" is not pH', [guessTopic('hoa', 'Phản ứng của glucose v�
   const S = (x) => path(x, 'M52 42 Q40 36 38 46 Q38 52 46 54 Q54 58 48 64 Q42 68 34 60');
   const D = (x) => { path(x, 'M38 40 L37 64'); path(x, 'M36 40 Q56 40 56 52 Q54 66 36 64'); path(x, 'M32 54 L48 50'); };
   is('handwritten S, Đ, nothing, a dash', [mark(S), mark(D), mark(() => {}), mark((x) => path(x, 'M34 54 L54 52'))], [false, true, null, null]);
-  is('a blue "a)" that the exam prints is no mark', hand.lookAtMark(sheet((x) => { x.strokeStyle = '#1060d0'; S(x); }), place, hand.printedHues(sheet((x) => { x.strokeStyle = '#1060d0'; S(x); }), hand.markBox(place), hand.markCore(place))), null);
+  is('a blue "a)" that the exam prints is no mark', hand.lookAtMark(sheet((x) => { x.strokeStyle = '#1060d0'; S(x); }), place, hand.printedHues(sheet((x) => { x.strokeStyle = '#1060d0'; S(x); }), place)), null);
+  // The frame around the question has the color of the pen and passes close by.
+  const framed = (draw) => (x) => { draw(x); x.lineCap = 'butt'; x.beginPath(); x.moveTo(24, 0); x.lineTo(24, 84); x.lineTo(260, 84); x.stroke(); };
+  is('Đ and S beside a frame of the same color', [mark(framed(S)), mark(framed(D)), mark(framed(() => {}))], [false, true, null]);
   const sureOf = ({ text, isSure }) => (isSure ? text : null);
-  const number = (draw, asked) => { const ink = hand.strokesIn(sheet(draw), { x: 40, y: 20, w: 160, h: 66 }, { x: 44, y: 30, w: 120, h: 44 }); return ink && sureOf(hand.readShort(ink, 20, asked)); };
+  const number = (draw, asked) => { const ink = hand.strokesIn(sheet(draw), { x: 40, y: 20, w: 160, h: 66 }, { x: 44, y: 30, w: 120, h: 44 }, 20); return ink && sureOf(hand.readShort(ink, 20, asked)); };
   const three = (x) => path(x, 'M62 40 Q76 34 76 44 Q74 50 66 50 Q80 52 77 62 Q70 70 60 62');
   is('handwritten 3: alone, in a ring, before a tick', [number(three), number((x) => { three(x); x.beginPath(); x.ellipse(69, 52, 22, 24, 0, 0, 7); x.stroke(); }), number((x) => { three(x); path(x, 'M96 54 L102 66 L126 34'); })], ['3', '3', '3']);
   is('scribbles are no number', number((x) => path(x, 'M50 40 L90 66 L60 70 L100 36 L120 60 L70 44')), null);
@@ -737,6 +766,15 @@ is('"phản ứng" is not pH', [guessTopic('hoa', 'Phản ứng của glucose v�
   const minus = (x) => path(x, 'M48 54 L58 53');
   is('a comma, a minus, two digits', [number(both(three, comma, moved(three, 38))), number(both(minus, moved(three, 6))), number(both(three, moved(three, 24)))], ['3,3', '-3', '33']);
   is('decimals that are asked for', [number(both(three, moved(three, 24)), { decimals: 1 }), number(both(three, comma, moved(three, 38)), { decimals: 1 }), number(three, { decimals: 0 })], [null, '3,3', '3']);
+  // Digits that run into each other, into the ring or into the comma.
+  const zero = (cx) => (x) => { x.beginPath(); x.ellipse(cx, 52, 8, 13, 0, 0, 7); x.stroke(); };
+  const ringOf = (rx) => (x) => { x.beginPath(); x.ellipse(70 + rx * 0.3, 52, rx, 25, 0, 0, 7); x.stroke(); };
+  const tail = (x) => path(x, 'M76 58 Q78 68 72 77');
+  is('two zeros that touch', number(both(three, zero(92), zero(108))), '300');
+  is('a ring that touches its digit', number(both(three, (x) => path(x, 'M76 46 L90 46'), ringOf(20))), '3');
+  is('a comma that hangs on a digit', [number(both(three, tail, moved(three, 30)), { decimals: 1 }), number(both(three, tail, moved(three, 30)), { decimals: 0 })], ['3,3', '33']);
+  is('a unit behind a number', number(both(three, (x) => { path(x, 'M104 52 Q94 48 94 57 Q95 66 105 62'); path(x, 'M110 65 L110 52 Q119 48 120 55 L120 65 L120 55 Q129 48 131 55 L131 65'); })), '3');
+  is('the result of a line of working', [both(three, (x) => { path(x, 'M88 48 L100 48'); path(x, 'M88 56 L100 56'); }, moved(three, 46)), three].map((draw) => { const ink = resultInk(hand.strokesIn(sheet(draw), { x: 40, y: 20, w: 160, h: 66 }, { x: 44, y: 30, w: 120, h: 44 }, 20), 20, 32); return ink && sureOf(hand.readShort(ink, 20, {})); }), ['3', null]);
   is('how many decimals a question asks for', ['Làm tròn kết quả đến hàng phần mười.', '(kết quả làm tròn đến hàng phần trăm)', 'Làm tròn đến 3 chữ số thập phân', 'làm tròn đến chữ số thập phân thứ hai', 'làm tròn đến hàng đơn vị', 'Có bao nhiêu phát biểu đúng?', 'Không làm tròn phép tính trung gian, làm tròn đến hàng phần mười, sau đó đến hàng phần trăm'].map(hand.decimalsAsked), [1, 2, 3, 2, 0, null, null]);
   // The same in the margin: dark blue on a yellow highlight, with the black "C" of "Câu 25" at the right edge.
   const margin = (draw) => sheet((x) => { x.fillStyle = '#ffee30'; x.fillRect(44, 28, 170, 52); x.fillStyle = '#000'; x.font = '28px serif'; x.fillText('C', 246, 66); x.strokeStyle = '#102050'; draw(x); });

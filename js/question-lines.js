@@ -9,6 +9,7 @@ const EARLY = /^c\S?u\s*[.:]/i;        // "Câu . 5 cho …": the sign stands be
 const EXERCISE = /^bài\s*(?:số\s*)?(\d{1,2})(?!\d)\s*([.:)([–—-])\s*/iu;
 const NUMBER = /^(\d{1,2})\s*([.)])\s*(?=\D)/;
 const OPTION = /^[A-D]\s*[.)]/;
+const RESULT = /^[^\p{L}\p{N}]*(?:đáp\s*(?:số|án)|trả\s*lời|kết\s*quả)\s*[:.…]/iu;      // the line a number is written on
 const LONG = 25;             // a shorter line is a table cell or an answer, not a question
 const NOT_A_START = /^(và|đến|tới|ở|trên|dưới|là|trong|của|tiếp|thì|có đáp án|sai|đúng)(?!\p{L})/u;       // "Câu 3 và câu 4 dùng chung dữ kiện"
 const OPENS = /^[\p{Lu}\p{N}“"([]/u;
@@ -26,7 +27,8 @@ export function styleOf(lines) {
   let last = 0;
   let row = 0;
   for (const { text } of lines) { const n = text.length > LONG && Number(NUMBER.exec(text)?.[1]); if (n && (n === last + 1 || n === 1)) { last = n; row += 1; } }
-  return row >= 6 && count((t) => OPTION.test(t)) >= row * 0.4 ? 'so' : 'cau';
+  // Numbers alone can also be those of a list. Under a question stand its options, its four statements or the line for its result.
+  return row >= 6 && count((t) => OPTION.test(t) || /^d\s*[.)]/.test(t) || RESULT.test(t)) >= row * 0.4 ? 'so' : 'cau';
 }
 
 // Whether a question stands under a number that is alone on its line, and not the next cell of a table.
@@ -80,11 +82,11 @@ function bestRow(list) {
 // For papers that only number their questions: a list inside a question starts at 1 again too, but right away and without options in between.
 function countedLines(pages) {
   let last = 0;
-  let options = 0;          // since the last question
+  let options = 0;          // since the last question, and the lines for a result
   return pages.map((lines) => {
     const heads = new Map();
     lines.forEach(({ text }, at) => {
-      if (OPTION.test(text) || /^[a-d]\s*[.)]/.test(text)) options += 1;
+      if (OPTION.test(text) || /^[a-d]\s*[.)]/.test(text) || RESULT.test(text)) options += 1;
       const m = text.length > LONG && NUMBER.exec(text);
       if (!m) return;
       const n = Number(m[1]);

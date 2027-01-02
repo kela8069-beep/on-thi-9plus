@@ -1,5 +1,6 @@
 // Finds what somebody wrote by hand on a printed exam: Đ or S in front of the statements a) to d), and the number after "Đáp số" or in the margin.
 import { plainText } from './exam-kind.js';
+import { resultInk } from './hand-ink.js';
 import { chancesOf, featuresOf, openNet } from './hand-letters.js';
 import { readNumber } from './hand-numbers.js';
 import { DIGITS, DIGITS_AGAIN, TRUE_FALSE } from './hand-weights.js';
@@ -8,6 +9,7 @@ import { byName } from './marked-options.js';
 import { isPen } from './pen-marks.js';
 
 const HUES = [(r, b) => r > b + 30, (r, b) => b > r + 30];
+const ANY = [() => true];
 
 function regionLines(pages, marks, mark) {
   const next = marks[marks.indexOf(mark) + 1] || { page: pages.length - 1, y: Infinity };
@@ -21,19 +23,40 @@ function statementsOf(lines) {
   return four.length === 4 ? four : null;
 }
 
+// Takes long straight lines out of a mask: the frame around a question often has the color of the pen and runs close to what is written. size: height of the print.
+function dropLines(mask, w, h, size) {
+  const [long, some] = [size * 2.3, size * 0.35];
+  const runs = [new Uint16Array(w * h), new Uint16Array(w * h)];      // how long the upright and the level stroke through each pixel is
+  const count = (lines, length, step, side, out) => {
+    for (let a = 0; a < lines; a++) for (let b = 0, from = 0; b <= length; b++) if (b === length || !mask[a * side + b * step]) { for (let k = from; k < b; k++) out[a * side + k * step] = b - from; from = b + 1; }
+  };
+  count(w, h, w, 1, runs[0]);
+  count(h, w, 1, w, runs[1]);
+  const kept = Uint8Array.from(mask);
+  for (let i = 0; i < mask.length; i++) {
+    if (!mask[i]) continue;
+    const [x, y] = [i % w, Math.floor(i / w)];
+    for (const [k, step, at, end] of [[0, 1, x, w], [1, w, y, h]]) {
+      // The soft edge of a line is not as straight as its middle.
+      if (runs[k][i] >= long || (runs[k][i] >= some && [-2, -1, 1, 2].some((d) => at + d >= 0 && at + d < end && runs[k][i + d * step] >= long))) kept[i] = 0;
+    }
+  }
+  return kept;
+}
+
 // The pen strokes in a box, as a mask. core: strokes that do not touch this inner box belong to something else.
-// skip: hues that are printed there.
-export function strokesIn(canvas, box, core, skip = []) {
+// print: its height there. hues: each is looked at alone, and the one with the most ink counts.
+export function strokesIn(canvas, box, core, print, hues = HUES) {
   const [x0, y0] = [Math.max(0, Math.round(box.x)), Math.max(0, Math.round(box.y))];
   const [w, h] = [Math.min(canvas.width - x0, Math.round(box.w)), Math.min(canvas.height - y0, Math.round(box.h))];
   if (w < 5 || h < 5) return null;
   const { data } = canvas.getContext('2d').getImageData(x0, y0, w, h);
   const isIn = (x, y) => x + x0 >= core.x && x + x0 < core.x + core.w && y + y0 >= core.y && y + y0 < core.y + core.h;
   let best = null;
-  for (const inHue of HUES) {
-    if (skip.includes(inHue)) continue;
-    const pen = new Uint8Array(w * h);
+  for (const inHue of hues) {
+    let pen = new Uint8Array(w * h);
     for (let i = 0; i < pen.length; i++) if (isPen(data[i * 4], data[i * 4 + 1], data[i * 4 + 2]) && inHue(data[i * 4], data[i * 4 + 2])) pen[i] = 1;
+    pen = dropLines(pen, w, h, print);
     const keep = new Uint8Array(w * h);
     let size = 0;
     let loose = 0;     // ink of strokes that only reach into the inner box
@@ -94,19 +117,22 @@ export function measure(strokes, h) {
 export const markBox = ({ x, y, h }) => ({ x: x - h * 2.6, y: y - h * 1.9, w: h * 3.9, h: h * 3 });
 export const markCore = ({ x, y, h }) => ({ x: x - h * 1.9, y: y - h * 1.2, w: h * 2.3, h: h * 1.6 });
 
-export function lookAtMark(canvas, place, skip = []) {
-  const strokes = strokesIn(canvas, markBox(place), markCore(place), skip);
+// printed: the hues that the exam itself prints there.
+const markIn = (canvas, place, printed) => strokesIn(canvas, markBox(place), markCore(place), place.h, HUES.filter((hue) => !printed.includes(hue)));
+
+export function lookAtMark(canvas, place, printed = []) {
+  const strokes = markIn(canvas, place, printed);
   if (!strokes) return null;
   const rows = [...strokes.mask].flatMap((v, i) => (v ? [Math.floor(i / strokes.w)] : []));
   const middle = Math.max(0, Math.round(markBox(place).y)) + (Math.min(...rows) + Math.max(...rows)) / 2;
   return { ...measure(strokes, place.h), middle, strokes };
 }
 
-// The hues the exam itself prints there: a blue "a)" is not a pen mark.
-export function printedHues(canvas, box, core) {
-  const first = strokesIn(canvas, box, core);
+// A blue "a)" of the exam is not a pen mark.
+export function printedHues(canvas, place) {
+  const first = markIn(canvas, place, []);
   if (!first) return [];
-  return strokesIn(canvas, box, core, [first.hue]) ? HUES : [first.hue];
+  return markIn(canvas, place, [first.hue]) ? HUES : [first.hue];
 }
 
 let nets;
@@ -126,7 +152,7 @@ export const readShort = (strokes, h, asked) => readNumber(open().digits, stroke
 
 const COUNT = { mot: 1, hai: 2, ba: 3, bon: 4, nhat: 1 };
 const ROUNDED = [
-  [/hang phan (muoi|tram|nghin|ngan)/g, (m) => ({ muoi: 1, tram: 2 })[m[1]] || 3],
+  [/hang phan (muoi|chuc|tram|nghin|ngan)/g, (m) => ({ muoi: 1, chuc: 1, tram: 2 })[m[1]] || 3],
   [/(\d|mot|hai|ba|bon) chu so (?:phan )?(?:thap phan|sau dau)/g, (m) => COUNT[m[1]] || Number(m[1])],
   [/chu so thap phan thu (nhat|hai|ba)/g, (m) => COUNT[m[1]]],
   [/hang don vi|phan nguyen|so nguyen gan nhat|den hang (?:chuc|tram|nghin|ngan)/g, () => 0],
@@ -218,12 +244,19 @@ async function numberIn(sheet, part, { inkOf, size, line = null, decimals }) {
   return said.length ? { value: sure?.text ?? null } : null;
 }
 
-// The number behind the words "Đáp số": { value, box }, or null.
+// The number behind the words "Đáp số": { value, box }, or null. When working is written there, its result counts.
 async function numberBehind(pages, { x, y, h, page }, decimals) {
-  const part = { x: x + h * 0.1, y: Math.max(0, y - h * 2), w: h * 8, h: h * 3.3 };
-  const inkOf = (canvas, zoom) => strokesIn(canvas, { x: 0, y: 0, w: canvas.width, h: canvas.height }, { x: h * 0.1 * zoom, y: (y - h * 1.5 - part.y) * zoom, w: h * 6 * zoom, h: h * 2.2 * zoom });
-  const found = await numberIn(pages[page], part, { inkOf, size: h, line: y - h * 0.35 - part.y, decimals });
-  return found && { ...found, box: { x: x - h * 1.5, y: y - h * 2.2, w: Math.min(h * 14, pages[page].canvas.width - x + h * 1.5), h: h * 3.4, page } };
+  const room = pages[page].canvas.width;
+  const part = { x: Math.max(0, x - h * 1.4), y: Math.max(0, y - h * 3), w: h * 9.5, h: h * 4.6 };
+  const line = y - h * 0.35 - part.y;
+  const inkIn = (canvas, zoom, reach, hues) => strokesIn(canvas, { x: 0, y: 0, w: canvas.width, h: canvas.height }, { x: (x + h * 0.1 - part.x) * zoom, y: (y - h * 1.5 - part.y) * zoom, w: reach * zoom, h: h * 2.2 * zoom }, h * zoom, hues);
+  let found = await numberIn(pages[page], part, { inkOf: (canvas, zoom) => inkIn(canvas, zoom, h * 6), size: h, line, decimals });
+  let end = h * 14;
+  if (found && !found.value) {
+    const resultOf = (canvas, zoom) => { const ink = inkIn(canvas, zoom, room, ANY); const result = ink && resultInk(ink, h * zoom, line * zoom); if (result) end = Math.max(end, result.end / zoom + h); return result; };
+    found = await numberIn(pages[page], { ...part, w: Math.min(h * 34, room - part.x) }, { inkOf: resultOf, size: h, decimals }) || found;
+  }
+  return found && { ...found, box: { x: x - h * 1.5, y: y - h * 2.2, w: Math.min(end, room - x + h * 1.5), h: h * 3.4, page } };
 }
 
 // The same for a number on a highlight in the margin. at: where "Câu 25" stands.
@@ -251,7 +284,7 @@ export async function readHandMarks(pages, marks, parts, sheet = null) {
       const looks = places.map((place, i) => {
         if (!place) return null;
         const origin = four && startOf(four[i]);
-        return lookAtMark(pages[place.page].canvas, place, origin ? printedHues(sheet.pages[four[i].page].canvas, markBox(origin), markCore(origin)) : []);
+        return lookAtMark(pages[place.page].canvas, place, origin ? printedHues(sheet.pages[four[i].page].canvas, origin) : []);
       });
       const value = looks.map(readTrueFalse);
       if (value.some((v) => v !== null)) found.set(name, { value, picture: pictureOf(pages, places.filter(Boolean).map((p) => ({ x: p.x - p.h * 2.6, y: p.y - p.h * 1.7, w: p.h * 6, h: p.h * 2.6, page: p.page }))) });

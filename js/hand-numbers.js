@@ -1,120 +1,69 @@
-// Reads a number that somebody wrote by hand. It finds the strokes that stand in one row, takes each for a digit, a comma or a minus in every way that fits, and weighs the readings against each other.
+// Reads a number that somebody wrote by hand. It takes the pieces of ink in a row for digits, commas or a minus in every way that fits, and weighs the readings against each other.
+import { boxOf, closedBy, hangingOf, high, lowMedian, numberInk, wide } from './hand-ink.js';
 import { chancesOf, featuresOf } from './hand-letters.js';
 
 const [JUNK, PERCENT] = [10, 11];      // classes of the networks after the ten digits
 const WIDEST = [1, 0.85, 1.15, 0.95, 1.1, 0.95, 0.85, 1, 0.8, 0.8];     // how wide each digit gets for its height
 const LONGEST = 4;         // signs in a short answer, with minus and comma
+const LOOP = 0.8;          // the price of a cut through a loop
 
-const wide = (p) => p.r - p.l + 1;
-const high = (p) => p.b - p.t + 1;
 const middleOf = (p) => (p.t + p.b) / 2;
 const over = (n, limit) => Math.max(0, n - limit);
-const median = (list) => [...list].sort((a, b) => a - b)[list.length >> 1];
-const contains = (p, q) => q.l >= p.l && q.r <= p.r && q.t >= p.t && q.b <= p.b;
+const pieceOf = (points) => ({ points, ...boxOf(points) });
+const partOf = (text) => text.split(',')[1] || '';
 
-function boxOf(points) {
-  const box = { l: Infinity, r: 0, t: Infinity, b: 0 };
-  for (const [x, y] of points) { box.l = Math.min(box.l, x); box.r = Math.max(box.r, x); box.t = Math.min(box.t, y); box.b = Math.max(box.b, y); }
-  return box;
+// The width without a foot: 1 and 2 are often written with a long level stroke at their lower end.
+function bodyOf(points, { l, r, b }, bh) {
+  const tops = new Array(r - l + 1).fill(Infinity);
+  for (const [x, y] of points) tops[x - l] = Math.min(tops[x - l], y);
+  const isFoot = (y) => y > b - bh * 0.3;
+  const from = tops.findIndex((y) => !isFoot(y));
+  return tops.findLastIndex((y) => !isFoot(y)) - from + 1;
 }
 
-// The separate pieces of ink: { points, l, r, t, b }.
-function piecesOf(mask, w, h) {
-  const left = Uint8Array.from(mask);
-  const out = [];
-  for (let start = 0; start < left.length; start++) {
-    if (!left[start]) continue;
-    const queue = [start];
-    const points = [];
-    left[start] = 0;
-    while (queue.length) {
-      const i = queue.pop();
-      const [x, y] = [i % w, Math.floor(i / w)];
-      points.push([x, y]);
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const [nx, ny] = [x + dx, y + dy]; const at = ny * w + nx; if (nx >= 0 && ny >= 0 && nx < w && ny < h && left[at]) { left[at] = 0; queue.push(at); } }
-    }
-    out.push({ points, ...boxOf(points) });
-  }
-  return out;
+// Whether a slim piece is one straight stroke. Half of a 0 is bent.
+function isStraight(points, { t }, bw, bh) {
+  const [sum, count] = [new Array(bh).fill(0), new Array(bh).fill(0)];
+  for (const [x, y] of points) { sum[y - t] += x; count[y - t] += 1; }
+  const middle = sum.map((s, i) => (count[i] ? s / count[i] : null));
+  const [first, last] = [0.12, 0.88].map((at) => Math.round((bh - 1) * at));
+  if (middle[first] === null || middle[last] === null) return false;
+  const lean = (middle[last] - middle[first]) / Math.max(1, last - first);
+  return middle.every((x, i) => x === null || i < first || i > last || Math.abs(x - middle[first] - lean * (i - first)) < bh * 0.07);
 }
 
-// What can belong to a number, from left to right: no specks, no long lines, no ring around it. isCut: strokes at the edge come from something else.
-function numberInk(mask, w, h, size, isCut) {
-  const list = piecesOf(mask, w, h).filter((p) => p.points.length >= size * 0.1 && Math.max(wide(p), high(p)) > size * 0.12 && !(wide(p) > size * 1.5 && high(p) < Math.max(size * 0.35, wide(p) * 0.18)))
-    .sort((a, b) => a.l - b.l);
-  const isAround = (p, q) => q !== p && contains(p, q) && high(q) > size * 0.4 && !p.points.some(([x, y]) => x >= q.l && x <= q.r && y >= q.t && y <= q.b);
-  const ring = list.filter((p) => wide(p) > size && high(p) > size && list.some((q) => isAround(p, q))).sort((a, b) => wide(b) * high(b) - wide(a) * high(a))[0];
-  if (ring) return list.filter((q) => q !== ring && contains(ring, q) && !(wide(q) > wide(ring) * 0.8 && high(q) > high(ring) * 0.8));
-  return isCut ? list.filter((p) => !((p.l === 0 || p.t === 0 || p.b === h - 1) && high(p) > size * 0.5)) : list;
-}
-
-// A tick is one long slanted stroke: no ink at its lower right (as in 4 or 6) nor at its upper left (as in 7).
-function isTick(p, size) {
-  const share = (isThere) => p.points.filter(([x, y]) => isThere((x - p.l) / wide(p), (y - p.t) / high(p))).length / p.points.length;
-  return wide(p) > size * 0.8 && high(p) > size * 0.9 && share((x, y) => x > 0.6 && y > 0.6) < 0.03 && share((x, y) => x < 0.4 && y < 0.25) < 0.03;
-}
-
-// The pieces that stand side by side. line: the height where the row should be, or null; other notes can stand above and below it.
-function rowOf(all, size, line) {
-  const isTall = (p) => high(p) > size * 0.45;
-  const starts = all.filter((p) => isTall(p) && high(p) < size * 3.2 && !isTick(p, size) && (line === null || Math.abs(middleOf(p) - line) < size * 1.1));
-  const isNext = (row, p) => {
-    const most = Math.max(...row.map(high));
-    const own = row.filter((q) => high(q) > most * 0.75);
-    const [t, b] = [median(own.map((q) => q.t)), median(own.map((q) => q.b))];
-    const tall = b - t + 1;
-    if (high(p) > tall * 0.5 && Math.min(p.b, b) - Math.max(p.t, t) > Math.min(high(p), tall) * 0.45) return true;
-    const isComma = p.t > t + tall * 0.35 && p.t < b + tall * 0.1 && high(p) < tall * 1.1 && wide(p) < tall * 0.55;
-    return isComma || (high(p) <= tall * 0.75 && p.t > t - tall * 0.3 && p.b < b + tall * 0.4);
-  };
-  const rows = starts.map((first) => {
-    const row = [first];
-    const at = all.indexOf(first);
-    for (const p of all.slice(at + 1)) {
-      const end = Math.max(...row.map((q) => q.r));
-      if (p.l - end > size * 2.4 || (isTick(p, size) && p.l > end - size * 0.3)) break;
-      if (isNext(row, p)) row.push(p);
-    }
-    for (const p of all.slice(0, at).reverse()) {
-      if (Math.min(...row.map((q) => q.l)) - p.r > size * 2.4) break;
-      if (isNext(row, p)) row.unshift(p);
-    }
-    return row.sort((a, b) => a.l - b.l);
-  });
-  const offOf = (row) => (line === null ? -row.reduce((sum, p) => sum + high(p), 0) : Math.abs(median(row.filter(isTall).map(middleOf)) - line) + row[0].l * 0.15);
-  return rows.sort((a, b) => offOf(a) - offOf(b))[0] || [];
-}
-
-// nets: the networks, which vote together. size: height of the print beside the number. decimals: how many the question asks for, or null.
+// nets: the networks, which vote together. size: height of the print beside the number. line: where the middle of the row should be, or null. decimals: how many the question asks for, or null.
 // Gives { text, isSure, all }. text: '-0,35'; all: the other readings, best first.
-export function readNumber(nets, { mask, w, h }, size, { line = null, decimals = null } = {}) {
-  const list = rowOf(numberInk(mask, w, h, size, line !== null), size, line);
+export function readNumber(nets, strokes, size, { line = null, decimals = null } = {}) {
+  const list = numberInk(strokes, size, line);
   if (!list.length) return { text: '', isSure: false, all: [] };
   const most = Math.max(...list.map(high));
-  const big = list.filter((p) => high(p) > most * 0.7);
-  const [top, bottom] = [median(big.map((p) => p.t)), median(big.map((p) => p.b))];
+  const big = list.filter((p) => high(p) > most * 0.55);
+  const [top, bottom] = [lowMedian(big.map((p) => p.t)), lowMedian(big.map((p) => p.b))];
   const tall = Math.max(size * 0.5, bottom - top + 1);
 
   const chancesIn = (points) => {
-    const { l, r, t, b } = boxOf(points);
-    const [bw, bh] = [r - l + 1, b - t + 1];
+    const box = boxOf(points);
+    const [bw, bh] = [wide(box), high(box)];
     const ink = new Uint8Array(bw * bh);
-    for (const [x, y] of points) ink[(y - t) * bw + x - l] = 1;
+    for (const [x, y] of points) ink[(y - box.t) * bw + x - box.l] = 1;
     const features = featuresOf(ink, bw, bh);
     const votes = nets.map((net) => chancesOf(net, features));
-    return { bw, bh, t, b, chances: votes[0].map((_, i) => votes.reduce((sum, v) => sum + v[i], 0) / votes.length) };
+    return { box, bw, bh, chances: votes[0].map((_, i) => votes.reduce((sum, v) => sum + v[i], 0) / votes.length) };
   };
   // The digits this ink can be: { text, low: its chance, score }. The score goes down when it does not stand like the others or is too wide.
-  const digitsIn = (points, price) => {
+  const digitsIn = (points, price, isCut = false) => {
     if (points.length < 6) return [];
-    const { bw, bh, t, b, chances } = chancesIn(points);
+    const { box, bw, bh, chances } = chancesIn(points);
+    const { t, b } = box;
     if (bh < tall * 0.4) return [];
     // A slim upright stroke is a 1, also when it could be a bracket or a bar elsewhere.
-    if (bw < bh * 0.4) chances[1] += chances[JUNK] * 0.7;
+    if (bw < bh * 0.4 && (!isCut || isStraight(points, box, bw, bh))) chances[1] += chances[JUNK] * 0.7;
+    const body = bw < bh * 2 ? bodyOf(points, box, bh) : bw;
     const misfit = over(Math.abs(Math.log(bh / tall)), 0.4) * 3 + over(Math.abs((t + b - top - bottom) / 2) / tall, 0.3) * 4 + over((t - top) / tall, 0.28) * 8;
-    return chances.slice(0, 10).flatMap((low, n) => (low > 0.02 ? [{ text: `${n}`, low, score: Math.log(low) - misfit - over(bw / bh / WIDEST[n], 1) * 8 - price }] : []));
+    return chances.slice(0, 10).flatMap((low, n) => (low > 0.02 ? [{ text: `${n}`, low, score: Math.log(low) - misfit - over((n === 1 || n === 2 ? body : bw) / bh / WIDEST[n], 1) * 8 - price }] : []));
   };
-  const joined = (a, b) => ({ text: a.text + b.text, low: Math.min(a.low, b.low), score: a.score + b.score });
+  const joined = (a, b) => ({ text: a.text + b.text, low: Math.min(a.low, b.low), score: a.score + b.score, isTied: a.isTied || b.isTied });
   const best = (readings, count) => {
     const kept = new Map();
     for (const x of readings) if (!kept.has(x.text) || kept.get(x.text).score < x.score) kept.set(x.text, x);
@@ -122,57 +71,117 @@ export function readNumber(nets, { mask, w, h }, size, { line = null, decimals =
   };
   const START = [{ text: '', low: 1, score: 0 }];
 
-  // One piece cut into digits that touch. A cut costs more the more strokes it goes through.
-  const cutUp = (p) => {
-    if (wide(p) < tall * 0.75) return [];
+  // Two loops side by side, as in "00", are two digits. Gives the columns between them.
+  const betweenLoops = (p, holes) => {
+    const loops = holes.filter((o) => high(o) > tall * 0.35 && wide(o) > tall * 0.2).sort((a, b) => a.l - b.l);
+    return loops.slice(1).flatMap((o, i) => {
+      const last = loops[i];
+      const isBeside = o.l > last.r - tall * 0.05 && o.l < last.r + tall * 0.35 && Math.min(o.b, last.b) - Math.max(o.t, last.t) > Math.min(high(o), high(last)) * 0.5;
+      return isBeside ? [Math.round((last.r + o.l) / 2) - p.l] : [];
+    });
+  };
+  // One piece cut into digits that touch. A cut costs more the more strokes it goes through, and more through a loop: that is a digit of its own.
+  const cutUp = (p, between, holes) => {
     const columns = Array.from({ length: wide(p) }, () => []);
     p.points.forEach((at) => columns[at[0] - p.l].push(at));
     const step = Math.max(2, Math.round(size * 0.07));
-    const cuts = [0];
-    for (let x = step * 2; x < wide(p) - step; x += step) cuts.push(x);
-    cuts.push(wide(p));
-    const priceOf = (x) => { const rows = columns[x].map(([, y]) => y).sort((a, b) => a - b); return 0.25 + over(rows.filter((y, i) => !i || y > rows[i - 1] + 1).length, 1) * 0.9 + (rows.length / tall) * 1.2; };
+    const places = new Set([0, wide(p), ...between]);
+    for (let x = step * 2; x < wide(p) - step; x += step) places.add(x);
+    const cuts = [...places].sort((a, b) => a - b);
+    const priceOf = (x) => {
+      if (between.includes(x)) return 0.1;
+      const rows = columns[x].map(([, y]) => y).sort((a, b) => a - b);
+      const isInLoop = holes.some((o) => high(o) > tall * 0.25 && x + p.l > o.l + wide(o) * 0.2 && x + p.l < o.r - wide(o) * 0.2);
+      return 0.25 + over(rows.filter((y, i) => !i || y > rows[i - 1] + 1).length, 1) * 0.9 + (rows.length / tall) * 1.2 + (isInLoop ? LOOP : 0);
+    };
     const upTo = [START];
     for (let i = 1; i < cuts.length; i++) {
       const isLast = i === cuts.length - 1;
       const found = [];
-      for (let j = i - 1; j >= 0 && cuts[i] - cuts[j] <= tall * 1.2; j--) {
+      for (let j = i - 1; j >= 0 && cuts[i] - cuts[j] <= tall * 1.2 && !between.some((x) => x > cuts[j] && x < cuts[i]); j--) {
         if (!upTo[j].length || (j === 0 && isLast) || cuts[i] - cuts[j] < tall * 0.1) continue;
-        const digits = digitsIn(columns.slice(cuts[j], cuts[i]).flat(), isLast ? 0 : priceOf(cuts[i]));
+        const digits = digitsIn(columns.slice(cuts[j], cuts[i]).flat(), isLast ? 0 : priceOf(cuts[i]), true);
         found.push(...upTo[j].flatMap((a) => digits.filter((d) => d.low > 0.05).map((d) => joined(a, d))));
       }
       upTo.push(best(found, 6));
     }
     return upTo.at(-1);
   };
-  // A comma begins below the middle of the digits and goes down to their end or further.
-  const commaChance = (p) => Math.exp(-over(high(p) / tall, 0.85) * 8 - over(0.42, (p.t - top) / tall) * 10 - over((bottom - p.b) / tall, 0.15) * 10 - over(wide(p) / tall, 0.5) * 8);
+  // One piece as one digit or as several that touch.
+  const readingsOf = (p) => {
+    if (wide(p) < tall * 0.5) return digitsIn(p.points, 0);
+    const { holes } = closedBy(p);
+    const between = wide(p) > tall * 0.75 ? betweenLoops(p, holes) : [];
+    return [...(between.length ? [] : digitsIn(p.points, 0)), ...cutUp(p, between, holes)];
+  };
+  // A comma begins below the middle of the digits and goes down to their end or further. One that hangs low can be longer.
+  const commaChance = (p) => {
+    const deep = over((p.b - bottom) / tall, 0);
+    return Math.exp(-over(high(p) / tall, 0.85 + deep) * 8 - over(0.42 - deep * 0.5, (p.t - top) / tall) * 10 - over((bottom - p.b) / tall, 0.15) * 10 - over(wide(p) / tall, 0.5) * 8);
+  };
+  // A comma that ran into a digit. A question that asks for decimals makes it likely.
+  const withComma = (p) => hangingOf(p, top, bottom).flatMap((way) => {
+    const [before, after] = [way.before, way.after].map((points) => (points.length ? best(readingsOf(pieceOf(points)), 6) : START));
+    const comma = { text: ',', low: 1, score: Math.log(commaChance(boxOf(way.comma))) - (decimals ? 0.3 : 0.5), isTied: true };
+    return before.flatMap((a) => after.map((b) => joined(joined(a, comma), b)));
+  });
   const isMinus = (p) => { const at = (middleOf(p) - top) / tall; return wide(p) > tall * 0.22 && wide(p) < tall * 1.7 && high(p) < Math.max(tall * 0.24, wide(p) * 0.42) && at > 0.15 && at < 0.85; };
   const isOne = (p, q) => Math.max(p.r, q.r) - Math.min(p.l, q.l) + 1 < tall * 1.15 && Math.min(p.r, q.r) - Math.max(p.l, q.l) > Math.min(wide(p), wide(q)) * 0.3;
+
+  // Where "%" begins, when its strokes stand apart: it ends in a small circle at the lower right of a slim stroke.
+  const percentAt = (() => {
+    const [first, stroke, ring] = [list.at(-3), list.at(-2), list.at(-1)];
+    if (!stroke || wide(stroke) > tall * 0.5 || high(stroke) < tall * 0.7 || high(ring) > tall * 0.5 || ring.t < top + tall * 0.5 || ring.l > stroke.r + tall * 0.15 || !closedBy(ring).holes.some((o) => o.size > tall * tall * 0.004)) return -1;
+    return list.length - (first && high(first) < tall * 0.5 && first.b < bottom - tall * 0.3 ? 3 : 2);
+  })();
+  // Units such as "cm" are low, wide and open.
+  const isUnit = (rest) => {
+    const box = boxOf(rest.flatMap((p) => p.points));
+    return wide(box) > tall * 1.2 && box.t > top + tall * 0.2 && box.b < bottom + tall * 0.3 && rest.every((p) => !closedBy(p).holes.some((o) => o.size > tall * tall * 0.01));
+  };
+  // How likely it is that the pieces from there on stand behind the number without being digits.
+  const behindChance = (i) => {
+    if (percentAt >= 0) return i === percentAt ? 0.8 : 0;
+    const rest = list.slice(i);
+    return Math.max(chancesIn(rest.flatMap((p) => p.points)).chances[PERCENT] || 0, isUnit(rest) ? 0.6 : 0);
+  };
 
   const upTo = [START, ...list.map(() => [])];
   list.forEach((p, i) => {
     upTo[i] = best(upTo[i], 12);
     if (!upTo[i].length) return;
     const [q, s] = [list[i + 1], list[i + 2]];
-    const add = (count, readings, isAllowed = () => true) => upTo[i + count].push(...upTo[i].filter(isAllowed).flatMap((a) => readings.map((r) => joined(a, r))));
-    const whole = digitsIn(p.points, 0);
-    add(1, whole);
-    if (wide(p) >= high(p) * 0.75 || !whole.some((d) => d.score > -0.35)) add(1, cutUp(p));
+    const add = (count, readings, isAllowed = () => true) => upTo[i + count].push(...upTo[i].flatMap((a) => readings.filter((r) => isAllowed(a, r)).map((r) => joined(a, r))));
+    add(1, readingsOf(p));
     // Two or three strokes of one digit. A comma under the end of a whole digit is not a part of it.
     if (q && isOne(p, q)) add(2, digitsIn([...p.points, ...q.points], 0.3 + (high(p) > tall * 0.75 ? commaChance(q) * 1.5 : 0)));
     if (s && isOne(p, q) && (isOne(q, s) || isOne(p, s))) add(3, digitsIn([...p.points, ...q.points, ...s.points], 0.6));
-    if (i && q && commaChance(p) > 0.02) add(1, [{ text: ',', low: 1, score: Math.log(commaChance(p)) }], (a) => /\d$/.test(a.text) && !a.text.includes(','));
+    const isOnly = (a, r) => !a.text.includes(',') && (/^\d/.test(r.text) || /\d$/.test(a.text));
+    if (i && q && commaChance(p) > 0.02) add(1, [{ text: ',', low: 1, score: Math.log(commaChance(p)) }], isOnly);
+    add(1, withComma(p), isOnly);
     if (!i && q && isMinus(p)) add(1, [{ text: '-', low: 1, score: -0.05 }]);
     if (Math.max(wide(p), high(p)) < tall * 0.25) add(1, [{ text: '', low: 1, score: -1.2 }]);
-    if (i && list.length - i < 5) { const chance = chancesIn(list.slice(i).flatMap((x) => x.points)).chances[PERCENT] || 0; if (chance > 0.3) add(list.length - i, [{ text: '', low: 1, score: Math.log(chance) - 0.1 }], (a) => /\d$/.test(a.text)); }
+    if (i && list.length - i < 5) { const chance = behindChance(i); if (chance > 0.3) add(list.length - i, [{ text: '', low: 1, score: Math.log(chance) - 0.1 }], (a) => /\d$/.test(a.text)); }
   });
   // Nobody writes "075": the comma behind the 0 ran into a digit.
-  const isNumber = ({ text }) => /^-?\d+(,\d+)?$/.test(text) && text.length <= LONGEST && (decimals === null || (text.split(',')[1] || '').length <= decimals);
-  const all = best(upTo.at(-1).map((x) => ({ ...x, text: x.text.replace(/^(-?0)(?=\d)/, '$1,') })).filter(isNumber), 4);
+  const hasAll = (text) => !!decimals && partOf(text).length === decimals;
+  const isNumber = ({ text }) => /^-?\d+(,\d+)?$/.test(text) && text.length <= LONGEST + (hasAll(text) ? 1 : 0) && (decimals === null || partOf(text).length <= decimals);
+  const hasComma = (x) => x.text.includes(',');
+  const all = best(upTo.at(-1).map((x) => ({ ...x, isDrawn: hasComma(x), text: x.text.replace(/^(-?0)(?=\d)/, '$1,') })).filter(isNumber).map((x) => ({ ...x, score: x.score - (decimals && !hasComma(x) ? 1 : 0) })), 6);
   if (!all.length) return { text: '', isSure: false, all };
-  const [first, second] = all;
-  const isClear = first.low >= 0.5 && first.score > -2.2 && (!second || first.score - second.score >= 0.65);
-  // Asked for decimals, a number without a comma may have lost it.
-  return { text: first.text, isSure: isClear && !(decimals && !first.text.includes(',')), all };
+  // Asked for decimals, a number without a comma has lost it, unless it can be seen running into one of these digits. With too few behind such a comma, it was seen in the wrong place.
+  const bare = (x) => x.text.replace(',', '');
+  const isShort = !!decimals && !hasAll(all[0].text) && (!hasComma(all[0]) || !!all[0].isTied);
+  const first = (isShort && all.find((x) => hasAll(x.text) && bare(x) === bare(all[0]) && x.score > all[0].score - 1.5)) || all[0];
+  const second = all.find((x) => x !== first && !(decimals && bare(x) === bare(first)));
+  // Whether a long tail under the row is a comma stays open more often.
+  const isTail = (x) => !decimals && x !== first && bare(x) === bare(first) && (x.isTied || first.isTied) && first.score - x.score < 1.2;
+  // Two digits that touch can look like one. So a reading with one digit more has to be far behind, and less so when that digit is a 1: this is often just a long stroke of its neighbour, or the comma.
+  const digitsOf = (x) => x.text.replace(/\D/g, '');
+  const own = digitsOf(first);
+  const isOneMore = (text) => [...text].some((c, i) => c === '1' && text.slice(0, i) + text.slice(i + 1) === own);
+  const isNear = (x) => digitsOf(x).length > own.length && x.isDrawn === first.isDrawn && (isOneMore(digitsOf(x)) ? first.score - x.score < 1.1 : x.low >= 0.3 && first.score - x.score < 1.6);
+  // Each more digit may cost a little, for cuts between those that touch.
+  const isClear = first.low >= 0.5 && first.score > -2.2 - over(own.length, 1) * 0.25 && (!second || first.score - second.score >= 0.65) && !all.some((x) => isNear(x) || isTail(x));
+  return { text: first.text, isSure: isClear && !(isShort && first === all[0]), all };
 }

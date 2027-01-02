@@ -1050,7 +1050,7 @@ export async function importView(root, params, refresh, toBook = null) {
       else if (photos.length) list.push({ files: photos, key: null, subject: null, title: '', range: {} });
       const empty = await findHidden(spare, list, again?.seen || []);
       if (gone) return;
-      if (!list.length) { clearUnfinished(); toast(spare.length > empty.length ? 'Đây là file đáp án. Hãy chọn kèm file đề, hoặc mở đề đã lưu rồi đưa đáp án vào.' : empty.length === 1 ? 'Không thấy câu hỏi nào trong file này.' : 'Không thấy đề nào trong các file này.', true); return; }
+      if (!list.length) { clearUnfinished(); toast(spare.length > empty.length ? 'Đây là file đáp án. Hãy chọn kèm file đề, hoặc mở đề đã lưu rồi đưa đáp án vào.' : empty.length === 1 ? 'Không thấy câu hỏi nào trong file này. App tìm câu theo số ở đầu câu, như "Câu 1" hoặc "1."' : 'Không thấy đề nào trong các file này.', true); return; }
       again?.seen.forEach(({ of: name, pages: found }) => { const one = list.find((j) => nameOf(j) === name); if (one) one.seen ||= new Map(found); });
       jobs = list;
       if (list.some((j) => j.seen)) keepSeen(list);
