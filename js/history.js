@@ -8,7 +8,10 @@ export const WORK_KINDS = { exam: 'Thi thử', practice: 'Luyện', paper: 'Đ�
 // Work whose questions have no answer yet has no score.
 export const hasScore = (attempt) => attempt.max > 0;
 
-// Each attempt with its number among the tries of the same exam, and the change since the last scored try.
+// A whole exam, with the clock or without.
+export const isOfExam = (a) => a.kind !== 'practice' || !!a.untimed;
+
+// Each attempt with its number among the tries of the same exam, and the change since the last scored try. Tries without a clock stand apart.
 export function withTries(attempts) {
   const tries = new Map();
   const rows = [...attempts].sort(newestFirst).reverse().map((attempt) => {
@@ -22,7 +25,7 @@ export function withTries(attempts) {
 }
 
 export const pickRows = (rows, { subject, kind, packId, text }) => rows.filter(({ attempt: a }) => (!subject || a.subject === subject)
-  && (!kind || a.kind === kind) && (!packId || (a.packId === packId && a.kind !== 'practice')) && (!text?.trim() || titleMatches(a.title, text)));
+  && (!kind || a.kind === kind) && (!packId || (a.packId === packId && isOfExam(a))) && (!text?.trim() || titleMatches(a.title, text)));
 
 // The rows in groups of one month: [['2026-12', rows], ...]
 export function byMonth(rows) {

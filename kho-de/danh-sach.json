@@ -59,7 +59,7 @@
   { "id": "hoa-tinh-hoa-02", "subject": "hoa", "title": "Tinh Hoa số 02, thầy Phạm Văn Trọng 2026-2027", "count": 28, "bytes": 2811589, "rating": 3.6, "levels": "2122221212212223222332321322222323423434" },
   { "id": "hoa-tinh-hoa-03", "subject": "hoa", "title": "Tinh Hoa số 03, thầy Phạm Văn Trọng 2026-2027", "count": 28, "bytes": 2778546, "rating": 3.3, "levels": "2322312232221211211233111222242224322334" },
   { "id": "hoa-tn-thpt-2026-lan-2", "subject": "hoa", "title": "Đề thi tốt nghiệp THPT 2026 lần 2, Bộ GD&ĐT (mã 0344)", "count": 28, "bytes": 2338312, "rating": 2.2, "levels": "2211212111121112221222122222221122222423" },
-  { "id": "toan-hk1-2627-khanh-hoa", "subject": "toan", "title": "Cuối học kì 1, Sở GD&ĐT Khánh Hòa 2026-2027", "count": 22, "bytes": 1047678, "rating": 2.6, "levels": "1121121211121123221222221213333244" },
-  { "id": "toan-hk1-2627-lang-son", "subject": "toan", "title": "Cuối học kì 1, Sở GD&ĐT Lạng Sơn 2026-2027", "count": 22, "bytes": 1452028, "rating": 3.1, "levels": "1221121212222213322322221223423443" },
-  { "id": "toan-hk1-2627-phu-tho", "subject": "toan", "title": "Cuối học kì 1, Sở GD&ĐT Phú Thọ 2026-2027 (mã 1203)", "count": 24, "bytes": 944643, "rating": 2.4, "levels": "121121121121122121211332223244" }
+  { "id": "toan-hk1-2627-khanh-hoa", "subject": "toan", "title": "Cuối học kì 1, Sở GD&ĐT Khánh Hòa 2026-2027", "count": 22, "bytes": 1047678, "rating": 2.4, "levels": "1111131211121233222111221123323143" },
+  { "id": "toan-hk1-2627-lang-son", "subject": "toan", "title": "Cuối học kì 1, Sở GD&ĐT Lạng Sơn 2026-2027", "count": 22, "bytes": 1452028, "rating": 2.2, "levels": "2111121112111223312312222122222333" },
+  { "id": "toan-hk1-2627-phu-tho", "subject": "toan", "title": "Cuối học kì 1, Sở GD&ĐT Phú Thọ 2026-2027 (mã 1203)", "count": 24, "bytes": 944643, "rating": 1.7, "levels": "111121121121122211111322212133" }
 ]

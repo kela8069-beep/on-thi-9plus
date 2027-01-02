@@ -72,9 +72,10 @@ export function tableReader({ book, parts, used, code, where, onCode }) {
     const isNamed = labels.some((l) => ANSWER_LABEL.test(l) || CODE_LABEL.test(l)) || signs.some((s) => s.isNamed);
     if (/^K{2,}$/.test(shape) && (labels.some((l) => CODE_LABEL.test(l)) || signs[0].isCode)) return { by: 'code', columns: signs.map((s) => ({ x: s.x, code: codeOf(s.raw), box: s.box })) };
     if ((!isNamed && !inKey) || labels.some((l) => ANSWER_LABEL.test(l)) && !/^(abcd)+$/.test(shape)) return null;
-    // "Câu 6: 7" is an answer, "Câu 6 7" the top of a table.
+    // "Câu 6: 7" is an answer, and so are "Câu 6 | 7" and "6 | 7" under "Câu | Đáp án". "Câu 6 7 8" is the top of a table.
     const marked = signs.filter((s) => s.isLabel).length;
-    if (/^N{2,}$/.test(shape) && (!marked || marked === signs.length) && signs.every((s, i) => !i || s.n === signs[i - 1].n + 1 || s.n === 1)) {
+    const isEntry = (signs.length === 2 && signs[0].isNamed && !signs[1].isNamed) || (table?.by === 'pair' && !labels.length && !(signs.length % 2) && !signs[1].isNamed);
+    if (/^N{2,}$/.test(shape) && !isEntry && (!marked || marked === signs.length) && signs.every((s, i) => !i || s.n === signs[i - 1].n + 1 || s.n === 1)) {
       const starts = signs.filter((s, i) => !i || s.n === 1).length;
       let group = -1;
       return { by: 'number', isNamed, columns: signs.map((s, i) => { if (!i || s.n === 1) group += 1; return { x: s.x, n: s.n, box: s.box, part: starts > 1 ? used[group] : null }; }) };
@@ -199,7 +200,7 @@ export function tableReader({ book, parts, used, code, where, onCode }) {
     const numbers = found.filter(([, s]) => 'NMK'.includes(s.form));
     if (found.every(([, s]) => s.form === 'P') && !isNamed && table?.by !== 'pair') return false;
     // Two numbers side by side are an answer only when the first one is clearly a question.
-    const isClear = ([label]) => label.isNamed || (inKey && (part === 'short' ? label.isLabel || found.length === 1 : (!part && label.n > parts.choice.count + parts.truefalse.count) || table?.by === 'pair'));
+    const isClear = ([label]) => label.isNamed || (inKey && (table?.by === 'pair' || (part === 'short' ? label.isLabel || found.length === 1 : !part && label.n > parts.choice.count + parts.truefalse.count)));
     if (numbers.length && !numbers.every(isClear)) return false;
     if (numbers.length > 1 && labels.some((l) => ANSWER_LABEL.test(l)) && !isNamed) return false;
     const kinds = [...new Set(found.filter(([, s]) => s.form !== 'P').map(([, s]) => ({ C: 'choice', F: 'truefalse' }[s.form] || 'short')))];

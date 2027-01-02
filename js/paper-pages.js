@@ -6,8 +6,9 @@ import { readHandMarks } from './hand-marks.js';
 import { gridRows } from './key-grid.js';
 import { closed, joinBoxes } from './key-proof.js';
 import { signsOf } from './key-signs.js';
+import { examRows, matchRows, rowsOf, startOf } from './key-rows.js';
 import { byName, takeMarkedOptions } from './marked-options.js';
-import { examFilter, findMissed, fitParts, goesOn, hasExams, isEndedEarly, isShare, partByHeading, partByWords, partOfHeading, planParts, sectionOf } from './paper-parts.js';
+import { PART_SIGN, examFilter, findMissed, fitParts, goesOn, hasExams, headingIndex, isEndedEarly, isEssayHead, isRestOfNote, isShare, partByHeading, partByWords, partOfHeading, planParts, sectionOf } from './paper-parts.js';
 import { findRings, isPen } from './pen-marks.js';
 import { readPrinted } from './number-reader.js';
 import { pageOrder } from './page-order.js';
@@ -28,20 +29,25 @@ const SOLUTION_WIDTH = 900;
 const PROOF_ZOOM = 2;       // pictures of single answers are small, so they are drawn larger
 const NEIGHBORS = 2;        // questions in a row that may be shown together when their numbers were not read
 const MAX_PAGES = 24;       // drawn as pictures
-const MAX_TEXT_PAGES = 90;  // read for the answer key
+const MAX_TEXT_PAGES = 200; // read for the answer key
+const TURN = 8;             // pages of a longer key that are drawn at a time after those: all of them at once would fill the memory of a phone
 
 // "… từ câu 1 đến / câu 24. Mỗi câu hỏi chỉ chọn một phương án" is no question.
 const QUESTION = /^c[âa]u\s*(\d{1,2})(?!\d)\s*[.:)\]([](?!\s*mỗi câu)/i;
 const END = /^(lời giải|hướng dẫn giải|bảng đáp án|đáp án|đáp số|<?\s*key\s*=|phần\s+(?:i{1,3}|iv|[1-4])\b|[-–—_.\s]*hết[-–—_.\s]*$)/i;
 
-const PART = /^ph[ầa]n\s+(i{1,3}|[123])(?![\p{L}\d])/iu;
+const PART = new RegExp(`^ph[ầa]n\\s+${PART_SIGN}`, 'iu');
 // "Lời giải Phần III" in a key is the heading of a part, not the solution of the question above it.
-const KEY_PART = /^(?:(?:hướng dẫn\s+|lời\s+)?giải|(?:bảng\s+)?đáp án)(?:\s+chi tiết)?\s*[:.–—-]?\s*ph[ầa]n\s+(i{1,3}|[123])(?![\p{L}\d])/iu;
+const KEY_PART = new RegExp(`^(?:(?:hướng dẫn\\s+|lời\\s+)?giải|(?:bảng\\s+)?đáp án)(?:\\s+chi tiết)?\\s*[:.–—-]?\\s*ph[ầa]n\\s+${PART_SIGN}`, 'iu');
+// The number of such a heading from 0, or null.
+const indexIn = (text) => { const sign = (PART.exec(text) || KEY_PART.exec(text))?.[1]; return sign ? headingIndex(sign) : null; };
 // How many questions a part has, as printed under its heading.
 const COUNT = /từ\s+câu\s+(\d{1,2})\s+đến\s+(?:câu\s+)?(\d{1,2})(?!\d)/iu;
 const PAPER_END = /^[-–—_.\s]*hết[-–—_.\s]*$/i;
 const KEY_HEAD = /^(bảng\s+)?(đáp án|hướng dẫn (giải|chấm)|lời giải)(?!.*[.…_]{4})/i;
 const EMPTY_LINE = /^(đáp án|đáp số)\s*[:.]/i;     // the place for the answer under one question, not the key of the paper
+// The title of a whole key, or the end of the exam before it. "Lời giải" can also stand under one question.
+const isKeyTitle = (text) => PAPER_END.test(text) || (KEY_HEAD.test(text) && !/^(lời giải|hướng dẫn giải)/i.test(text) && !EMPTY_LINE.test(text));
 // Where the solution of one question starts, and what comes after the last one.
 const SOLVE = /^(lời giải|hướng dẫn giải|giải chi tiết|giải thích|giải\s*[:.]|hd(g|c)?\s*[:.]|phương pháp giải|(chọn|đáp án)\s*(đáp án)?\s*[:.]?\s*[A-D](?![\p{L}]))/iu;
 const SOLVED = /^(phần\s+(?:i{1,3}|iv|[1-4])\b|bảng đáp án|[-–—_.\s]*hết[-–—_.\s]*$)/i;
@@ -108,6 +114,9 @@ const joinPieces = (items) => items.map((piece, i) => {
   return (gap ? ' ' : '') + piece.str;
 }).join('');
 
+// "PHẦN I I. …" in wide print is "PHẦN II".
+const WIDE_NUMBER = /^([Pp][Hh][Ầầ][Nn]) ((?:[IVX] )+[IVX])(?![\p{L}\d])/u;
+
 export function linesOf(items) {
   const lines = [];
   for (const { x, y, str, w, h } of items) {
@@ -118,7 +127,7 @@ export function linesOf(items) {
   }
   return lines.sort((a, b) => a.y - b.y).map((l) => ({
     y: l.y, height: l.height, items: l.items.sort((a, b) => a.x - b.x),
-    text: joinPieces(l.items).normalize('NFC').replace(/\s+/g, ' ').replace(/^c â u/i, 'Câu').trim(),
+    text: joinPieces(l.items).normalize('NFC').replace(/\s+/g, ' ').replace(/^c â u/i, 'Câu').trim().replace(WIDE_NUMBER, (_, word, sign) => `${word} ${sign.replace(/ /g, '')}`),
   }));
 }
 
@@ -144,12 +153,16 @@ const known = new WeakMap();     // file -> { texts, order, isScan, isOld }: the
 const looked = new WeakMap();    // file -> what was read in the pictures of its pages, for the same reason: it takes long
 const lookedAt = (file) => { if (!looked.has(file)) looked.set(file, new Map()); return looked.get(file); };
 
-async function openPdf(file, width, onRead = () => {}) {
+export async function openPdfFile(file) {
   const lib = await loadPdfJs();
-  const doc = await lib.getDocument({
+  return lib.getDocument({
     data: await file.arrayBuffer(), isEvalSupported: false,
     cMapUrl: `${PDFJS}cmaps/`, cMapPacked: true, standardFontDataUrl: `${PDFJS}standard_fonts/`,
   }).promise;
+}
+
+async function openPdf(file, width, onRead = () => {}) {
+  const doc = await openPdfFile(file);
   const own = known.get(file) || { texts: [], order: null, isScan: false, isOld: false };
   const lettersOn = (items) => items.map((i) => i.str).join('').replace(/[^\p{L}]/gu, '').length;
   // number: as in the file.
@@ -372,19 +385,22 @@ function dropEarlyEnds(pages, marks) {
   }
 }
 
-// Page headers and footers come back on most pages. Without this they end up inside questions that run over two pages.
-function wipeRepeats(pages) {
+// Page headers and footers come back on most pages. Without this they end up inside questions that run over two pages. others: more pages of the same file, to tell.
+function wipeRepeats(pages, others = []) {
   const seen = new Map();
   // Only lines at the same end of the page count: the last words of a sentence can stand at the bottom of one page and on top of the next.
   const place = (l, { height }) => (l.y < height * 0.09 ? 'top ' : l.y >= height * 0.92 ? 'end ' : '');
   const shape = (l) => l.text.replace(/\d+/g, '#');
   const both = (l, canvas) => place(l, canvas) + shape(l);
-  for (const p of pages) for (const s of new Set(p.lines.filter((l) => place(l, p.canvas)).map((l) => both(l, p.canvas)))) if (s.length > 9 || s.slice(4) === '#') seen.set(s, (seen.get(s) || 0) + 1);
+  const all = [...pages, ...others];
+  for (const p of all) for (const s of new Set(p.lines.filter((l) => place(l, p.canvas)).map((l) => both(l, p.canvas)))) if (s.length > 9 || s.slice(4) === '#') seen.set(s, (seen.get(s) || 0) + 1);
+  // In a longer file the left pages can have another one than the right pages.
+  const often = Math.max(2, all.length * (all.length < 8 ? 0.6 : 0.4));
   for (const { canvas, ink, lines } of pages) {
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = '#fff';
     for (const l of lines) {
-      if (/^(câu|[a-d]\s*[.)])/i.test(l.text) || (seen.get(both(l, canvas)) || 0) < Math.max(2, pages.length * 0.6)) continue;
+      if (/^(câu|[a-d]\s*[.)])/i.test(l.text) || (seen.get(both(l, canvas)) || 0) < often) continue;
       const top = l.y < canvas.height * 0.09 && shape(l) !== '#';
       if (!top && l.y < canvas.height * 0.92) continue;
       const from = top ? 0 : Math.round(l.y - l.height * 0.95);
@@ -405,7 +421,8 @@ export const freePages = (pages) => pages.forEach((p) => { p.canvas.width = 0; p
 // heads: the lines where a question starts, see question-lines.js. count: how many there are, when that is known already. seen: what a closer look at some pages found, see lookCloser.
 // number: which exam this is in a key for several; without tail the whole file is that key. after: { part, found, n } of the pages read before, n: the last number, when more photos are added. asKey: an answer file, only its marks matter.
 // below: with asKey, how far down page "from" the key begins, 0 to 1. The caller of a key calls close(); until then enlarge(sheet, zoom, box) draws a part of a page again.
-export async function readPaper(file, official, onProgress = () => {}, { from = 1, to = Infinity, tail = Infinity, head = null, stop = null, below = 0, number = null, after = null, asKey = false, heads = null, count = 0, seen = null } = {}) {
+// A key also gives doc, the open file, and after. With both of them another call goes on with later pages. before, of each page: the same for where the page begins.
+export async function readPaper(file, official, onProgress = () => {}, { from = 1, to = Infinity, tail = Infinity, head = null, stop = null, below = 0, number = null, after = null, asKey = false, heads = null, count = 0, seen = null, doc: opened = null } = {}) {
   const parts = Object.fromEntries(PART_ORDER.map((p) => [p, { ...official[p] }]));
   const wantedNow = () => count || PART_ORDER.reduce((sum, p) => sum + parts[p].count, 0);
   let wanted = wantedNow();
@@ -418,7 +435,7 @@ export async function readPaper(file, official, onProgress = () => {}, { from = 
     starts = findHeads(all.map((p) => p.lines)).heads;
     if (seen) all.forEach((p, i) => { if ('isPicture' in p) looks.set(i + 1, p.isPicture ? { ...p, lines: withHeads(p.lines, starts[i]) } : p); });
   }
-  const doc = await openPaper(file, asKey ? KEY_WIDTH : PAGE_WIDTH);
+  const doc = opened || await openPaper(file, asKey ? KEY_WIDTH : PAGE_WIDTH);
   let blind = false;       // a picture whose text could not be read
   let pictures = 0;
   const text = [];
@@ -427,15 +444,19 @@ export async function readPaper(file, official, onProgress = () => {}, { from = 
   const printed = {};
   let found = after?.found || 0;
   let lastNumber = after?.n || 0;
-  let says = null;         // what the last heading says about its questions
+  let says = after?.says ?? null;      // what the last heading says about its questions
+  let place = after?.place;            // its number, from 0
   let isNewPart = false;   // a heading was seen since the last question
-  let essay = false;       // inside a part the app does not use
+  let essay = !!after?.essay;          // inside a part the app does not use
   let opener = null;       // the last line that opened a key
   let asked = '';          // the words of the question that is open
   let closed = false;
   const passes = [];       // a key can go through all questions twice, first the answers and then the solutions
   const ahead = new Map();        // page number -> photos that are read while the ones before them are
   const isMine = examFilter(number);
+  const standing = () => ({ part, found, n: lastNumber, place, says, essay });
+  // In a key that goes through the parts once more: whether this heading stands before that question.
+  const isBack = (m) => !!m && (place != null && m.section != null ? place < m.section : part < m.part);
   // Where the lines of another exam begin.
   const endAt = (line, sheet) => { if (marks.length) marks.push({ page: pages.length - 1, y: gapAbove(line, sheet), kind: 'end', isSection: true }); };
   try {
@@ -470,7 +491,7 @@ export async function readPaper(file, official, onProgress = () => {}, { from = 
         }
       }
       const isDrawn = (!closed || (isPicture && asKey)) && pages.length < MAX_PAGES && (n <= to || (asKey && n >= tail));
-      const sheet = isDrawn ? { page: n, formulas, ...(isPicture && { tops: page.tops?.() }), ...(asKey && { enlarge: page.enlarge }) } : undefined;
+      const sheet = isDrawn ? { page: n, formulas, ...(isPicture && { tops: page.tops?.() }), ...(asKey && { enlarge: page.enlarge, before: standing() }) } : undefined;
       const put = (list) => text.push(...list.map((l) => Object.assign(l, { page: n, sheet })));
       if (!isDrawn) { if (!isPicture) put(page.rows ? withRows(lines, page.rows()) : lines); continue; }
       const { canvas, ctx } = newCanvas(page.width, page.height);
@@ -493,52 +514,59 @@ export async function readPaper(file, official, onProgress = () => {}, { from = 
       pages.push(sheet);
       for (const [at, line] of lines.entries()) {
         while (others[0]?.y < line.y) endAt(others.shift(), sheet);
-        const isStart = QUESTION.test(line.text);
-        line.isShare = !isStart && isShare(line.text, asked, lines[at + 1]?.text);
+        // "… Câu 4, / Phần III, mã đề 1206]" goes on with the note of the line above.
+        const isNote = isRestOfNote(line.text, lines[at - 1]?.text);
+        const isStart = !isNote && QUESTION.test(line.text);
+        line.isShare = !isStart && (isNote || isShare(line.text, asked, lines[at + 1]?.text));
         asked = isStart ? line.text : asked && `${asked} ${line.text}`;
         if (line.isShare || (asked && !isStart && goesOn(line.text))) continue;
-        const section = asKey || QUESTION.test(line.text) ? null : sectionOf(line.text);
-        if (section && section.kind !== 'essay') essay = false;
-        else if (section && found && !essay) { essay = true; marks.push({ page: pages.length - 1, y: gapAbove(line, sheet), kind: 'end' }); }
-        if (essay) { if (PAPER_END.test(line.text)) { closed = true; break; } continue; }
-        const heading = (PART.exec(line.text) || (asKey && KEY_PART.exec(line.text)))?.[1]?.toLowerCase();
+        const section = isStart ? null : !asKey ? sectionOf(line.text) : isEssayHead(line.text) ? { kind: 'essay' } : null;
+        const index = PART.test(line.text) || asKey ? indexIn(line.text) : null;
+        const heading = index !== null;
+        if (section ? section.kind !== 'essay' : asKey && heading) essay = false;
+        // What comes after the exam in the same file can begin with its essays.
+        else if (section && (found || (asKey && (from > 1 || below))) && !essay) { essay = true; if (marks.length) marks.push({ page: pages.length - 1, y: gapAbove(line, sheet), kind: 'end', ...(asKey && { isSection: true }) }); }
+        else if (essay && asKey && isKeyTitle(line.text)) [essay, part, place, says] = [false, undefined, undefined, null];
+        if (essay) { if (!asKey && PAPER_END.test(line.text)) { closed = true; break; } continue; }
         const before = part;
+        const isLater = heading && index > 2 && !(index <= place);      // a fourth part, where all kinds of questions can come again
         // A key goes through the parts twice, once for the table and once for the solutions.
-        if (heading) part = Math.max(asKey ? 0 : part ?? 0, partOfHeading((Number(heading) || heading.length) - 1, parts));
-        else if (asKey && !found && KEY_HEAD.test(line.text)) part = undefined;
+        if (heading) part = Math.max(asKey ? 0 : part ?? 0, partOfHeading(index, parts));
+        else if (asKey && !found && KEY_HEAD.test(line.text)) [part, place] = [undefined, undefined];
         const under = QUESTION.test(lines[at + 1]?.text) ? '' : lines[at + 1]?.text || '';
         if (heading) says = partByHeading(line.text) || partByHeading(under);
         else if (section) { says = section.kind; part = Math.max(part ?? 0, PART_ORDER.indexOf(says)); }
-        if (heading || section) [isNewPart, asked] = [true, ''];
-        const [, first, last] = (heading && COUNT.exec(`${line.text} ${under}`)) || [];
+        if (asKey && says && heading && parts[says].count) part = PART_ORDER.indexOf(says);
+        if (heading || section) [isNewPart, asked, place] = [true, '', heading ? index : null];
+        const [, first, last] = (heading && index < 3 && COUNT.exec(`${line.text} ${under}`)) || [];
         if (last && Number(last) >= Number(first)) { printed[part] = Number(last) - Number(first) + 1; parts[PART_ORDER[part]].count = printed[part]; wanted = wantedNow(); }
-        const isQuestion = QUESTION.test(line.text);
+        const isQuestion = isStart;
         const number = isQuestion && Number(QUESTION.exec(line.text)[1]);
-        if (asKey && heading && marks.length) { marks.push({ page: pages.length - 1, y: gapAbove(line, sheet), kind: 'end', isSection: true, ...(part !== before && { after: 'heading' }) }); continue; }
+        if (asKey && heading && marks.length) { marks.push({ page: pages.length - 1, y: gapAbove(line, sheet), kind: 'end', isSection: true, ...((part !== before || isLater) && { after: 'heading' }) }); continue; }
         if (!isQuestion && marks.at(-1)?.isSolution && SOLVED.test(line.text)) { marks.push({ page: pages.length - 1, y: gapAbove(line, sheet), kind: 'end' }); continue; }
         // The numbers start again without a heading: what the last heading said is over.
         if (number === 1 && lastNumber > 1 && !isNewPart && !asKey) says = null;
         if (isQuestion) isNewPart = false;
         if (!isQuestion && !((END.test(line.text) || section) && found && (marks.at(-1)?.kind ?? 'question') === 'question')) continue;
         const isAgain = found >= wanted && !(number > lastNumber && number <= lastNumber + 3) && marks.at(-1)?.after !== 'heading';
-        if (isQuestion && (isAgain || (asKey && part < marks.findLast((m) => m.kind === 'question')?.part))) {
+        if (isQuestion && (isAgain || (asKey && isBack(marks.findLast((m) => m.kind === 'question'))))) {
           if ((marks.at(-1)?.kind ?? 'question') === 'question') marks.push({ page: pages.length - 1, y: gapAbove(line, sheet), kind: 'end' });
           if (!asKey) { closed = true; break; }
           passes.push(marks.splice(0));
           [found, lastNumber] = [0, 0];
-          if (isAgain) part = undefined;
+          if (isAgain) [part, place] = [undefined, undefined];
         }
         // One heading for all solutions, and the numbers start again: the exam is over. With a heading under each question there are more of them.
         const isRepeat = isQuestion && !asKey && marks.at(-1)?.isKeyHead && number === marks.find((m) => m.kind === 'question')?.n;
         if (isRepeat && (found >= 5 || lines[at - 1] === opener) && marks.filter((m) => m.isKeyHead).length === 1) { closed = true; break; }
         if (!isQuestion && KEY_HEAD.test(line.text)) opener = line;
-        marks.push({ page: pages.length - 1, y: gapAbove(line, sheet), kind: isQuestion ? 'question' : 'end', ...(!isQuestion && SOLVE.test(line.text) && { isSolution: true }), ...(!isQuestion && KEY_HEAD.test(line.text) && { isKeyHead: true }), ...(isQuestion && { n: number, part, ...(says && { says }) }), ...(heading && part !== before && { after: 'heading' }) });
+        marks.push({ page: pages.length - 1, y: gapAbove(line, sheet), kind: isQuestion ? 'question' : 'end', ...(!isQuestion && SOLVE.test(line.text) && { isSolution: true }), ...(!isQuestion && KEY_HEAD.test(line.text) && { isKeyHead: true }), ...(isQuestion && { n: number, part, ...(place !== undefined && { section: place }), ...(says && { says }) }), ...(heading && (part !== before || isLater) && { after: 'heading' }) });
         if (isQuestion) { found += 1; lastNumber = number; }
         else if ((found >= wanted && !marks.at(-1).isSolution && !marks.at(-1).after && !EMPTY_LINE.test(line.text)) || (PAPER_END.test(line.text) && found >= Math.min(5, wanted * 0.6))) { closed = true; break; }
       }
       if (!closed) others.forEach((line) => endAt(line, sheet));
     }
-  } catch (error) { doc.close(); throw error; } finally {
+  } catch (error) { if (!opened) doc.close(); throw error; } finally {
     if (pictures) stopReading();
     for (const early of ahead.values()) early.then((e) => e?.scan).then((s) => { if (s) s.sharp.width = 0; });
     if (!asKey) doc.close();
@@ -555,10 +583,10 @@ export async function readPaper(file, official, onProgress = () => {}, { from = 
     marks.splice(0, marks.length, ...(all.find((list) => sizeOf(list) > 70) || all.sort((a, b) => sizeOf(b) - sizeOf(a))[0]));
   }
   if (!asKey) dropEarlyEnds(pages, marks);
-  addMissed(pages, marks, parts, closed && marks.at(-1)?.kind === 'end' ? marks.at(-1) : null, count);
+  if (!opened) addMissed(pages, marks, parts, closed && marks.at(-1)?.kind === 'end' ? marks.at(-1) : null, count);
   if (!asKey) wipeRepeats(pages);
   return { pages, marks, text, parts, printed, blind, isPicture: pictures > 0, cutShort: Math.min(doc.count, to) - from >= MAX_PAGES && !closed, unread: doc.unread,
-    ...(asKey ? { close: () => doc.close() } : { rest: restOf(pages, marks, text, { from, to, tail, stop, number, count: Math.min(doc.count, MAX_TEXT_PAGES), isPicture: pictures > 0 }) }) };
+    ...(asKey ? { doc, closed, after: standing(), close: () => doc.close() } : { rest: restOf(pages, marks, text, { from, to, tail, stop, number, count: Math.min(doc.count, MAX_TEXT_PAGES), isPicture: pictures > 0 }) }) };
 }
 
 // A line of a table of answers: "Câu 1 2 3", "a b c d", "101 102 103", "Đáp án B A C".
@@ -582,6 +610,19 @@ function restOf(pages, marks, text, { from, to, tail, stop, number, count, isPic
 export function partsOf(pages, marks, official, printed, isPicture, isFree) {
   const questions = sortMarks(marks).filter((m) => m.kind === 'question');
   return questions.length ? fitParts(questions, cutQuestions(pages, marks).map((q) => partByWords(q.words)), official, { printed, unsure: isPicture, isFree }) : official;
+}
+
+// The rows of an exam whose parts come back, or null, see key-rows.js.
+export const rowsOfPaper = (pages, marks, parts) => examRows(sortMarks(marks).filter((m) => m.kind === 'question'), parts, cutQuestions(pages, marks).map((q) => q.words));
+
+// The questions of a key get the place they have in such an exam. What is not in the exam is no question here.
+function placeByRows(pages, marks, rows) {
+  const words = cutQuestions(pages, marks).map((q) => q.words);
+  const own = rowsOf(marks.filter((m) => m.kind === 'question').map((mark, i) => ({ n: mark.n, section: mark.section, start: startOf(words[i]), mark })));
+  matchRows(own, rows).forEach((row, i) => own[i].items.forEach(({ mark, n }) => {
+    const q = row?.items.get(n);
+    Object.assign(mark, q ? { part: PART_ORDER.indexOf(q.part), place: q.at, isFixed: true } : { kind: 'end', isSection: true });
+  }));
 }
 
 // Single questions as they stand in the key, for answers that could not be read. A question whose start was not found is shown with the one before it, but only when nothing else can be meant:
@@ -641,8 +682,7 @@ function areaIn(pages, marks) {
     const part = PART_ORDER.indexOf(name.split('-')[0]);
     if (!rows.length) return pages.length ? cutBetween(pages, { page: 0, y: 0 }, { page: 0, y: pages[0].canvas.height }).strips : [];
     if (areas.has(part)) return areas.get(part);
-    const numberOf = (text) => { const n = (PART.exec(text) || KEY_PART.exec(text))?.[1].toLowerCase(); return n ? (Number(n) || n.length) - 1 : -1; };
-    const own = rows.findIndex(({ line }) => numberOf(line.text) === part || partByHeading(line.text) === PART_ORDER[part]);
+    const own = rows.findIndex(({ line }) => indexIn(line.text) === part || partByHeading(line.text) === PART_ORDER[part]);
     const head = rows.findIndex(({ line }) => KEY_HEAD.test(line.text));
     areas.set(part, cut(Math.max(0, own >= 0 ? own : head)));
     return areas.get(part);
@@ -662,7 +702,7 @@ function proofIn(solutionOf, areaOf) {
   };
   return async (name, boxes = [], brief = false) => {
     const strips = [];
-    const solution = brief ? [] : solutionOf(name);
+    const solution = brief ? [] : await solutionOf(name);
     const cells = solution.length ? boxes.filter((b) => !b.isInside) : boxes;
     for (const sheet of new Set(cells.map((b) => b.sheet))) {
       const own = cells.filter((b) => b.sheet === sheet).map((b) => closed(b)).filter((b) => b.x1 - b.x0 > 8);     // not an empty place
@@ -705,8 +745,55 @@ export async function readBox(place, part) {
   return first !== null && first === await readPrinted(await drawn(4), part) ? { value: first, isTyped: false } : null;
 }
 
+// A picture that was drawn before, to be drawn again beside others.
+async function stripFrom(url) {
+  const image = new Image();
+  image.src = url;
+  await image.decode();
+  const { canvas, ctx } = newCanvas(image.naturalWidth, image.naturalHeight);
+  ctx.drawImage(image, 0, 0);
+  return { canvas, left: 0, width: canvas.width, from: 0, to: canvas.height };
+}
+
+// Goes on with the pages of a key after those that were drawn, until every question of the exam was seen.
+// first: what readPaper gave. give(pages, marks): gives questions their place in the exam, null when their numbers say it. use(pages, marks, again): called for each turn. again: the name of a question that went on after the last page, here it is as a whole.
+async function goOn(file, parts, first, seen, give, use, onProgress) {
+  const end = Math.max(0, ...first.text.map((l) => l.page));
+  const total = PART_ORDER.reduce((sum, p) => sum + parts[p].count, 0);
+  const startsIn = ({ pages, marks }) => marks.filter((m) => m.kind === 'question').map((m) => ({ mark: { ...m }, page: pages[m.page].page }));
+  let now = first;
+  let starts = first.starts || startsIn(first);        // the questions so far as they were read
+  const names = new Set(byName(sortMarks(first.marks), parts).keys());
+  while (!now.closed && now.pages.length && now.pages.at(-1).page < end) {
+    const { pages, marks } = now;
+    const at = pages.at(-1).page;
+    const isAll = names.size >= total;
+    const last = marks.findLast((m) => m.kind === 'question' || m.isSection);
+    const isOpen = last?.kind === 'question' && last.page > 0;
+    if (isAll && !isOpen) break;
+    const again = isOpen ? [...byName(marks, parts)].find(([, m]) => m === last)?.[0] : null;
+    const from = isOpen ? pages[last.page].page : at + 1;
+    const turn = await readPaper(file, parts, (i) => onProgress(Math.max(at, from + i - 1), end, true), { asKey: true, doc: first.doc, seen, from, to: Math.min(end, at + (isAll ? 1 : TURN)), after: isOpen ? pages[last.page].before : now.after });
+    if (now !== first) freePages(pages);
+    sortMarks(turn.marks);
+    starts = starts.filter((s) => s.page < from);
+    const own = startsIn(turn);
+    if (give) give(turn.pages, turn.marks);
+    else {
+      const { places } = planParts([...starts, ...own].map((s) => s.mark), parts);
+      turn.marks.filter((m) => m.kind === 'question').forEach((m, i) => { const { part, n } = places[starts.length + i]; Object.assign(m, { part, place: n, isFixed: true }); });
+    }
+    starts.push(...own);
+    byName(turn.marks, parts).forEach((_, name) => names.add(name));
+    use(turn.pages, turn.marks, again);
+    now = turn;
+    if (isAll) break;
+  }
+  if (now !== first) freePages(now.pages);
+}
+
 // The answers of one exam: their text, and the options marked in color or underlined.
-// sheet: { pages, marks } of the exam it belongs to.
+// sheet: { pages, marks, rows } of the exam it belongs to, rows as rowsOfPaper gives them. For a saved exam { open, rows }: open gives its paper, or null when its file is gone. That takes a while, so it is called only when it is needed.
 // number: which exam it is, for a key that serves several. rest: the key stands at the end of the exam file itself, see readPaper.
 // proofOf: see proofIn. It works until close() is called, and so does readBox for the places in this key.
 export async function readKeyFile(file, official, onProgress, sheet = null, number = null, rest = null, seen = null) {
@@ -715,15 +802,18 @@ export async function readKeyFile(file, official, onProgress, sheet = null, numb
   const { pages, text, blind, isPicture, close } = read;
   let { marks, parts } = read;
   sortMarks(marks);
-  const paper = typeof sheet === 'function' ? (isPicture ? await sheet() : null) : sheet;
+  const hasLater = text.some((l) => indexIn(l.text) > 2 && !isEssayHead(l.text));
+  const paper = !sheet?.open ? sheet : isPicture || hasLater ? await sheet.open() : null;
+  const rows = paper?.rows || sheet?.rows || null;
   const exam = paper && { pages: paper.pages, marks: sortMarks([...paper.marks]) };
   if (exam && isPicture) exam.over = layOver(exam, pages);
+  // Questions from several papers go by their printed numbers.
+  const printed = exam?.marks.some((m) => m.place) && new Map(exam.marks.filter((m) => m.kind === 'question').map((m) => [m.n, m]));
+  const give = rows ? (p, all) => placeByRows(p, all, rows)
+    : printed ? (_, all) => all.filter((m) => m.kind === 'question').forEach((m) => Object.assign(m, { part: printed.get(m.n)?.part ?? 0, place: printed.get(m.n)?.place ?? m.n, isFixed: true })) : null;
   if (exam?.over) [marks, parts] = [marksOfExam(exam, pages, marks, official), official];
-  // Questions from several papers go by their printed numbers, here too.
-  else if (exam?.marks.some((m) => m.place)) {
-    const own = new Map(exam.marks.filter((m) => m.kind === 'question').map((m) => [m.n, m]));
-    marks.filter((m) => m.kind === 'question').forEach((m) => Object.assign(m, { part: own.get(m.n)?.part ?? 0, place: own.get(m.n)?.place ?? m.n, isFixed: true }));
-  }
+  else if (give) { give(pages, marks); if (rows) parts = official; }
+
   let hand = null;
   try { if (isPicture) hand = await readHandMarks(pages, marks, parts, exam); } catch (error) { console.warn('Handwriting not read:', error); }
   let strips = new Map();
@@ -732,7 +822,23 @@ export async function readKeyFile(file, official, onProgress, sheet = null, numb
   const solutions = drawAll(strips);
   const marked = takeMarkedOptions(pages, marks, parts, isPicture, exam, true);
   const questionOf = questionIn(pages, marks, parts);
-  return { text, blind, isPicture, numbers: pages.map((p) => p.page), marked: [...marked.choice, ...marked.truefalse].some(Boolean) ? marked : null, hand, solutions, proofOf: proofIn((name) => strips.get(name) || questionOf(name), areaIn(pages, marks)), close: () => { close(); freePages(pages); } };
+  const late = new Map();        // the answers on later pages, as pictures
+  const take = (ownPages, ownMarks, again) => {
+    wipeRepeats(ownPages, pages);
+    const own = cutSolutions(ownPages, ownMarks, parts, false, exam);
+    const pieceOf = questionIn(ownPages, ownMarks, parts);
+    for (const name of byName(ownMarks, parts).keys()) {
+      if (name !== again && (solutions.has(name) || late.has(name))) continue;
+      const picture = drawStrips(own.get(name) || pieceOf(name), true);
+      if (picture) late.set(name, picture);
+      if (picture && own.has(name)) solutions.set(name, picture);
+    }
+    const more = takeMarkedOptions(ownPages, ownMarks, parts, false, exam, true);
+    for (const part of ['choice', 'truefalse']) more[part].forEach((value, i) => { if (value) marked[part][i] ??= value; });
+  };
+  if (!isPicture && !isShared && !rest?.stop && !rest?.number) try { await goOn(file, parts, { ...read, marks }, seen, give, take, onProgress); } catch (error) { console.warn('Later pages not read:', error); }
+  const pieceOf = async (name) => (late.has(name) ? [await stripFrom(late.get(name))] : strips.get(name) || questionOf(name));
+  return { text, rows, blind, isPicture, numbers: pages.map((p) => p.page), marked: [...marked.choice, ...marked.truefalse].some(Boolean) ? marked : null, hand, solutions, proofOf: proofIn(pieceOf, areaIn(pages, marks)), close: () => { close(); freePages(pages); } };
 }
 
 // The solutions as pictures.

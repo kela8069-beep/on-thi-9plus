@@ -23,8 +23,9 @@ import { takeMarkedOptions } from '../marked-options.js';
 import { keepKey, keepOriginal, keptKey, originalOf } from '../originals.js';
 import { checkPack, PACK_FORMAT } from '../pack.js';
 import { DOCS, OLD_WORD, isKeyName, sortFiles, titleOf, whyNot } from '../paper-files.js';
+import { printedIn, rowsAgain } from '../key-rows.js';
 import { cleanNumber, kindByAnswer } from '../key-solutions.js';
-import { cutQuestions, cutSolutions, drawAll, drawStrips, freePages, kindOf, linesUnder, lookCloser, partsOf, proofInside, readBox, readKeyFile, readPaper, readTextPages, sortMarks } from '../paper-pages.js';
+import { cutQuestions, cutSolutions, drawAll, drawStrips, freePages, kindOf, linesUnder, lookCloser, partsOf, proofInside, readBox, readKeyFile, readPaper, readTextPages, rowsOfPaper, sortMarks } from '../paper-pages.js';
 import { areCollected, areMixed, collectedParts, isCutShort, lostNumbers, partByWords, planParts, wholeParts } from '../paper-parts.js';
 import { withPicture } from '../pictures.js';
 import { askedPicture } from '../question.js';
@@ -36,7 +37,6 @@ import { guessSubject } from '../subject-guess.js';
 import { keepGoing } from '../keep-going.js';
 import * as unfinished from '../unfinished.js';
 import { guessTopic } from '../topic-guess.js';
-
 
 const BAD_PHOTO = 'Không đọc được ảnh này. Hãy thử ảnh JPG hoặc PNG.';
 const SHARED = '/__nhan/';     // where the service worker leaves files shared from another app
@@ -78,6 +78,7 @@ export async function importView(root, params, refresh, toBook = null) {
   let parts = Object.fromEntries(PART_ORDER.map((p) => [p, { ...SUBJECTS[subject].parts[p], ...(saved && { count: saved.questions.filter((q) => q.part === p).length }) }]));
   let pages = [];
   let marks = [];
+  let rows = saved && rowsAgain(saved.questions);        // of an exam whose parts come back, see key-rows.js
   let text = [];                  // text of the paper itself
   let rest = null;                // where the key begins in the exam file: see readPaper, with lines: its text, files: what it is read from
   let ownMarks = null;            // the options marked in the exam itself
@@ -186,6 +187,8 @@ export async function importView(root, params, refresh, toBook = null) {
       // The id stays, scores and mistakes point to it. So does what the solved exams of the store explain.
       const old = saved?.questions[i];
       if (old) Object.assign(base, { id: old.id, explain: old.explain, hard: old.hard, origin: old.origin });
+      const printed = printedIn(rows, slot.part, Number(slot.name.split('-')[1]));
+      if (printed) base.printed = printed;
       if (piece.ownImage) base.ownImage = true;
       if (!piece.hand && (!piece.guess || !old?.guessed || old.byWords)) base.byWords = true;
       const solution = (!slot.done && keyPictureOf(slot, i)) || (form.solutions.checked && solutionOf(slot, i)) || (isUnsure(slot) && keyPictureOf(slot, i));
@@ -325,6 +328,7 @@ export async function importView(root, params, refresh, toBook = null) {
     else if (!shape) parts = partsOf(pages, marks, official, printed, isPicture, isSchool(subject));
     else if (wholeOf(shape)) parts = wholeParts(questionMarks(), official, wholeOf(shape));
     else parts = Object.fromEntries(PART_ORDER.map((p) => [p, { ...official[p], count: shape[p] }]));
+    rows = isCollected ? null : rowsOfPaper(pages, marks, parts);
     root.querySelectorAll('[data-shape]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.shape === (shape ? wholeOf(shape) : ''))));
   }
 
@@ -410,12 +414,12 @@ export async function importView(root, params, refresh, toBook = null) {
   }
 
   // Puts what was read into the answer sheet. Answers that are not in it stay as they are.
-  // key: { text, marked, by } from a file or a photo, or { typed } from the paste box. own: read from the exam itself, only the message differs.
+  // key: { text, marked, by, rows } from a file or a photo, or { typed } from the paste box. own: read from the exam itself, only the message differs.
   // Returns what was read; isUseful: it held answers, or the code of the paper is still to be chosen.
   function takeAnswers(key, own = false) {
     lastKey = key;
     if (key.typed !== undefined) typedKey = key;
-    const result = key.typed !== undefined ? readTyped(key.typed, parts, code) : own && isCollected ? findAlone(key.text) : findAnswers(key.text, parts, code, !own);
+    const result = key.typed !== undefined ? readTyped(key.typed, parts, code, rows) : own && isCollected ? findAlone(key.text) : findAnswers(key.text, parts, code, !own, key.rows || rows);
     const taken = new Set();
     PART_ORDER.forEach((part) => {
       const list = [...result[part]];
@@ -491,7 +495,7 @@ export async function importView(root, params, refresh, toBook = null) {
   function weighSeen(read, all, own) {
     if (all.by !== 'file' || !all.text.some((l) => l.isSeen || l.own)) return;
     const lines = all.text.map(withoutSeen);
-    const sure = own && isCollected ? findAlone(lines, lines.slice(0, text.length)) : findAnswers(lines, parts, code, !own);
+    const sure = own && isCollected ? findAlone(lines, lines.slice(0, text.length)) : findAnswers(lines, parts, code, !own, all.rows || rows);
     slots().forEach(({ name, part }) => {
       const n = Number(name.split('-')[1]);
       const told = sure[part][n - 1] ?? all.marked?.[part]?.[n - 1] ?? null;
@@ -510,7 +514,7 @@ export async function importView(root, params, refresh, toBook = null) {
     const by = isPicture ? 'photo' : 'file';
     let key = null;
     if (rest) {
-      try { key = await readKeyFile(rest.files, parts, (n, total) => say(status, `${label}Đang đọc đáp án trong ${by === 'photo' ? 'ảnh' : 'file'}, trang ${n}/${total}…`), marks.length ? { pages, marks } : null, null, rest, job.key ? null : job.keySeen); } catch (error) { console.error(error); }
+      try { key = await readKeyFile(rest.files, parts, (n, total, isLater) => say(status, `${label}${isLater ? 'Đang cắt ảnh lời giải' : `Đang đọc đáp án trong ${by === 'photo' ? 'ảnh' : 'file'}`}, trang ${n}/${total}…`), marks.length ? { pages, marks, rows } : null, null, rest, job.key ? null : job.keySeen); } catch (error) { console.error(error); }
       if (gone) { key?.close(); return 0; }
       if (key && !job.key) job.keyPages = key.numbers;
     }
@@ -540,7 +544,7 @@ export async function importView(root, params, refresh, toBook = null) {
   // The paper of a saved exam, or null when its file is not here any more.
   async function paperOfSaved() {
     const from = await originalOf(saved.id);
-    try { return from && await paperAgain(from, saved); } catch (error) { console.warn('Exam not opened again:', error); return null; }
+    try { return from && !from.isPicked && await paperAgain(from, saved); } catch (error) { console.warn('Exam not opened again:', error); return null; }
   }
 
   // files: one document, or photos that are already cropped. Gives what openOwn gives.
@@ -549,10 +553,11 @@ export async function importView(root, params, refresh, toBook = null) {
     if (isPhoto) showKeyPhotos(files);
     const mine = ofKey();
     let paper = null;
-    const sheet = saved ? async () => { paper = await paperOfSaved(); return paper; } : pages.length && marks.length ? { pages, marks } : null;
+    const sheet = saved ? { rows, open: async () => { paper = await paperOfSaved(); return paper; } } : pages.length && marks.length ? { pages, marks, rows } : null;
     let key;
-    try { key = await readKeyFile(isPhoto ? files : files[0], parts, (n, total) => say(status, `Đang đọc đáp án, trang ${n}/${total}…`), sheet, code?.startsWith('#') ? Number(code.slice(1)) : mine.number || null, null, mine.keySeen); } finally { if (paper) freePages(paper.pages); }
+    try { key = await readKeyFile(isPhoto ? files : files[0], parts, (n, total, isLater) => say(status, `Đang ${isLater ? 'cắt ảnh lời giải' : 'đọc đáp án'}, trang ${n}/${total}…`), sheet, code?.startsWith('#') ? Number(code.slice(1)) : mine.number || null, null, mine.keySeen); } finally { if (paper) freePages(paper.pages); }
     if (gone) { key.close(); return 0; }
+    if (saved) rows ||= key.rows;
     mine.keyPages = key.numbers;
     const all = { ...key, by: key.isPicture ? 'photo' : 'file' };
     const read = takeAnswers(all);

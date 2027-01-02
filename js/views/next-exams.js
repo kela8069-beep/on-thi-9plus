@@ -33,8 +33,8 @@ function reason({ next: { rate }, last, wanted, isFinal, isNew, weak, hasHarder 
 }
 
 // data: { packs, attempts, cards, off, stars, levels, today, target, examDate, subjects, open, store }. attempts, cards, off: see off.js. open: ids of the exams being done. store: the list of the exam store as it was last seen.
-// Resolves once the newest list was looked at.
-export async function nextExams(box, data) {
+// Gives what starts them, for the plan of the day: exam(subject, button) the exam of a subject, practise(subject, topic, count, level) a set of questions.
+export function nextExams(box, data) {
   const { attempts, cards, off, stars, levels, today, subjects } = data;
   let { packs, store } = data;
   let isLooking = !store.length;      // on a new device nothing is known about the store until its list arrives
@@ -72,7 +72,7 @@ export async function nextExams(box, data) {
     const { next } = at(subject);
     const rank = rankFor(subject, { attempts, cards, stars, levels, today });
     const id = await startPractice(countedPacks(packs.filter((p) => !p.sample && p.id !== next?.id), off), { subject, topic }, count, { levels, rank, near });
-    if (id) location.hash = runPage(id);
+    if (id) location.hash = runPage(id); else toast('Không còn câu phù hợp để luyện.', true);
   }
 
   const go = {
@@ -108,10 +108,14 @@ export async function nextExams(box, data) {
     if (button) go[button.dataset.do](at(button.closest('li').dataset.subject), button);
   });
 
-  let newest = store;
-  try { newest = await storeList(); } catch (error) { console.warn('The exam store was not read:', error.message); }
-  if (!isLooking && JSON.stringify(newest) === JSON.stringify(store)) return;
-  store = newest;       // the page may not be on screen yet, so this does not ask whether it is
-  isLooking = false;
-  draw();
+  async function look() {
+    let newest = store;
+    try { newest = await storeList(); } catch (error) { console.warn('The exam store was not read:', error.message); }
+    if (!isLooking && JSON.stringify(newest) === JSON.stringify(store)) return;
+    store = newest;       // the page may not be on screen yet, so this does not ask whether it is
+    isLooking = false;
+    draw();
+  }
+  look();
+  return { practise, async exam(subject, button) { if (at(subject)?.next) await go.exam(at(subject), button); else toast(`Chưa có đề ${SUBJECTS[subject].name} mới để làm.`, true); } };
 }

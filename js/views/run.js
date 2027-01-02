@@ -1,13 +1,17 @@
 import * as db from '../db.js';
+import { localDate } from '../dates.js';
+import { effortOf, pointsIn, sumPoints } from '../effort.js';
+import { coin, gainLine, win } from '../effort-view.js';
 import { PARTS, SUBJECTS, topicName } from '../exam-format.js';
+import { getGone } from '../gone.js';
 import { ask, esc, toast, typeset } from '../html.js';
 import { hasNote } from '../card.js';
 import { noteAbove } from '../note-field.js';
 import { answerInputs, answerReview, keyPicture, pointsText, questionBody, readAnswer } from '../question.js';
-import { LEVELS, keyOf, levelOf, showTime } from '../level.js';
+import { LEVELS, expectedMs, getLevels, keyOf, levelOf, ownLevel, showTime } from '../level.js';
 import { cross, tick } from '../effects.js';
 import { fixQuestion } from '../fix-question.js';
-import { followOff, getOff, offNote } from '../off.js';
+import { countedWork, followOff, getOff, offNote } from '../off.js';
 import { withPicture } from '../pictures.js';
 import { catchUp, dropRun, followOpenRuns, openRun, saveRun, savedRun, whereDone } from '../open-runs.js';
 import { countOn, openClock, stopwatch } from '../run-clock.js';
@@ -33,7 +37,11 @@ export async function runView(root, params) {
   const [stars, off] = await Promise.all([getStars(), getOff()]);
   const isExam = run.kind === 'exam';
   // In practice the notes from the last time stand above the question. An exam is a test, so there they stay away.
-  const noted = new Map(isExam ? [] : (await db.all('cards')).filter(hasNote).map((c) => [c.id, c]));
+  const cards = isExam ? [] : await db.all('cards');
+  const noted = new Map(cards.filter(hasNote).map((c) => [c.id, c]));
+  // In practice every checked question shows at once what it brings for the effort score. In an exam that would tell whether it was right.
+  const levels = await getLevels();
+  const effort = isExam || run.sample ? null : effortOf({ attempts: countedWork(await db.all('attempts'), off), cards: [...cards, ...await getGone(cards)], stars, levels });
   const timed = !!run.minutes;
   openClock(run);
   const low = Math.min(5, (run.minutes || 90) / 5) * 60000;     // when the clock turns red
@@ -90,6 +98,16 @@ export async function runView(root, params) {
   // Questions left out of the score need no answer.
   const unfinished = () => run.items.filter((i) => !isOff(i) && !isComplete(i.question, i.answer)).length;
   const finished = () => 1 - unfinished() / run.items.length;
+  // The points of every checked question, counted in the order of the set as on the page with the result.
+  function gains() {
+    const done = effort ? run.items.filter((i) => i.checked && !isOff(i)) : [];
+    const points = done.length ? effort.preview(done.map(({ question: q, packId, answer, ms, subject = run.subject }) => {
+      const key = keyOf(packId, q.id);
+      const { points: got, max } = scoreQuestion(subject, q, answer);
+      return { key, subject, topic: subject === run.subject ? q.topic : null, part: q.part, level: ownLevel(q), on: localDate(), share: got / max, ms, expectedMs: expectedMs(subject, q, levels[key]), isSkipped: isBlank(q, answer) };
+    })) : [];
+    return new Map(done.map((item, i) => [item, points[i]]));
+  }
   const isRight = (i) => i.checked && scoreQuestion(i.subject || run.subject, i.question, i.answer).correct;
   // Right answers in a row, ending at the question on screen.
   function inARow() {
@@ -106,8 +124,10 @@ export async function runView(root, params) {
     const last = run.pos === run.items.length - 1;
     const result = item.checked ? scoreQuestion(item.subject || run.subject, q, item.answer) : null;
     const row = result?.correct ? inARow() : 0;
+    const won = gains();
+    const total = pointsIn(sumPoints([...won.values()]));
     root.innerHTML = `<main class="run">
-      <div class="runbar" style="--done:${finished()}"><div><strong>${SUBJECTS[run.subject].name}</strong> <span>${esc(run.title)}</span></div>
+      <div class="runbar" style="--done:${finished()}"><div><strong>${SUBJECTS[run.subject].name}</strong> <span>${esc(run.title)}</span></div>${total ? coin(total) : ''}
         ${timed ? `<time id="clock" role="timer">${clock(run.left)}</time>` : ''}
         <button class="btn" id="submit">${isExam ? 'Nộp bài' : 'Kết thúc'}</button></div>
       <div class="desk">
@@ -116,7 +136,7 @@ export async function runView(root, params) {
           ${isOff(item) ? offNote(keyIn(item)) : q.unsolved ? '<p class="note">Câu này chưa có đáp án. App lưu bài làm và chưa tính điểm, khi bạn điền đáp án cho đề thì app chấm.</p>' : ''}
           ${noteAbove(noted.get(keyIn(item)))}${questionBody(q, keyIn(item))}
           <form id="answer">${item.checked
-            ? `<p class="verdict ${result.correct ? 'right' : 'wrong'}">${result.correct ? tick(how === 'checked') : cross(how === 'checked')}<span>${result.correct ? 'Đúng' : 'Chưa đúng'}, ${pointsText(result.points, result.max)}, làm trong ${showTime(item.ms || 0)}${row >= 3 ? `<small>${row} câu đúng liên tiếp</small>` : ''}</span></p>${answerReview(q, item.answer)}`
+            ? `<p class="verdict ${result.correct ? 'right' : 'wrong'}">${result.correct ? tick(how === 'checked') : cross(how === 'checked')}<span>${result.correct ? 'Đúng' : 'Chưa đúng'}, ${pointsText(result.points, result.max)}, làm trong ${showTime(item.ms || 0)}${row >= 3 ? `<small>${row} câu đúng liên tiếp</small>` : ''}</span></p>${gainLine(won.get(item))}${answerReview(q, item.answer)}`
             : answerInputs(q, item.answer)}
             <div class="marks"><label class="check"><input type="checkbox" id="unsure"${item.unsure ? ' checked' : ''}><span>${q.unsolved ? 'Chưa chắc, có đáp án thì đưa vào sổ lỗi sai' : 'Chưa chắc, đưa vào sổ lỗi sai'}</span></label>${starButton(keyIn(item), stars.has(keyIn(item)), 'Câu khó')}</div>
           </form>
@@ -131,6 +151,7 @@ export async function runView(root, params) {
         }).join('')}</nav>
       </div></main>`;
     typeset(root);
+    if (how === 'checked') win(root.querySelector('.gain'));
 
     const form = root.querySelector('#answer');
     const change = (values) => Object.assign(item, values, { at: Math.max(Date.now(), (item.at || 0) + 1) });

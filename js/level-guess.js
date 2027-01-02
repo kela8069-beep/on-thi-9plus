@@ -1,6 +1,8 @@
 // How hard a question is, from what it asks: to know something, to understand it, or to work something out in one step or in several.
 // Where it stands in the paper says nothing about that, so the place only counts for a picture without words. The user can change every guess.
 import { isSchool, SUBJECTS } from './exam-format.js';
+import { choiceBiology, shortBiology, statementBiology } from './level-biology.js';
+import { choiceMaths, shortMaths, statementMaths } from './level-maths.js';
 
 const NUMBER = '\\d+(?:[.,]\\d+)*';
 const UNIT = '[kmµμ]?g|gam|tấn|tạ|[md]?l|lít|[cdkmnµμ]?m[23]?|ha|phút|giây|giờ|ngày|năm|[km]?j|k?cal|[km]?wh?|[kmµμ]?v|vôn|volt|m?ah?|atm|bar|mmhg|đồng|nghìn|triệu|tỉ|tỷ';
@@ -27,19 +29,15 @@ function cut(words, letters) {
 }
 // Formulas are often set in letters of their own, and "hoá" is the same as "hóa".
 const TONES = { oá: 'óa', oà: 'òa', oả: 'ỏa', oã: 'õa', oạ: 'ọa' };
-const plain = (text) => text.normalize('NFKC').toLowerCase().replace(/o[áàảãạ](?!\p{L})/gu, (s) => TONES[s]).replace(/\s+/g, ' ').replace(/^\s*câu\s*\d+\s*[.:)]?\s*/, '').trim();
+// The number of the question, its points and a note on where it comes from are no part of it.
+const plain = (text) => text.normalize('NFKC').toLowerCase().replace(/o[áàảãạ](?!\p{L})/gu, (s) => TONES[s]).replace(/\s+/g, ' ')
+  .replace(/^\s*câu\s*\d+\s*[.:)]?\s*/, '').replace(/^\(\d[.,]?\d* điểm\)\s*[.:]?\s*/, '').replace(/^\[[^\]]{4,160}\]\s*/, '').trim();
 
 // What makes a calculation longer, and what one is about
 const CHAIN = /hiệu suất|hao hụt|hao phí|hỗn hợp|chuẩn độ|còn dư|lượng dư|tạp chất|công suất|khối lượng riêng|tối (đa|thiểu)|ít nhất|biết rằng|giả sử|giả thiết/;
 const RESULT = /khối lượng|thể tích|nồng độ|hiệu suất|phần trăm|hàm lượng|số mol|năng lượng|nhiệt lượng|công suất|thời gian|điện lượng|độ tan|giá trị|thu được|tạo ra|sinh ra|tiêu thụ|sản xuất|điều chế|chi phí|tốc độ|vận tốc|quãng đường|lực|cường độ|điện áp|hiệu điện thế|sức điện động|enthalpy|cần/;
 const VALUE = /giá trị (của )?\S+ (là|bằng)/;
 const SHARE = /(phần trăm|%|thành phần)[^.;]{0,40}(nguyên tố|của [a-z]+ trong|trong phân tử)/;     // from the formula alone
-// What takes several steps in a subject, whatever its numbers
-const LONG = {
-  toan: /sao cho|khi và chỉ khi|tham số|giá trị nguyên|(lớn|nhỏ|ngắn|dài|nhanh|cao|thấp|ít|nhiều) nhất|tối (đa|thiểu|ưu)|diện tích|thể tích|góc (giữa|nhị diện|\S+ bằng)|côsin|cosin|quãng đường|biết (rằng|người|viên)/,
-  sinh: /xác suất|hoán vị|tần số|tỉ lệ (kiểu|giao tử|cây|cá thể|con|đực|cái)|chiếm (tỉ lệ|\d)|thế hệ|phả hệ/,
-};
-const BEST = /(lớn|nhỏ|ngắn|dài|nhanh|cao|thấp|ít|nhiều) nhất|tối (đa|thiểu|ưu)/;
 
 // What needs more than knowing: a reason, a comparison, something to look up in the text or the picture
 const REASON = /(^|[ (,.])(vì|do|nên|nếu|khi đó|chứng tỏ|suy ra|giải thích|hơn|càng|kém|tăng|giảm|không đổi|lần lượt)(?=[ ,.;:)]|$)/;
@@ -50,9 +48,7 @@ const COUNTS = /bao nhiêu (chất|phát biểu|nhận định|phản ứng|trư
 // To count, match or put in order, with no result to round. Long lists are the harder ones.
 const isCounting = (text) => COUNTS.test(text.slice(-320)) && !/làm tròn/.test(text);
 const isLongList = (text) => text.length > 600 || (text.length > 310 && (text.match(/\([a-h1-9]\)/g)?.length || 0) > 4);
-// Maths is nearly all calculation, so there it is what is calculated that tells the levels apart.
-const EASY_MATHS = /đạo hàm|[fy] ?['’′]|tiệm cận|cỡ mẫu|tọa độ|vectơ|độ dài|tập xác định|khoảng biến thiên|số hạng|nguyên hàm/;
-const ROUTINE = /giá trị (lớn|nhỏ) nhất của (hàm|[fy])|khoảng cách|xác suất|góc|bán kính|giá trị (của )?(biểu thức|tích phân|\S+ bằng)|bao nhiêu|tổng|hiệu|độ lệch chuẩn|phương sai|tứ phân vị/;
+
 const NAMES = /là gì|được gọi là|có tên|tên gọi|kí hiệu|thuộc loại|công thức [^.?]*là$|(chất|dung dịch|kim loại|nguyên tố|hợp chất|loài) nào/;
 // In subjects of recall: to compare and to draw a lesson, to judge or to give a reason, to name
 const COMPARES = /bài học|điểm (chung|khác|giống|mới|tương đồng)|khác biệt|tương đồng|giống nhau|khác nhau|nhận xét|đánh giá/;
@@ -64,15 +60,11 @@ const askedIn = (text) => text.split(/[.?!] /).filter((s) => s.replace(/[^\p{L}]
 const workIn = (subject, text) => quantities(subject, text) + (CHAIN.test(text) ? 1 : 0) - (subject === 'ly' ? 2 : 0);
 
 function levelOfStatement(subject, text, about) {
+  if (subject === 'toan') return statementMaths(text, about);
+  if (subject === 'sinh') return statementBiology(text, about);
   const own = quantities(subject, text);
-  if (subject === 'toan') {
-    const isRoutine = ROUTINE.test(text) && text.length < 130;
-    if (LONG.toan.test(text) && !(isRoutine && /nhất của/.test(text))) return text.length > 200 ? 4 : 3;
-    return !isRoutine && text.length < 90 && (EASY_MATHS.test(text) || text.replace(/[^\p{L}]/gu, '').length < 12) ? 1 : ROUTINE.test(text) && !isRoutine ? 3 : 2;
-  }
   if (isSchool(subject)) return own > 1 && RESULT.test(text) ? 3 : COMPARES.test(text) || REASON.test(text) || own || text.length > 170 ? 2 : 1;
   if (own >= 6) return 4;
-  if (LONG[subject]?.test(text)) return text.length > 200 ? 4 : 3;
   if (((own && RESULT.test(text)) || VALUE.test(text)) && (own > 1 || (!SHARE.test(text) && quantities(subject, about) >= 3))) return own > 3 && CHAIN.test(text) && text.length > 260 ? 4 : 3;
   return own || VALUE.test(text) || REASON.test(text) || LOOK.test(text) || UNKNOWN.test(text) || text.length > 150 ? 2 : 1;
 }
@@ -80,8 +72,8 @@ function levelOfStatement(subject, text, about) {
 function levelOfChoice(subject, words) {
   const { before, pieces } = cut(words, 'ABCD') || { before: words, pieces: [] };
   const text = plain(before);
-  if (LONG[subject]?.test(text)) return text.length > 300 ? 3 : 2;
-  if (subject === 'toan') return ROUTINE.test(text) || text.length > 260 ? 2 : 1;
+  if (subject === 'toan') return choiceMaths(text);
+  if (subject === 'sinh') return choiceBiology(text);
   if (isSchool(subject)) return COMPARES.test(text) ? 3 : JUDGES_AT_SCHOOL.test(text) || text.length > 260 ? 2 : 1;
   if (isCounting(text)) return text.length > 700 ? 3 : 2;
   const work = workIn(subject, text) + (text.length > 400 ? 1 : 0);
@@ -93,8 +85,8 @@ function levelOfChoice(subject, words) {
 
 function levelOfShort(subject, words) {
   const text = plain(words);
-  if (subject === 'toan') return (BEST.test(text) && text.length > 330) || text.length > 550 ? 4 : text.length < 130 ? 2 : 3;
-  if (LONG[subject]?.test(text)) return text.length > 350 ? 4 : 3;
+  if (subject === 'toan') return shortMaths(text);
+  if (subject === 'sinh') return shortBiology(text);
   if (isCounting(text)) return isLongList(text) ? 3 : 2;
   const work = workIn(subject, text);
   return work >= 7 ? 4 : work >= 3 ? 3 : 2;

@@ -32,7 +32,7 @@ export function moveWork(pack, from, { attempts, cards }, now = Date.now()) {
     const all = [...a.answers, ...(a.waiting || [])];
     if (all.length && all.every(isHere)) {
       const answers = a.answers.map(moveAnswer);
-      const exam = a.packId ? { full: isFullExam(to, pack.questions), ...(a.standard && { standard: minutesFor(to, pack.questions) }) } : {};
+      const exam = a.packId && !a.untimed ? { full: isFullExam(to, pack.questions), ...(a.standard && { standard: minutesFor(to, pack.questions) }) } : {};
       return { ...a, subject: to, ...exam, answers, score: sum(answers, 'points'), max: sum(answers, 'max'), ...(a.waiting && { waiting: a.waiting.map((w) => ({ ...w, topic: topicOf(w) })) }), updatedAt: now };
     }
     // A mixed practice keeps its score, but these questions say nothing about the topics of its subject.

@@ -5,10 +5,13 @@ import { SUBJECTS, subjectNames } from '../exam-format.js';
 import { getGone } from '../gone.js';
 import { num, pageHead, signed } from '../html.js';
 import { countUp } from '../effects.js';
+import { effortOf } from '../effort.js';
+import { coin } from '../effort-view.js';
 import { lineChart } from '../line-chart.js';
 import { getLevels } from '../level.js';
 import { countedCards, countedWork, getOff } from '../off.js';
 import { scoreDays, streakOf, studyDays, totalNow, workDays } from '../progress.js';
+import { getStars } from '../star.js';
 import { bindTips } from '../small-charts.js';
 import { levelPanel, mistakesPanel, pacePanel } from './progress-charts.js';
 
@@ -18,7 +21,7 @@ const ROWS = 30;
 
 export async function progress(root) {
   const today = localDate();
-  const [saved, cards, target, off, levels] = await Promise.all([db.all('attempts'), db.all('cards'), db.getSetting('target'), getOff(), getLevels()]);
+  const [saved, cards, target, off, levels, stars] = await Promise.all([db.all('attempts'), db.all('cards'), db.getSetting('target'), getOff(), getLevels(), getStars()]);
   const attempts = countedWork(saved, off);
   const subjects = mainIds();
   const outOf = subjects.length * 10;
@@ -26,6 +29,7 @@ export async function progress(root) {
   const now = totalNow(days, today, subjects);
   const worked = [...cards, ...await getGone(cards)];
   const work = workDays(attempts, worked);
+  const effort = effortOf({ attempts, cards: worked, stars, levels }).days;
   const streak = streakOf(studyDays(attempts, worked), today);
   const goal = target * subjects.length;
   const totals = days.filter((d) => d.total !== null);
@@ -43,8 +47,8 @@ export async function progress(root) {
     ${mistakesPanel(countedCards(cards, off), subjects)}
     ${days.length ? `<section class="panel"><h2>Điểm theo ngày</h2><div class="scroll"><table class="parts days"><thead><tr><th>Ngày</th>${subjects.map((s) => `<th>${SUBJECTS[s].name}</th>`).join('')}<th>Tổng</th><th>Thay đổi</th></tr></thead>
       <tbody>${days.slice(-ROWS).reverse().map((d) => `<tr><td>${rowDate(d.on)}</td>${subjects.map((s) => `<td>${d.scores[s] === null ? '' : num(d.scores[s])}</td>`).join('')}<td><b>${d.total === null ? '' : num(d.total)}</b></td><td>${d.change === null ? '' : signed(d.change)}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
-    <section class="panel"><h2>Việc đã làm mỗi ngày</h2>${work.length ? `<p class="hint">${streak ? `Đã học ${streak} ngày liên tiếp. ` : ''}Ở trang Hôm nay, ô càng sáng là ngày đó làm càng nhiều câu.</p><div class="scroll"><table class="parts days"><thead><tr><th>Ngày</th><th>Câu đã làm</th><th>Đạt</th><th>Câu sai ôn lại</th></tr></thead>
-      <tbody>${work.slice(0, ROWS).map((d) => `<tr><td>${d.on === today ? 'Hôm nay' : rowDate(d.on)}</td><td>${d.questions || ''}</td><td>${d.rate === null ? '' : `${d.rate}%`}</td><td>${d.reviews ? `${d.right}/${d.reviews} đúng` : ''}</td></tr>`).join('')}</tbody></table></div>`
+    <section class="panel"><h2>Việc đã làm mỗi ngày</h2>${work.length ? `<p class="hint">${streak ? `Đã học ${streak} ngày liên tiếp. ` : ''}Ở trang Hôm nay, ô càng sáng là ngày đó làm càng nhiều câu. Cột Ôn lại là số câu sai đã làm lại đúng. Hiệu quả trên thang 1000, gồm số câu và chất lượng của các câu đó.</p><div class="scroll"><table class="parts days"><thead><tr><th>Ngày</th><th>Số câu</th><th>Đạt</th><th>Ôn lại</th><th>Hiệu quả</th></tr></thead>
+      <tbody>${work.slice(0, ROWS).map((d) => `<tr><td>${d.on === today ? 'Hôm nay' : rowDate(d.on)}</td><td>${d.questions || ''}</td><td>${d.rate === null ? '' : `${d.rate}%`}</td><td>${d.reviews ? `${d.right}/${d.reviews}` : ''}</td><td>${effort.has(d.on) ? coin(effort.get(d.on).score) : ''}</td></tr>`).join('')}</tbody></table></div>`
       : '<p class="hint">Chưa có dữ liệu. Làm vài câu trong app thì ngày đó sẽ hiện ở đây.</p>'}</section></main>`;
 
   root.querySelectorAll('.plot').forEach(bindTips);

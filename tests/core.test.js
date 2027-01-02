@@ -16,7 +16,7 @@ import { cardFrom, hasReason, isWaiting, lotsOf, wrongAnswers, wrongOf } from '.
 import { asCards, goneFrom, isGone } from '../js/gone.js';
 import { planSync } from '../js/sync-plan.js';
 import { blobSha } from '../js/git-hub.js';
-import { byMonth, examScores, pickRows, withTries } from '../js/history.js';
+import { byMonth, examScores, isOfExam, pickRows, withTries } from '../js/history.js';
 import { moveFrame } from '../js/crop.js';
 import { pageOrder } from '../js/page-order.js';
 import { isKeyName, subjectIn, titleOf } from '../js/paper-files.js';
@@ -25,6 +25,8 @@ import { findHeads, withHeads } from '../js/question-lines.js';
 import { addSeen, boxLine, isPoorText, turnBoxes, unreadBoxes, withoutSeen } from '../js/closer-look.js';
 import { fixStart, tidyKey } from '../js/photo-text.js';
 import { findAnswers, findInEach, paperCode, readTyped, textLines } from '../js/answer-reader.js';
+import { straighten, tableLines } from '../js/key-columns.js';
+import { examRows, matchRows, printedIn, rowsAgain, rowsOf } from '../js/key-rows.js';
 import { answerIn, kindByAnswer } from '../js/key-solutions.js';
 import { guessLevel, guessLevelAlone } from '../js/level-guess.js';
 import { SHOW, readChoices, readShorts, readTrueFalse, showTrueFalse } from '../js/answer-key.js';
@@ -53,6 +55,9 @@ import { toMathML } from '../js/word-math.js';
 import { cutSolutions, gapAbove, kindOf, linesOf, readKeyFile, readPaper } from '../js/paper-pages.js';
 import { takeMarkedOptions } from '../js/marked-options.js';
 import { rankFor, troubleOf } from '../js/rank.js';
+import { POINTS, effortOf, gradeOf, judge, pointsIn, sumPoints } from '../js/effort.js';
+import { dayPlan, needAfter } from '../js/day-plan.js';
+import { originalPage } from '../js/file-pages.js';
 import { averageScore, lossesByLevel, lossesByTopic } from '../js/stats.js';
 import { nextLevel, strengthOf, suggest } from '../js/suggest.js';
 import { biggestLosses, changeOf, lastScores, mistakesOf, paceOf, shareByLevel, workBySubject } from '../js/insights.js';
@@ -564,6 +569,43 @@ is('streak of study days', (() => { const d = studyDays([{ on: '2027-01-01', kin
   const two = fitParts([...row(1, 12, 0), ...row(1, 3, 1)], [...mc(12), ...sh(3)], parts);
   is('PHẦN II without true/false questions', [partOfHeading(1, two), partOfHeading(1, parts), partOfHeading(0, wholeParts(row(1, 10), parts, 'short'))], [2, 1, 2]);
   is('key of a paper with one kind', [key(`ĐÁP ÁN\n${Array.from({ length: 40 }, (_, i) => `${i + 1}.${'ABCD'[i % 4]}`).join(' ')}`, wholeParts(row(1, 40), parts, 'choice')).choice.filter(Boolean).length, key('ĐÁP ÁN\n1. 45  2. 30  3. 0,5', wholeParts(row(1, 3), parts, 'short')).short, key('PHẦN II\nCâu 1: 45; Câu 2: 7', two).short], [40, ['45', '30', '0,5'], ['45', '7', null]]);
+  // A collection: the numbers start again under every heading, a note behind each question says where it is from, and there are more than three parts.
+  const note = (code, n) => `[Sở GD&ĐT Hà Nội, HKI 2026–2027, mã đề ${code}, Phần II, Câu ${n}]`;
+  is('the code in a note is not the code of the paper', [paperCode(textLines(`TỔNG HỢP\nCâu 1. ${note(1206, 1)} Cho hàm số`)), paperCode(textLines(`Mã đề 101\nCâu 1. ${note(1206, 1)} Cho hàm số`))], [null, '101']);
+  const noChoice = fitParts([...row(1, 2, 0), ...row(1, 3, 1)], [...tf(2), ...sh(3)], parts);
+  const solved = (n, code, ...rest) => [`Câu ${n}. ${note(code, n)} Cho bài toán thứ ${'một hai ba'.split(' ')[n - 1]} có số liệu như sau.`, 'LỜI GIẢI', ...rest];
+  const told = key(['LỜI GIẢI CHI TIẾT', 'PHẦN I. CÂU TRẮC NGHIỆM ĐÚNG SAI', ...solved(1, 1206, 'Đáp số: a) Đúng; b) Sai; c) Đúng; d) Đúng.'), ...solved(2, 101, 'Đáp số: a) Sai; b) Sai; c) Đúng; d) Đúng.'), 'PHẦN II. CÂU TRẢ LỜI NGẮN', ...solved(1, 103, 'Đáp số: 258.'), ...solved(2, 1206, 'Đáp số: 2,5.'), ...solved(3, 204, 'Đáp số: 10.')].join('\n'), noChoice);
+  is('solutions of questions from several papers', [Object.values(noChoice).map((p) => p.count), SHOW.truefalse(told.truefalse), told.short, [...told.doubts]], [[0, 2, 3], 'ĐSĐĐ SSĐĐ', ['258', '2,5', '10'], []]);
+  // Cells of a table, 100 apart. "" stays empty.
+  const ruled = (...list) => list.map((cells, i) => { const items = cells.map((str, k) => ({ x: k * 100, w: 60, h: 16, str })).filter((c) => c.str); return { text: cells.join(' ').replace(/\s+/g, ' ').trim(), y: 40 + i * 30, height: 16, isRow: true, items }; });
+  const sources = ruled(['Phần I', 'Nguồn', 'a)', 'b)', 'c)', 'd)', 'Phần II', 'Nguồn', 'Đáp số'], ['Câu 1', 'Hà Nội', 'Đúng', 'Sai', 'Đúng', 'Đúng', 'Câu 1', 'TP.HCM', '≈ 258'], ['Câu 2', 'Huế 2', 'Sai', 'Sai', 'Đúng', 'Đúng', 'Câu 2', 'Lào Cai', '2,5'], ['', '', '', '', '', '', 'Câu 3', 'Đà Nẵng', '10']);
+  const both = findAnswers(sources, noChoice, null, true);
+  is('two tables side by side with a column that is no answer', [SHOW.truefalse(both.truefalse), both.short, tableLines(sources).size], ['ĐSĐĐ SSĐĐ', ['258', '2,5', '10'], 4]);
+  is('such tables are written one below the other', straighten(sources).map((l) => l.text), ['Phần I a) b) c) d)', 'Câu 1: Đúng Sai Đúng Đúng', 'Câu 2: Sai Sai Đúng Đúng', 'Phần II Đáp số', 'Câu 1: ≈ 258', 'Câu 2: 2,5', 'Câu 3: 10']);
+  const plainTable = ruled(['Câu', '1', '2', '3'], ['Đáp án', 'A', 'B', 'C']);
+  is('other tables stay as they are', [straighten(plainTable), tableLines(plainTable).size], [plainTable, 0]);
+  // "PHẦN IV" has questions of both kinds again.
+  const gatheredMarks = [[1, 0], [2, 0], [1, 1], [2, 1], [3, 1], [1, 3], [2, 3]].map(([n, section], i) => ({ n, section, part: section ? 2 : 1, ...(i > 4 && { isFixed: false }) }));
+  const words = ['Xét hàm số bậc ba có đồ thị đi qua gốc', 'Xét vật chuyển động thẳng theo thời gian', 'Tính thể tích lớn nhất của khối hộp đã cho', 'Tính quãng đường ngắn nhất của con kiến', 'Tính số sản phẩm để lãi lớn nhất', 'Xét kho lạnh dạng hình hộp chữ nhật này', 'Tính chi phí nhỏ nhất để làm cái bể'];
+  const kinds4 = ['truefalse', 'truefalse', 'short', 'short', 'short', 'truefalse', 'short'];
+  const four = fitParts(gatheredMarks, kinds4, parts);
+  const rows4 = examRows(gatheredMarks, four, words.map((w, i) => `Câu ${gatheredMarks[i].n}. ${w}`));
+  is('a fourth part', [Object.values(four).map((p) => p.count), rows4.map((r) => [...r.items.values()].map((q) => `${q.part}-${q.at}`).join(' '))], [[0, 3, 4], ['truefalse-1 truefalse-2', 'short-1 short-2 short-3', 'truefalse-3 short-4']]);
+  is('a usual paper has no rows', examRows([...row(1, 18, 0), ...row(1, 4, 1), ...row(1, 6, 2)].map((m) => ({ ...m, section: m.part })), parts, []), null);
+  const book4 = findAnswers(textLines('ĐÁP ÁN\nPHẦN I\nCâu 1: ĐSĐĐ\nCâu 2: SSĐĐ\nPHẦN II\nCâu 1: 258\nCâu 2: 2,5\nCâu 3: 10\nPHẦN III. TỰ LUẬN\nCâu 1: 99\nCâu 2: 98\nPHẦN IV\nCâu 1: ĐĐĐS\nCâu 2: 39,6'), four, null, true, rows4);
+  is('a key with a fourth part, without the essays', [SHOW.truefalse(book4.truefalse), book4.short, [...book4.doubts]], ['ĐSĐĐ SSĐĐ ĐĐĐS', ['258', '2,5', '10', '39,6'], []]);
+  // Saved without its file, the exam still knows which question stood under which heading.
+  const saved4 = checkPack({ format: 'on-thi-9plus/1', id: 'x', subject: 'toan', title: 'x', questions: ['truefalse', 'short'].flatMap((part) => Array.from({ length: four[part].count }, (_, i) => ({ id: `${part}-${i}`, part, topic: 'khac', stem: 'x', unsolved: true, statements: Array(4).fill({ text: 'x' }), printed: printedIn(rows4, part, i + 1) }))) }).pack.questions;
+  const rowsSaved = rowsAgain(saved4);
+  is('a saved exam knows its rows', rowsSaved.map((r) => [r.section, [...r.items].map(([n, q]) => `${n} ${q.part}-${q.at}`).join(', ')]), rows4.map((r) => [r.section, [...r.items].map(([n, q]) => `${n} ${q.part}-${q.at}`).join(', ')]));
+  is('its key is read the same', findAnswers(textLines('ĐÁP ÁN\nPHẦN I\nCâu 1: ĐSĐĐ\nCâu 2: SSĐĐ\nPHẦN II\nCâu 1: 258\nCâu 2: 2,5\nCâu 3: 10\nPHẦN III. TỰ LUẬN\nCâu 1: 99\nPHẦN IV\nCâu 1: ĐĐĐS\nCâu 2: 39,6'), four, null, true, rowsSaved).short, ['258', '2,5', '10', '39,6']);
+  is('other exams have none', [rowsAgain([{ part: 'short' }]), printedIn(null, 'short', 1), checkPack({ format: 'on-thi-9plus/1', id: 'x', subject: 'toan', title: 'x', questions: [{ id: '1', part: 'short', topic: 'khac', stem: 'x', answer: '1', printed: { row: 'a', n: 1 } }] }).pack.questions[0].printed ?? null], [null, null, null]);
+  // What was only seen in the picture leaves an empty line behind when it is not to count.
+  const onPage = (t, i) => ({ ...(textLines(t)[0] || { text: '', items: [] }), sheet: 0, y: 30 * (i + 1), height: 20 });
+  is('an empty line under an answer', findAnswers(['PHẦN III. TRẢ LỜI NGẮN', 'Câu 1: 12', '', 'Câu 2: 7'].map(onPage), parts, null, true).short.slice(0, 2), ['12', '7']);
+  const again = rowsOf([{ n: 1, section: null, start: 'x' }, { n: 2, section: null, start: 'x' }, { n: 1, section: null, start: 'x' }]);
+  is('a row ends where the numbers start again', [again.map((r) => [...r.items.keys()]), matchRows(again, rows4)], [[[1, 2], [1]], [undefined, undefined]]);
+  is('the number of a part', ['PHẦN IV. CÂU PHÁT TRIỂN', 'PHẦN VI SINH VẬT', 'PHẦN VI. VẬN DỤNG', 'Phần vi sinh vật', 'PHẦN III. TỰ LUẬN'].map((t) => sectionOf(t)?.index ?? null), [3, null, 5, null, null]);
   is('missed line found again', [hit(19, 'Câu 2 Cho các phát biểu')?.n, hit(19, 'Mã đề 101 Câu 2. Cho')?.part, hit(27, 'Câu 6: Tính')?.n, hit(19, 'như ở câu 2.'), hit(19, 'Câu 21. Cho')], [2, 1, 6, null, null]);
 }
 
@@ -916,6 +958,107 @@ is('"phản ứng" is not pH', [guessTopic('hoa', 'Phản ứng của glucose v�
   is('left out: needs no answer before an exam can be done', [isSolved(packs[0]), isSolved(packs[0], new Set(['p/1'])), isSolved(packs[0], new Set(['p/2']))], [false, false, true]);
   is('stars and left out questions are settings of their own', [isFlagId('star/p/2'), isFlagId('off/p/2'), isFlagId('offer'), isFlagId(3), isFlag({ id: 'off/p/2', value: false }), isFlag({ id: 'off/p/2', value: 'x' }), isFlag(null)], [true, true, false, false, true, false, false]);
 }
+
+{ // The effort score of a day
+  const [before, day, later] = ['2027-01-09', '2027-01-10', '2027-01-11'];
+  let n = 0;
+  const said = (more = {}) => { const isRight = more.isRight ?? true; return { packId: 'p', questionId: `q${n += 1}`, topic: 'este', part: 'choice', level: 2, answer: 'A', points: isRight ? 0.25 : 0, max: 0.25, ...more }; };
+  const many = (count, more) => Array.from({ length: count }, (_, i) => said(typeof more === 'function' ? more(i) : more));
+  const set = (on, answers, more = {}) => ({ id: `set ${n += 1}`, kind: 'practice', subject: 'hoa', on, finishedAt: n, answers, ...more });
+  const worth = (attempts, more = {}) => effortOf({ attempts, cards: [], ...more }).ofWork(attempts.at(-1).id).map((p) => (p ? `${p.amount}+${p.value} ${p.signs.join()}`.trim() : '-'));
+  const total = (attempts, on = day, more = {}) => effortOf({ attempts, cards: [], ...more }).days.get(on)?.score ?? 0;
+  // The day before: so the type is not new any more, not often missed and not familiar
+  const seen = (topic = 'este') => set(before, [said({ topic, isRight: false }), ...many(3, { topic })]);
+  const { amount, easy, usual, strong, extra } = POINTS;
+  const brings = (value, signs = '') => `${amount}+${value} ${signs}`.trim();
+
+  is('effort: nothing done', [effortOf({ attempts: [], cards: [] }).days.size, judge(undefined)], [0, '']);
+  is('effort: a usual question, an easy one of a new type, one without level and topic', worth([seen(), set(day, [said(), said({ level: 1, topic: 'kl' }), said({ level: null, packId: null, questionId: null, topic: undefined })])]), [brings(usual), brings(strong, 'fresh'), brings(usual)]);
+  is('effort: easy ones of a known type', worth([seen(), set(day, [said({ level: 1 })])]), [brings(easy)]);
+  is('effort: a new type, a hard question and a missed type bring the same', [worth([set(day, [said()])]), worth([seen(), set(day, [said({ level: 3 })])]), worth([set(before, many(3, (i) => ({ isRight: i === 2 }))), set(day, [said()])])].flat(), ['fresh', 'hard', 'weak'].map((s) => brings(strong, s)));
+  is('effort: two reasons at once or 9+ bring a little more', worth([seen(), set(day, [said({ level: 4 }), said({ level: 3, topic: 'kl' })])]), [brings(strong + extra, 'hard'), brings(strong + extra, 'hard,fresh')]);
+  is('effort: a star and the level of the user make a question hard', [worth([seen(), set(day, [said({ questionId: 's' })])], { stars: new Set(['p/s']) }), worth([seen(), set(day, [said({ questionId: 's' })])], { levels: { 'p/s': 3 } }), worth([seen(), set(day, [said({ questionId: 's', level: 4 })])], { levels: { 'p/s': 1 } })].flat(), [brings(strong, 'hard'), brings(strong, 'hard'), brings(easy)]);
+  is('effort: wrong answers bring half, statements their share, empty ones nothing', worth([seen(), set(day, [said({ level: 3, isRight: false }), said({ part: 'truefalse', level: 3, points: 0.5, max: 1 }), said({ answer: null, isRight: false }), said({ answer: [null, null, null, null], points: 0 })])]), ['6+6 hard', '6+11 hard,fresh', '-', '-']);
+  is('effort: wrong answers without a look at the question bring nothing', worth([seen(), set(day, [said({ isRight: false, ms: 900, expectedMs: 60000 }), said({ isRight: false, ms: 4000, expectedMs: 60000 }), said({ ms: 900, expectedMs: 60000 }), said({ isRight: false, ms: 900, expectedMs: 9000 })])]), ['0+0 haste', '6+2', '6+4', '6+2']);
+  const again = worth([seen(), set(day, many(12, { level: 2 }))]);
+  is('effort: the same type over and over is worth less and less', [0, 1, 4, 11].map((i) => again[i]), ['6+4', '6+3 known', '4+2 known', '3+0 known']);
+  is('effort: a hard one is not familiar from easy ones', worth([seen(), set(day, [...many(8, { level: 1 }), said({ level: 3 })])]).at(-1), brings(strong, 'hard'));
+  is('effort: a mistake starts the row anew', worth([set(before, [...many(9), said({ isRight: false })]), set(day, [said()])]), [brings(usual)]);
+  const same = (isRight = true) => said({ questionId: 'same', isRight, level: 3 });
+  is('effort: the same question again', worth([seen(), set(before, [same()]), set(day, [same(), same(), same()])]), ['5+7 hard,again', '4+4 hard,again', '4+4 hard,again']);
+  is('effort: a question missed the last time is worth as much as a hard one', worth([set(before, [...many(9), said({ questionId: 'same', isRight: false })]), set(day, [said({ questionId: 'same' })])]), [brings(strong, 'back')]);
+  const full = effortOf({ attempts: [set(day, many(90, (i) => ({ level: 3, topic: `t${i}` })))], cards: [] }).days.get(day);
+  is('effort: never more than 1000 a day', [full.amount, full.value, full.score, full.count, gradeOf(full.score)], [500, 500, 1000, 90, 'Xuất sắc']);
+  // Ten known types, so that nothing gets familiar
+  const types = Array.from({ length: 10 }, (_, i) => seen(`t${i}`));
+  const few = total([...types, set(day, many(15, (i) => ({ level: 3, topic: `t${i % 10}` })))]);
+  const lots = total([...types, set(day, many(30, (i) => ({ topic: `t${i % 10}` })))]);
+  const dull = total([...types, set(day, many(30, { topic: 't1' }))]);
+  is('effort: few hard questions are worth about as much as many usual ones', [Math.abs(few - lots) / lots < 0.15, dull < lots * 0.75, few, lots], [true, true, few, lots]);
+  is('effort: a paper with only a score, a sample', [total([set(day, [], { kind: 'paper' })]), total([set(day, many(5), { sample: true })])], [250, 0]);
+  const [waiting] = [set(day, [], { waiting: [said({ level: 3 })], out: [said({ level: 3, answer: 'B' }), said({ answer: null })] })];
+  is('effort: without an answer to check with half, left out of the score only the amount', worth([seen(), waiting]), ['6+6 hard', '6+0 hard', '-']);
+
+  const card = { id: 'p/x', packId: 'p', subject: 'hoa', topic: 'este', createdOn: before, question: { id: 'x', part: 'choice', level: 3, options: [], answer: 'A' }, history: [{ on: before, correct: false, inRun: true }, { on: day, correct: true, at: 5 }, { on: later, correct: false }] };
+  const reviews = effortOf({ attempts: [seen()], cards: [card] });
+  is('effort: reviews count on their days, and a wrong answer never brings more than a right one', [day, later].map((on) => { const d = reviews.days.get(on); return [d.count, d.amount, d.value]; }), [[1, 6, 12], [1, 5, 4]]);
+  const wasHere = effortOf({ attempts: [seen()], cards: asCards([goneFrom(card)], []) });
+  is('effort: … also when the question was deleted afterwards', [day, later].map((on) => wasHere.days.get(on)), [day, later].map((on) => reviews.days.get(on)));
+
+  const meter = effortOf({ attempts: [seen()], cards: [] });
+  const tries = [{ key: 'p/1', subject: 'hoa', topic: 'este', part: 'choice', level: 3, on: day, share: 1 }, { key: 'p/1', subject: 'hoa', topic: 'este', part: 'choice', level: 3, on: day, share: 1 }, { key: 'p/2', subject: 'hoa', topic: 'kl', part: 'short', level: 1, on: day, share: 0 }];
+  const shown = meter.preview(tries);
+  is('effort: what is shown after each question is what the day gets', [shown, pointsIn(sumPoints(shown))], [effortOf({ attempts: [seen(), set(day, [said({ questionId: '1', level: 3 }), said({ questionId: '1', level: 3 }), said({ questionId: '2', topic: 'kl', part: 'short', level: 1, isRight: false })], { id: 'x' })], cards: [] }).ofWork('x'), total([seen(), set(day, [said({ questionId: '1', level: 3 }), said({ questionId: '1', level: 3 }), said({ questionId: '2', topic: 'kl', part: 'short', level: 1, isRight: false })])])]);
+  is('effort: showing it leaves nothing behind', [meter.preview(tries), meter.preview(tries.slice(0, 1))], [shown, shown.slice(0, 1)]);
+  const mixed = [seen(), set(day, [...many(6), said({ answer: null })], { waiting: [said()], out: [said(), said({ answer: null })] }), set(day, [], { kind: 'paper' })];
+  is('effort: counts the same questions as the streak', effortOf({ attempts: mixed, cards: [card] }).days.get(day).count, studyDays(mixed, [card]).get(day));
+  const words = (d) => judge({ strong: 0, known: 0, ...d, score: d.amount + d.value }).split(':')[0].split('.')[0];
+  is('effort: the day in words', [words({ count: 3, amount: 18, value: 30 }), words({ count: 15, strong: 15, amount: 90, value: 200 }), words({ count: 60, strong: 50, amount: 360, value: 480 }), words({ count: 40, known: 30, amount: 160, value: 60 }), words({ count: 60, amount: 360, value: 200 }), words({ count: 12, amount: 72, value: 36 }), words({ count: 30, strong: 9, amount: 180, value: 170 }), words({ count: 90, amount: 500, value: 450 })],
+    ['Mới làm ít câu, làm thêm vài câu nữa là thấy rõ mức hiệu quả', 'Ít mà chất', 'Làm nhiều và chất lượng cao', '30/40 câu thuộc dạng bạn đã quen', 'Làm nhiều nhưng ít câu khó', 'Phần lớn là câu dễ', 'Số lượng và chất lượng cân nhau, có 9/30 câu khó, hay sai hoặc mới', 'Đã gần kịch thang 1000']);
+}
+
+{ // The plan of a day
+  const [before, on] = ['2027-01-09', '2027-01-10'];
+  const day = (date, amount, value) => ({ on: date, amount, value, score: amount + value });
+  is('plan: what the last day of work asks for', [null, day('2027-01-06', 300, 300), day('2027-01-07', 250, 250), day(before, 450, 400), day(before, 300, 180), day(before, 120, 200), day(before, 250, 300)].map((d) => needAfter(d, on)), ['start', 'again', 'keep', 'rest', 'quality', 'amount', 'keep']);
+
+  const paper = (id, subject, topic) => ({ id, subject, title: id, addedAt: 1, questions: Object.entries(SUBJECTS[subject].parts).flatMap(([part, { count }]) => Array.from({ length: count }, (_, i) => ({ id: `${part}${i}`, part, topic, level: 2, ...(part === 'truefalse' ? { statements: [true, false, true, false].map((answer) => ({ answer, level: 2 })) } : { answer: part === 'choice' ? 'A' : '1' }) }))) });
+  const [chem, bio] = ['hoa', 'sinh'].map((s) => Object.keys(SUBJECTS[s].topics).find((t) => t !== 'khac'));
+  const packs = [paper('h1', 'hoa', chem), paper('h2', 'hoa', chem), paper('s1', 'sinh', bio), paper('s2', 'sinh', bio)];
+  let n = 0;
+  const work = (date, subject, count, { missed = 0, level = 2, ...more } = {}) => ({ id: `w${n += 1}`, kind: 'practice', subject, on: date, finishedAt: n, answers: Array.from({ length: count }, (_, i) => ({ packId: 'old', questionId: `${n}-${i}`, topic: subject === 'hoa' ? chem : bio, part: 'choice', level, answer: 'A', points: i < missed ? 0 : 0.25, max: 0.25, split: [{ level, lost: i < missed ? 0.25 : 0, max: 0.25 }] })), ...more });
+  const plan = (attempts, more = {}) => dayPlan({ on, subjects: ['hoa', 'sinh'], packs, attempts, cards: [], off: new Set(), stars: new Set(), levels: {}, target: 9, examDate: '2027-06-11', limit: 20, effort: effortOf({ attempts, cards: more.cards || [] }), ...more });
+  const shown = (p) => p.items.map((i) => [i.kind, i.subject, i.count, i.done].filter((x) => x !== undefined).join(' '));
+  const small = [work(before, 'hoa', 8, { missed: 4, level: 3 }), work(before, 'sinh', 8, { missed: 2, level: 3 }), work(before, 'hoa', 0, { kind: 'exam', packId: 'h1' })];
+  is('plan: after few questions an exam in the subject whose turn it is, and the weak topic of another one', [plan(small).need, shown(plan(small))], ['amount', ['exam sinh 28 0', 'drill hoa 10 0']]);
+  const easy = [work('2027-01-02', 'hoa', 40, { missed: 6 }), work('2027-01-02', 'sinh', 40, { missed: 6 }), work(before, 'hoa', 30, { level: 1 }), work(before, 'sinh', 20, { level: 1 })];
+  is('plan: after easy work two longer sets', [plan(easy).need, shown(plan(easy))], ['quality', ['drill hoa 15 0', 'drill sinh 15 0']]);
+  const later = [...small, work(on, 'hoa', 4), work(on, 'sinh', 0, { kind: 'exam', packId: 's2', score: 7.75, max: 10 })];
+  is('plan: stays as it is while the day goes on, and knows what is done', [shown(plan(later)), plan(later).items.map((i) => i.score ?? null)], [['exam sinh 28 28', 'drill hoa 10 4'], [7.75, null]]);
+  is('plan: an exam without a clock counts too', shown(plan([...small, work(on, 'sinh', 1, { untimed: true, packId: 's1' })]))[0], 'exam sinh 28 28');
+  const card = (id, dueOn, more = {}) => ({ id, subject: 'hoa', topic: chem, text: 'x', dueOn, step: 0, history: [], createdOn: before, ...more });
+  const cards = [card('a', on), card('b', on), card('c', '2027-01-12'), card('d', '2027-01-13', { history: [{ on, correct: true }] })];
+  is('plan: the mistakes of the day come first, with those done already', [shown(plan(small, { cards }))[0], shown(plan(small, { cards, on: '2027-01-12' }))[0]], ['review 3 1', 'review 3 0']);
+  is('plan: nothing to do without exams and questions', [plan([], { packs: [] }).items, plan(small, { packs: [] }).items], [[], []]);
+  is('plan: the first exam', [plan([]).need, shown(plan([]))], ['start', ['exam hoa 28 0']]);
+  const noExams = packs.map((p) => ({ ...p, questions: p.questions.map((q, i) => (i ? q : { ...q, unsolved: true })) }));
+  is('plan: without an exam to do a set of all topics', shown(plan(small, { packs: noExams })), ['mixed sinh 20 0', 'drill hoa 10 0']);
+}
+
+is('a wrong answer is not shown with a question that has become another kind', [{ part: 'truefalse', answer: 'B' }, { part: 'choice', answer: [true, null, null, false] }, { part: 'truefalse', answer: null }, { part: 'short', answer: '12' }].map(({ part, answer }) => wrongOf({ question: { part }, wrong: { answer } }) ?? null), [null, null, null, '12']);
+is('an exam done without a clock is still that exam', [{ kind: 'exam' }, { kind: 'paper' }, { kind: 'practice', untimed: true }, { kind: 'practice' }].map(isOfExam), [true, true, true, false]);
+is('address of the original file', [originalPage('a b'), originalPage('x', '#/ket-qua?id=1')], ['#/file-goc?id=a%20b', '#/file-goc?id=x&ve=%23%2Fket-qua%3Fid%3D1']);
+is('levels in maths follow what is asked', [
+  guessLevel('toan', 'choice', 'Câu 1. Họ nguyên hàm của hàm số f(x) = 3x² + 1 là', 0, 12),
+  guessLevel('toan', 'choice', 'Câu 7. Cho hình chóp S.ABCD có đáy là hình vuông cạnh a, SA vuông góc với đáy và SA = a√3. Góc giữa SC và mặt đáy bằng', 6, 12),
+  guessLevel('toan', 'short', 'Câu 1. Một tổ có 6 nam và 4 nữ. Có bao nhiêu cách chọn 3 bạn đi trực sao cho có ít nhất một bạn nữ?', 0, 6),
+  guessLevel('toan', 'short', 'Câu 5. Người ta gò một tấm tôn hình tròn bán kính 30 cm thành một cái phễu dạng hình nón. Thể tích lớn nhất của phễu bằng bao nhiêu lít?', 4, 6),
+], [1, 2, 3, 4]);
+is('levels in biology follow what is asked', [
+  guessLevel('sinh', 'choice', 'Câu 1. Loại nucleic acid nào mang amino acid tới ribosome?', 0, 18),
+  guessLevel('sinh', 'choice', 'Câu 9. Ở đậu hà lan, phép lai Aa × Aa cho đời con có tỉ lệ kiểu hình là', 8, 18),
+  guessLevel('sinh', 'short', 'Câu 3. Cho biết cặp vợ chồng đều mang gene bệnh trên nhiễm sắc thể thường. Xác suất để con đầu lòng không mắc bệnh là bao nhiêu?', 2, 6),
+], [1, 2, 3]);
 
 lines.push('', failed ? `${failed} FAILED` : `All passed`);
 document.getElementById('out').textContent = lines.join('\n');

@@ -2,6 +2,19 @@
 // marks: question marks in reading order. n: the number printed on the paper (missing on marks added by hand). part: 0, 1, 2 under a "PHẦN I, II, III" heading.
 import { PART_ORDER } from './exam-format.js';
 
+// The number of a part, as in "PHẦN II", for a regular expression with the flags i and u. "PHẦN VI SINH VẬT" is about microbes.
+export const PART_SIGN = '(i{1,3}|iv|v(?:i(?!\\s+sinh)|i{2,3})?|[1-4])(?![\\p{L}\\d])';
+const ROMAN = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii'];
+// "II" or "2" is 1. A fifth part and those after it have to be in capitals: null.
+export function headingIndex(sign) {
+  const at = ROMAN.indexOf(sign.toLowerCase());
+  const index = at < 0 ? Number(sign) - 1 : at;
+  return index > 3 && sign !== sign.toUpperCase() ? null : index;
+}
+
+// The rest of a note in brackets that began on the line above: "… Câu 4, / Phần III, mã đề 1206]". It is neither a heading nor a question.
+export const isRestOfNote = (text, above = '') => /\[[^\]]*$/.test(above) && /^[^[]*\]/.test(text);
+
 const LAST = PART_ORDER.length - 1;
 
 // want: questions per part. A paper can leave a part out, then its count is 0.
@@ -77,21 +90,24 @@ function byPart(marks) {
   });
 }
 
+// The numbers missing between the questions of each part.
+const gapsIn = (numbers) => PART_ORDER.flatMap((part) => {
+  const have = new Set(numbers[part]);
+  return Array.from({ length: Math.max(0, ...have) }, (_, i) => i + 1).filter((n) => !have.has(n)).map((n) => ({ part, n }));
+});
+
 export function planParts(marks, parts) {
   if (marks.some((m) => m.isFixed)) {
     const places = byPart(marks);
-    return { numbered: true, places, numbers: Object.fromEntries(PART_ORDER.map((name, p) => [name, places.filter((x) => x.part === p).map((x) => x.n)])), gaps: [] };
+    const numbers = Object.fromEntries(PART_ORDER.map((name, p) => [name, places.filter((x) => x.part === p).map((x) => x.n)]));
+    return { numbered: true, places, numbers, gaps: marks.some((m) => m.section > 2) ? gapsIn(numbers) : [] };
   }
   const want = PART_ORDER.map((p) => parts[p].count);
   const total = want.reduce((a, b) => a + b, 0);
   const numbered = marks.length !== total && marks.filter((m) => m.n).length >= marks.length * 0.6 && marks.length > 0;
   const places = numbered ? byNumber(marks, want) : inOrder(marks.length, want);
   const numbers = Object.fromEntries(PART_ORDER.map((name, p) => [name, places.filter((x) => x.part === p).map((x) => x.n)]));
-  const gaps = !numbered ? [] : PART_ORDER.flatMap((part) => {
-    const have = new Set(numbers[part]);
-    return Array.from({ length: Math.max(0, ...have) }, (_, i) => i + 1).filter((n) => !have.has(n)).map((n) => ({ part, n }));
-  });
-  return { numbered, places, numbers, gaps };
+  return { numbered, places, numbers, gaps: numbered ? gapsIn(numbers) : [] };
 }
 
 // How many of the letters stand in the text in this order, each followed by "." or ")".
@@ -136,12 +152,11 @@ export function examFilter(number) {
   };
 }
 
+// The kinds of questions a heading names.
+const NAMED = [['short', /trả lời ngắn/iu], ['truefalse', /đúng\s*([,/–-]|hoặc|hay)?\s*sai/iu], ['choice', /nhiều (phương án|lựa chọn)|một phương án/iu]];
+export const kindsNamed = (text) => NAMED.filter(([, words]) => words.test(text)).map(([kind]) => kind);
 // What a heading says about the questions under it, or null.
-export function partByHeading(text) {
-  if (/trả lời ngắn/iu.test(text)) return 'short';
-  if (/đúng\s*([,/–-]|hoặc|hay)?\s*sai/iu.test(text)) return 'truefalse';
-  return /nhiều (phương án|lựa chọn)|một phương án/iu.test(text) ? 'choice' : null;
-}
+export const partByHeading = (text) => kindsNamed(text)[0] || null;
 
 const SHARE = /^ph[ầa]n\s+(?:i{1,3}|iv|[1-4])(?![\p{L}\d])([\s.:)–—-]*)(.*)$/iu;
 const ON_QUESTIONS = /(?:^|[^\p{L}])(?:câu|trắc nghiệm|tự luận|trả lời|thí sinh|phương án|lựa chọn|đúng\s*(?:[,/–-]|hoặc|hay)?\s*sai)(?!\p{L})|\d\s*(?:điểm|đ)(?!\p{L})|^\d{1,2}\s*[.:)–-]?\s*[A-DĐS]{1,4}(?![\p{L}\d])/iu;
@@ -174,21 +189,25 @@ export function isCutShort(part, words, last) {
   return part !== 'choice' && !!last && last.under < 0.9 && BREAKS_OFF.test(last.text) && !WANTS_ANSWER.test(last.text) && !ANSWER_PLACE.test(last.text);
 }
 
-const SECTION_NUMBER = /^ph[ầa]n\s+(i{1,3}|iv|[1-4])(?![\p{L}\d])\s*[.:)–—-]*\s*/iu;
+const SECTION_NUMBER = new RegExp(`^ph[ầa]n\\s+${PART_SIGN}\\s*[.:)–—-]*\\s*`, 'iu');
 const SECTION_SIGN = /^(?:(?:[ivx]{1,4}|[a-d]|\d)\s*[.:)\/–—-]+|dạng\s+\d\s*[.:)–—-]*|phần\s+(?:thi\s+)?)\s*/iu;
 // The heading of a part, however it is written: "PHẦN II. …", "II. TRẮC NGHIỆM ĐÚNG SAI", "DẠNG 3. Trả lời ngắn", "B. TỰ LUẬN".
-// { index: 0 to 3 as printed or null, kind: a part, 'essay' or null }, or null for any other line.
+// { index: from 0 as printed or null, kind: a part, 'essay' or null }, or null for any other line.
 export function sectionOf(text) {
   if (text.length > 160) return null;
-  const numbered = SECTION_NUMBER.exec(text);
+  const sign = SECTION_NUMBER.exec(text);
+  const numbered = sign && headingIndex(sign[1]) !== null ? sign : null;
   const rest = text.slice((numbered || SECTION_SIGN.exec(text))?.[0].length || 0);
   const isLoud = rest === rest.toUpperCase() && rest.length > 6;
-  if (/^(?:câu\s+hỏi\s+|bài\s+tập\s+|phần\s+)?tự\s+luận(?!\p{L})/iu.test(rest) && (numbered || isLoud || rest.length < 40)) return { index: null, kind: 'essay' };
+  if (/^(?:câu\s+hỏi\s+|bài\s+tập\s+|phần\s+)?tự\s+luận(?!\p{L})(?!.*trả\s+lời\s+ngắn)/iu.test(rest) && (numbered || isLoud || rest.length < 40)) return { index: null, kind: 'essay' };
   const kind = partByHeading(text);
-  const sign = numbered?.[1].toLowerCase();
-  if (numbered) return { index: sign === 'iv' ? 3 : (Number(sign) || sign.length) - 1, kind };
+  if (numbered) return { index: headingIndex(numbered[1]), kind };
   return kind && (isLoud || /^(?:câu\s+)?(?:hỏi\s+)?(?:trắc\s+nghiệm|trả\s+lời\s+ngắn\s*[.:(]?$)/iu.test(rest)) ? { index: null, kind } : null;
 }
+
+// The same for the essay questions in a key, where "Tự luận" alone can also be the name of a way to solve something.
+const KEY_ESSAY = /^(?:(?:bảng\s+)?đáp\s+án|hướng\s+dẫn(?:\s+(?:chấm|giải))?|lời\s+giải)(?:\s+chi\s+tiết)?\s*[:.–—-]?\s*(?:phần\s+)?(?:(?:i{1,3}|iv|[1-4])\s*[.:–—-]*\s*)?tự\s+luận(?!\p{L})/iu;
+export const isEssayHead = (text) => text.length < 160 && (KEY_ESSAY.test(text) || (sectionOf(text)?.kind === 'essay' && (SECTION_NUMBER.test(text) || /^(?:[IVX]{1,4}|[A-D]|\d)\s*[.:)/–—-]/u.test(text) || text === text.toUpperCase())));
 
 // The counts of a paper with one kind of question.
 export function wholeParts(marks, parts, whole) {
@@ -254,6 +273,19 @@ export function fitParts(marks, kinds, official, { printed = {}, unsure = false,
   }
   marks.forEach((m) => { if ('heading' in m) m.part = m.heading; delete m.isFixed; });
   if (!total) return parts;
+  // Under a fourth heading every kind of question can come again. Each there is what its own options or statements show, or what the heading says.
+  const later = marks.findIndex((m) => m.section > 2);
+  if (later > 0) {
+    const first = marks.slice(0, later);
+    const own = fitParts(first, kinds.slice(0, later), official, { printed, unsure, isFree });
+    const before = planParts(first, own).places.map((x) => x.part);
+    marks.forEach((m, i) => {
+      if (!('heading' in m)) m.heading = m.part;
+      Object.assign(m, { part: i < later ? before[i] : PART_ORDER.indexOf((kinds[i] !== 'short' && kinds[i]) || m.says || 'short'), isFixed: true });
+    });
+    const { numbers } = planParts(marks, own);
+    return Object.fromEntries(PART_ORDER.map((name, p) => [name, { ...own[name], count: Math.max(marks.slice(later).some((m) => m.part === p) ? 0 : own[name].count, ...numbers[name]) }]));
+  }
   // In a file with real text the options are nearly always there to see, so a question without any is a short one.
   const isClear = !unsure && kinds.filter((k) => k && k !== 'short').length >= total * 0.5;
   const newPart = isClear ? 1 : NEW_PART;

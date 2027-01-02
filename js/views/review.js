@@ -1,9 +1,11 @@
 // Goes through the due cards one at a time.
 import { isChosen } from '../chosen.js';
 import * as db from '../db.js';
-import { getLevels } from '../level.js';
+import { getLevels, ownLevel } from '../level.js';
 import { SUBJECTS, topicName } from '../exam-format.js';
 import { localDate, showDate } from '../dates.js';
+import { effortOf, pointsIn, sumPoints } from '../effort.js';
+import { coin, gainLine, win } from '../effort-view.js';
 import { getGone, takeOut } from '../gone.js';
 import { esc, toast, typeset } from '../html.js';
 import { chip } from '../icons.js';
@@ -32,6 +34,9 @@ export async function review(root, params, refresh) {
   let total = queue.length;
   const found = wrongAnswers(attempts);
   const before = (card) => saidLine(card, wrongOf(card, found)).replace('Bạn đã trả lời', 'Lần trước bạn trả lời sai');
+  const effort = effortOf({ attempts, cards: [...cards, ...await getGone(cards)], stars, levels });
+  const tries = [];     // of the cards done, see tryOf in effort.js
+  const gains = () => effort.preview(tries);
   const marks = [];     // true or false for each card done
   const missed = new Set();      // ids of the ones that went wrong,
   const deleted = new Set();     // and of those taken out of the book on this page
@@ -50,7 +55,7 @@ export async function review(root, params, refresh) {
     const book = await db.all('cards');
     const streak = streakOf(studyDays(attempts, [...book, ...await getGone(book)]), day);
     root.innerHTML = `<main class="inner narrow">${steps()}<div class="panel mark"><p class="big"><span>${right}/${total}</span>${circled(true)}</p><div><h1>Đã ôn xong</h1>
-      <p>${told.filter(Boolean).join(' ')}</p>${streak > 1 ? `<p class="praise">${streak} ngày học liên tiếp.</p>` : ''}</div></div>
+      <p>${told.filter(Boolean).join(' ')}</p>${tries.length ? `<p class="gain">${coin(pointsIn(sumPoints(gains())), true)}<span>Điểm hiệu quả của lượt ôn này</span></p>` : ''}${streak > 1 ? `<p class="praise">${streak} ngày học liên tiếp.</p>` : ''}</div></div>
       <div class="row"><a class="btn" href="#/">Về hôm nay</a>${waiting ? '<a class="btn quiet" href="#/on-lai?them=1" id="more">Ôn thêm</a>' : ''}</div></main>`;
     // From an extra round to the next one the address stays the same, so the link alone would do nothing.
     if (extra) root.querySelector('#more')?.addEventListener('click', (e) => { e.preventDefault(); refresh(); });
@@ -74,15 +79,18 @@ export async function review(root, params, refresh) {
 
     const record = async (correct) => {
       const updated = { ...afterReview((await db.get('cards', card.id)) || card, correct, day, examDate), ...(!correct && card.question ? { wrong: { answer: readAnswer(form, card.question), on: day } } : {}), updatedAt: Date.now() };
+      Object.assign(updated.history.at(-1), { at: updated.updatedAt });
       await db.put('cards', updated);
       asked = null;
       marks.push(!!correct);
+      if (!card.sample) tries.push({ key: card.id, subject: card.subject, topic: card.topic, part: (card.question || card).part, level: card.level || (card.question ? ownLevel(card.question) : null), on: day, share: correct ? 1 : 0 });
       if (!correct) missed.add(card.id);
       root.querySelector('.steps').outerHTML = steps();
       return updated;
     };
 
-    const verdict = (correct, text = '') => `<p class="verdict ${correct ? 'right' : 'wrong'}">${correct ? tick(true) : cross(true)}<span>${text}<span id="when"></span></span><b class="stamp" id="stamp">Đã thuộc</b></p>`;
+    const gained = () => (card.sample ? null : gains().at(-1));
+    const verdict = (correct, text = '') => `<p class="verdict ${correct ? 'right' : 'wrong'}">${correct ? tick(true) : cross(true)}<span>${text}<span id="when"></span></span><b class="stamp" id="stamp">Đã thuộc</b></p>${gainLine(gained())}`;
     const ending = `<div id="note"></div><div class="row"><button class="btn" id="go">${queue.length ? 'Câu tiếp' : 'Xong'}</button><button class="btn quiet" id="book"></button></div>`;
     // For a question that is done: when it comes back, what to write down after a wrong answer, and the way out of the book. Pressed again, the button puts it back.
     function bindEnding(after, correct, saved) {
@@ -126,10 +134,16 @@ export async function review(root, params, refresh) {
           after.querySelectorAll('[data-ok]').forEach((x) => { x.disabled = true; });
           const [correct, isOut] = [!!b.dataset.ok, b.hasAttribute('data-out')];
           const updated = await record(correct);
-          if (updated.mastered && !isOut) toast('Câu này đã thuộc.');
-          if (correct && !isOut) { next(); return; }
+          if (correct && !isOut) {
+            const won = gained();
+            const told = [updated.mastered && 'Câu này đã thuộc.', won && `+${pointsIn(won)} điểm hiệu quả.`].filter(Boolean).join(' ');
+            if (told) toast(told);
+            next();
+            return;
+          }
           after.querySelector('#ask-right').outerHTML = `${verdict(correct)}${ending}`;
           bindEnding(after, correct, updated);
+          win(after.querySelector('.gain'));
           if (isOut) after.querySelector('#book').click();
         }));
       } else {
@@ -141,6 +155,7 @@ export async function review(root, params, refresh) {
         form.remove();
         after.innerHTML = `${verdict(correct, correct ? 'Đúng. ' : 'Chưa đúng. ')}${before(card)}${cardBack(card, answer)}${ending}`;
         bindEnding(after, correct, updated);
+        win(after.querySelector('.gain'));
       }
       typeset(after);
     });

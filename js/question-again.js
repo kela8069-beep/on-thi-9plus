@@ -1,7 +1,7 @@
 // Finds one question of an exam in its files once more, and shows the paper around it.
 import { PART_ORDER, SUBJECTS, isSchool } from './exam-format.js';
 import { takeMarkedOptions } from './marked-options.js';
-import { cutQuestions, drawStrips, freePages, kindOf, partsOf, readPaper, sortMarks, stack, stripOf } from './paper-pages.js';
+import { cutQuestions, drawStrips, freePages, kindOf, partsOf, readPaper, rowsOfPaper, sortMarks, stack, stripOf } from './paper-pages.js';
 import { planParts } from './paper-parts.js';
 
 const NEAR = 30;          // rows between two readings of the same line
@@ -64,7 +64,11 @@ async function openAgain({ files, range = {}, seen = null, places = {} }, { subj
   const official = SUBJECTS[subject].parts;
   const { pages, marks: read, printed, isPicture } = await readPaper(isPhoto ? files : files[0], official, onProgress, { ...range, seen });
   // Where the questions begin was looked over when the exam was saved. Where they end is taken from this reading.
-  const known = Object.entries(places).flatMap(([id, { page, y }]) => { const p = pages.findIndex((x) => x.page === page); return p < 0 ? [] : [{ page: p, y, kind: 'question', id }]; });
+  const known = Object.entries(places).flatMap(([id, { page, y }]) => {
+    const p = pages.findIndex((x) => x.page === page);
+    const same = read.find((m) => m.kind === 'question' && m.page === p && Math.abs(m.y - y) < NEAR);
+    return p < 0 ? [] : [{ page: p, y, kind: 'question', id, ...(same && { n: same.n, section: same.section }) }];
+  });
   const marks = sortMarks(known.length ? [...known, ...read.filter((m) => m.kind !== 'question' && !known.some((k) => k.page === m.page && Math.abs(k.y - m.y) < NEAR))] : read);
   const starts = marks.filter((m) => m.kind === 'question');
   const of = (part) => questions.filter((q) => q.part === part);
@@ -74,12 +78,14 @@ async function openAgain({ files, range = {}, seen = null, places = {} }, { subj
   return { pages, marks, ids, parts, isPicture, isKnown: known.length > 0 };
 }
 
-// The paper of a saved exam for readKeyFile, which lays it over the key: { pages, marks }.
+// The paper of a saved exam for readKeyFile, which lays it over the key: { pages, marks, rows }.
 export async function paperAgain(from, { subject, questions }) {
-  const { pages, marks, ids } = await openAgain(from, { subject, questions });
-  const parts = new Map(questions.map((q) => [q.id, PART_ORDER.indexOf(q.part)]));
-  const known = new Map(marks.filter((m) => m.kind === 'question').map((m, i) => [m, parts.get(ids[i])]));
-  return { pages, marks: marks.flatMap((m) => (m.kind !== 'question' ? [m] : known.get(m) === undefined ? [] : [{ ...m, part: known.get(m), isFixed: true }])) };
+  const { pages, marks, ids, parts } = await openAgain(from, { subject, questions });
+  const places = new Map(PART_ORDER.flatMap((part, p) => questions.filter((q) => q.part === part).map((q, i) => [q.id, { part: p, place: i + 1 }])));
+  const starts = new Map(marks.filter((m) => m.kind === 'question').map((m, i) => [m, places.get(ids[i])]));
+  const own = marks.filter((m) => m.kind !== 'question' || starts.get(m));
+  const rows = rowsOfPaper(pages, own.map((m) => ({ ...m, ...starts.get(m), isFixed: true })), parts);
+  return { pages, rows, marks: own.map((m) => (m.kind !== 'question' ? m : { ...m, part: starts.get(m).part, isFixed: true })) };
 }
 
 // Gives { pages, marks, pieces, ids, at, old, isSure }, or null when the question is not there. ids: which question of the exam each piece is. at: the place of the wanted one among them. old: the print of the picture it has now.

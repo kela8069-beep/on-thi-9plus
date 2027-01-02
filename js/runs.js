@@ -18,12 +18,13 @@ async function begin(fields, items, minutes = null) {
   return id;
 }
 
+// minutes: null for an exam without a clock. That is practice with the whole exam: each answer can be checked at once, and its score stays out of the averages.
 export function startExam(pack, minutes) {
+  const about = { subject: pack.subject, title: pack.title, packId: pack.id, sample: pack.sample };
+  const items = pack.questions.map((question) => ({ packId: pack.id, question }));
+  if (minutes === null) return begin({ ...about, kind: 'practice', untimed: true, full: false }, items);
   const standard = minutesFor(pack.subject, pack.questions);
-  return begin({
-    kind: 'exam', subject: pack.subject, title: pack.title, packId: pack.id, sample: pack.sample,
-    full: isFullExam(pack.subject, pack.questions), standard,
-  }, pack.questions.map((question) => ({ packId: pack.id, question })), minutes || standard);
+  return begin({ ...about, kind: 'exam', full: isFullExam(pack.subject, pack.questions), standard }, items, minutes || standard);
 }
 
 // What the ranking can choose: questions with a star, all that gave trouble, or these and new ones like those the user often misses.
@@ -82,6 +83,7 @@ const closest = (near, levelNow, rank, order) => (found) => {
 };
 
 // context.near: a level. The set then holds questions around it and goes from easy to hard. Gives null when no question fits.
+export const ALL_TOPICS = 'Luyện tổng hợp';
 export async function startPractice(packs, filter, count, context = {}, minutes) {
   const { subject, parts = [], topic, level } = filter;
   const { levels = {}, rank, near } = context;
@@ -93,7 +95,7 @@ export async function startPractice(packs, filter, count, context = {}, minutes)
   const what = topic ? SUBJECTS[subject].topics[topic] : { mine: 'Câu khó với bạn', missed: 'Câu khó với bạn', star: 'Câu có sao', hard: 'Câu 8+ và 9+' }[level] || (level ? `Câu ${LEVELS[level].toLowerCase()}` : '');
   const kinds = parts.map((p) => PARTS[p]).join(' và ');
   return begin({
-    kind: 'practice', subject, title: [what, kinds].filter(Boolean).join(', ') || 'Luyện tổng hợp', packId: null, full: false,
+    kind: 'practice', subject, title: [what, kinds].filter(Boolean).join(', ') || ALL_TOPICS, packId: null, full: false,
     sample: found.some((f) => f.sample),
   }, found.map(({ packId, question }) => ({ packId, question })), minutes);
 }
@@ -125,7 +127,7 @@ async function markItems(run, items, today) {
 }
 
 // A question that has no right answer yet: what the user did is kept aside, outside every score and statistic.
-const keepAside = ({ packId, question, answer, unsure, ms, place, subject }) => ({ packId, questionId: question.id, topic: subject ? null : question.topic, part: question.part, answer, unsure: !!unsure, ms: ms || 0, place, ...(subject && { subject }) });
+const keepAside = ({ packId, question, answer, unsure, ms, place, subject }) => ({ packId, questionId: question.id, topic: subject ? null : question.topic, part: question.part, level: ownLevel(question), answer, unsure: !!unsure, ms: ms || 0, place, ...(subject && { subject }) });
 
 const markPlaced = async (run, items, today) => {
   const { answers, cards } = await markItems(run, items, today);
@@ -193,7 +195,6 @@ export async function gradeAgain(pack, before) {
   return count;
 }
 
-
 // Saves the result and puts every missed or unsure question into the mistake book.
 export async function finishRun(run) {
   const finishedAt = Date.now();
@@ -206,7 +207,7 @@ export async function finishRun(run) {
   const waiting = items.filter((i) => i.question.unsolved).map(keepAside);
   const attempt = {
     id: run.id, title: run.title, kind: run.kind, packId: run.packId, full: run.full, ...sumOf(run, answers),
-    startedAt: run.startedAt, finishedAt, took: timeTaken(run), on: today, minutes: run.minutes || null, standard: run.standard || null, leftOut: run.items.length - items.length,
+    startedAt: run.startedAt, finishedAt, took: timeTaken(run), on: today, minutes: run.minutes || null, standard: run.standard || null, ...(run.untimed && { untimed: true }), leftOut: run.items.length - items.length,
     ...(waiting.length ? { waiting } : {}),
   };
   await db.commit({ put: { attempts: [attempt], cards }, remove: { settings: [placeOf(run.id)] } });

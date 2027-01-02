@@ -1,6 +1,8 @@
 import * as db from '../db.js';
 import { PARTS, PART_ORDER, SUBJECTS, isSchool, topicName } from '../exam-format.js';
-import { takeOut } from '../gone.js';
+import { effortOf, pointsIn, sumPoints } from '../effort.js';
+import { coin, gainLine, win } from '../effort-view.js';
+import { getGone, takeOut } from '../gone.js';
 import { ask, esc, num, pageHead, toast, typeset } from '../html.js';
 import { hasNote, isOnlyStar, noteLine, packCard, starCard } from '../card.js';
 import { localDate, showDate } from '../dates.js';
@@ -11,6 +13,7 @@ import { countedWork, getOff, offNote } from '../off.js';
 import { answerKept, answerReview, keyPicture, pointsText, questionBody } from '../question.js';
 import { bareQuestion } from '../paper-work.js';
 import { hasExtraTime } from '../exam-time.js';
+import { originalPage } from '../file-pages.js';
 import { outOfTen } from '../scoring.js';
 import { celebrate, circled, countUp } from '../effects.js';
 import { bindStars, getStars, starButton, starIcon } from '../star.js';
@@ -37,6 +40,9 @@ export async function result(root, params) {
   const minutes = attempt.startedAt ? Math.max(1, Math.round((attempt.took ?? attempt.finishedAt - attempt.startedAt) / 60000)) : null;
   const timed = list.some((a) => a.ms);
   const bare = !attempt.packId && list.some((a) => a.right !== undefined);     // a paper that is not in the app: only answers
+  // What each question brought for the effort score of that day: the answers in their order, then the ones without an answer to check with.
+  const won = effortOf({ attempts, cards: [...cards, ...await getGone(cards)], stars, levels }).ofWork(attempt.id);
+  const coinOf = (i) => (won[i] ? ` ${coin(pointsIn(won[i]), true)}` : '');
 
   // What the user writes down about a question that went wrong, that has a star, or that has a note from before
   const cardToNote = (a) => { const card = cardOf.get(a.key); return card && (!isRight(a) || stars.has(a.key) || hasNote(card)) ? card : null; };
@@ -56,8 +62,8 @@ export async function result(root, params) {
     const level = levels[a.key] || a.level;
     const button = bookButton(a);
     const facts = [level ? LEVELS[level] : '', a.ms ? `${showTime(a.ms)}${isSlow(a) ? `, dự kiến ${showTime(a.expectedMs)}` : ''}` : ''].filter(Boolean).join('. ');
-    return `<details class="qa"><summary><b class="no ${a.points === a.max ? 'right' : 'wrong'}"><span class="sr">Câu </span>${a.no}</b><span>${PARTS[a.part]}<small>${[a.topic ? esc(topicName(attempt.subject, a.topic)) : '', facts].filter(Boolean).join('<br>')}</small><small data-line="${a.at}">${lineOf(a)}</small></span>${button ? '<div class="act">' : ''}<em>${a.points < a.max ? pointsText(a.points, a.max) : a.unsure ? 'Đúng, chưa chắc' : isSlow(a) ? 'Đúng, chậm' : 'Đúng'}</em>${button ? `${button}</div>` : ''}${a.packId || a.cardId ? starButton(a.key, stars.has(a.key)) : ''}</summary>
-      <div class="body">${q ? (bare ? '' : questionBody(q, a.packId && a.key)) + answerReview(q, a.answer) : '<p>Đề này đã bị xóa.</p>'}
+    return `<details class="qa"><summary><b class="no ${a.points === a.max ? 'right' : 'wrong'}"><span class="sr">Câu </span>${a.no}</b><span>${PARTS[a.part]}${coinOf(a.at)}<small>${[a.topic ? esc(topicName(attempt.subject, a.topic)) : '', facts].filter(Boolean).join('<br>')}</small><small data-line="${a.at}">${lineOf(a)}</small></span>${button ? '<div class="act">' : ''}<em>${a.points < a.max ? pointsText(a.points, a.max) : a.unsure ? 'Đúng, chưa chắc' : isSlow(a) ? 'Đúng, chậm' : 'Đúng'}</em>${button ? `${button}</div>` : ''}${a.packId || a.cardId ? starButton(a.key, stars.has(a.key)) : ''}</summary>
+      <div class="body">${gainLine(won[a.at])}${q ? (bare ? '' : questionBody(q, a.packId && a.key)) + answerReview(q, a.answer) : '<p>Đề này đã bị xóa.</p>'}
       ${bare ? `<div class="row">${card ? '<p class="hint">Đã có trong sổ lỗi sai.</p>' : `<a class="btn quiet small" href="#/them-loi?bai=${encodeURIComponent(attempt.id)}&cau=${a.at}">Chụp câu này vào sổ lỗi sai</a>`}</div>` : ''}
       <div data-field="${a.at}">${fieldOf(a)}</div>${q && !bare ? `<div class="filters">${levelField(a.key, q, levels[a.key])}</div>` : ''}</div></details>`;
   };
@@ -76,9 +82,9 @@ export async function result(root, params) {
   ].filter(Boolean).join(' ');
   const allRight = list.length >= 5 && !review.length;
   const waiting = attempt.waiting || [];
-  const waitingRow = (a) => {
+  const waitingRow = (a, i) => {
     const q = questionOf.get(`${a.packId}/${a.questionId}`);
-    return `<details class="qa"><summary><b class="no"><span class="sr">Câu </span>${a.place}</b><span>${PARTS[a.part]}<small>${esc(topicName(attempt.subject, a.topic))}</small></span><em>Chờ đáp án</em>${starButton(`${a.packId}/${a.questionId}`, stars.has(`${a.packId}/${a.questionId}`))}</summary>
+    return `<details class="qa"><summary><b class="no"><span class="sr">Câu </span>${a.place}</b><span>${PARTS[a.part]}${coinOf(list.length + i)}<small>${esc(topicName(attempt.subject, a.topic))}</small></span><em>Chờ đáp án</em>${starButton(`${a.packId}/${a.questionId}`, stars.has(`${a.packId}/${a.questionId}`))}</summary>
       <div class="body">${q ? `${questionBody(q, `${a.packId}/${a.questionId}`)}${answerKept(q, a.answer)}${keyPicture(q)}<div class="row"><a class="btn quiet small" href="#/nhap-de?id=${encodeURIComponent(a.packId)}">Điền đáp án</a></div>` : '<p>Đề này đã bị xóa.</p>'}</div></details>`;
   };
 
@@ -89,11 +95,12 @@ export async function result(root, params) {
     return `<details class="qa"><summary><b class="no"><span class="sr">Câu </span>${a.place}</b><span>${PARTS[a.part]}<small>${a.topic ? esc(topicName(attempt.subject, a.topic)) : ''}</small></span><em>Không tính</em></summary>
       <div class="body">${offNote(key)}${q ? questionBody(q, key) + (q.unsolved ? answerKept(q, a.answer) + keyPicture(q) : answerReview(q, a.answer)) : '<p>Đề này đã bị xóa.</p>'}</div></details>`;
   };
+  const total = pointsIn(sumPoints(won));
   const noScore = waiting.length ? 'Chưa có điểm vì các câu này chưa có đáp án' : 'Không có câu nào được tính điểm';
 
   root.innerHTML = `<main class="inner">${pageHead('Kết quả', ['#/lich-su?mon=' + attempt.subject, 'Lịch sử làm đề'])}
     <section class="panel"><div class="mark">${attempt.max ? `<p class="big"><span id="score">${num(score)}</span>${circled(fresh)}</p>` : ''}<div><h2>${esc(attempt.title)}</h2>
-      <p>${SUBJECTS[attempt.subject].name}, ${showDate(attempt.on)}${time}${!attempt.max ? `. ${noScore}` : attempt.max === 10 ? '' : `. Được ${pointsText(attempt.score, attempt.max)}, quy về thang 10`}${attempt.sample ? '. Đề mẫu, không tính vào thống kê' : ''}</p>${extraTime && attempt.full && !attempt.sample ? '<p>Đặt nhiều hơn giờ chuẩn nên không tính vào tổng điểm.</p>' : ''}${attempt.leftOut ? `<p>Còn ${attempt.leftOut} câu chưa làm, không tính điểm.</p>` : ''}${praise ? `<p class="praise">${praise}</p>` : ''}</div></div>
+      <p>${SUBJECTS[attempt.subject].name}, ${showDate(attempt.on)}${time}${!attempt.max ? `. ${noScore}` : attempt.max === 10 ? '' : `. Được ${pointsText(attempt.score, attempt.max)}, quy về thang 10`}${attempt.sample ? '. Đề mẫu, không tính vào thống kê' : ''}</p>${extraTime && attempt.full && !attempt.sample ? '<p>Đặt nhiều hơn giờ chuẩn nên không tính vào tổng điểm.</p>' : ''}${attempt.untimed && !attempt.sample ? '<p>Làm không tính giờ nên không tính vào điểm trung bình.</p>' : ''}${attempt.leftOut ? `<p>Còn ${attempt.leftOut} câu chưa làm, không tính điểm.</p>` : ''}${praise ? `<p class="praise">${praise}</p>` : ''}${total ? `<p class="gain">${coin(total, true)}<span>Điểm hiệu quả của bài này</span></p>` : ''}</div></div>
     ${list.length ? `<ul class="shares">${PART_ORDER.map((part) => {
       const mine = list.filter((a) => a.part === part);
       if (!mine.length) return '';
@@ -109,7 +116,7 @@ export async function result(root, params) {
     ${slow.length ? `<section class="panel"><h2>${slow.length} câu đúng nhưng chậm</h2><p class="hint">Lâu hơn gấp rưỡi thời gian dự kiến. Xem lời giải để tìm cách ngắn hơn.</p>${slow.map(row).join('')}</section>` : ''}
     ${right.length ? `<section class="panel"><h2>${right.length} câu làm tốt</h2>${right.map(row).join('')}</section>` : ''}
     ${out.length ? `<section class="panel"><h2>${out.length} câu không tính điểm</h2><p class="hint">Điểm ở trên chỉ tính các câu còn lại.</p>${out.map(outRow).join('')}</section>` : ''}
-    <div class="row"><a class="btn" href="#/">Về hôm nay</a><a class="btn quiet" href="#/luyen?mon=${attempt.subject}">Luyện tiếp</a><button class="btn text" id="remove">Xóa bài này</button></div>
+    <div class="row"><a class="btn" href="#/">Về hôm nay</a><a class="btn quiet" href="#/luyen?mon=${attempt.subject}">Luyện tiếp</a>${packOf.has(attempt.packId) ? `<a class="btn quiet" href="${originalPage(attempt.packId, `#/ket-qua?id=${attempt.id}`)}">File gốc</a>` : ''}<button class="btn text" id="remove">Xóa bài này</button></div>
   </main>`;
   typeset(root);
   bindLevelFields(root);
@@ -160,6 +167,7 @@ export async function result(root, params) {
     }
     await repaint(key);
   });
+  if (fresh) win(root.querySelector('.mark .gain'));
   if (fresh && attempt.max) {
     requestAnimationFrame(() => countUp(root.querySelector('#score'), score));
     if ((best !== null && score > best) || (counts && score >= target) || allRight) setTimeout(celebrate, 900);

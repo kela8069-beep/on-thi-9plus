@@ -19,6 +19,7 @@ import { historyView } from './views/history.js';
 import { newsView } from './views/news.js';
 import { storeView } from './views/store.js';
 import { publishView } from './views/publish.js';
+import { originalView } from './views/original.js';
 import { syncDaily } from './daily.js';
 import { settings } from './views/settings.js';
 import { addressOf, dataChanged, leavePlace, newPlace, restore, takePlace } from './places.js';
@@ -30,7 +31,7 @@ import { startSync, watchStatus } from './sync.js';
 
 // path: [screen, tab it belongs to]
 const ROUTES = {
-  '': [today, ''], luyen: [practice, 'luyen'], lam: [runView, 'luyen'], 'ket-qua': [result, 'luyen'], 'diem-giay': [paper, 'luyen'], 'cham-bai': [gradeView, 'luyen'], 'lich-su': [historyView, 'luyen'], 'nhap-de': [importView, 'luyen'], 'de-moi': [newsView, 'luyen'], 'kho-de': [storeView, 'luyen'], 'chon-cau': [pickView, 'luyen'],
+  '': [today, ''], luyen: [practice, 'luyen'], lam: [runView, 'luyen'], 'ket-qua': [result, 'luyen'], 'diem-giay': [paper, 'luyen'], 'cham-bai': [gradeView, 'luyen'], 'lich-su': [historyView, 'luyen'], 'file-goc': [originalView, 'luyen'], 'nhap-de': [importView, 'luyen'], 'de-moi': [newsView, 'luyen'], 'kho-de': [storeView, 'luyen'], 'chon-cau': [pickView, 'luyen'],
   'loi-sai': [mistakes, 'loi-sai'], 'them-loi': [mistakeForm, 'loi-sai'], 'on-lai': [review, 'loi-sai'], 'ghi-chu': [notesView, 'loi-sai'],
   'chuyen-de': [topics, 'chuyen-de'], 'tien-bo': [progress, ''], 'cai-dat': [settings, 'cai-dat'], 'dong-bo': [syncView, 'cai-dat'], 'dua-de': [publishView, 'cai-dat'],
 };

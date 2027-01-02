@@ -30,7 +30,7 @@ export function totalNow(days, today, subjects = DEFAULT_SUBJECTS) {
   return { total: last.total, change: base === last ? null : round2(last.total - base.total), since: base.on <= weekAgo ? null : base.on, missing: [] };
 }
 
-const isSkipped = (x) => x.answer === null || x.answer === '' || (Array.isArray(x.answer) && x.answer.every((v) => v === null));
+export const isSkipped = (x) => x.answer === null || x.answer === '' || (Array.isArray(x.answer) && x.answer.every((v) => v === null));
 
 // What was done each day in the app: questions answered, share of the points, and mistakes redone.
 export function workDays(attempts, cards) {
@@ -43,7 +43,7 @@ export function workDays(attempts, cards) {
   return [...days.values()].map((d) => ({ ...d, rate: d.max ? Math.round((d.points / d.max) * 100) : null })).sort((a, b) => (a.on < b.on ? 1 : -1));
 }
 
-const PAPER_WORK = 25;     // a paper exam with only a score counts as about this many questions
+export const PAPER_WORK = 25;     // a paper exam with only a score counts as about this many questions
 
 // How much was done on each day: Map of day to number of questions.
 export function studyDays(attempts, cards) {

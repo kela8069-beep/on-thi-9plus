@@ -20,6 +20,8 @@ function checkQuestion(raw, subject, at, errors, warnings) {
   if (raw.topicByHand === true) q.topicByHand = true;     // chosen by the user, so the app does not guess it again
   if (raw.answerBy === 'file') q.answerBy = 'file';
   if (raw.ownImage === true) q.ownImage = true;   // the user replaced the picture
+  const { row, section, n, start } = raw.printed || {};       // where it stood on the paper, see key-rows.js
+  if ([row, n].every((v) => Number.isInteger(v) && v >= 0 && v < 100)) q.printed = { row, section: Number.isInteger(section) ? section : null, n, start: text(start).slice(0, 100) };
   if (!q.id) fail('thiếu id');
   const level = (v) => {
     if (v === undefined || v === null) return null;

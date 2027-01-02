@@ -95,7 +95,7 @@ const placesIn = ({ pages, marks, ids }, questions) => (ids.length !== questions
   : Object.fromEntries(marks.filter((m) => m.kind === 'question').map((m, i) => [ids[i], { page: pages[m.page].page, y: Math.round(m.y) }])));
 
 // Why this device has no file to look into
-async function whyNoFile(packId, pack) {
+export async function whyNoFile(packId, pack) {
   if (!pack) return 'Đề này đã xóa khỏi app nên không còn file gốc.';
   const saved = await savedStoreList();
   const list = saved.length ? saved : await inTime(storeList().catch(() => [])) || [];
@@ -116,7 +116,7 @@ async function repairQuestion({ key, packId, id, pack, question, subject, questi
   if (fresh?.has(id)) { toast('Đã thay ảnh mới của câu này từ Kho đề.'); return; }
 
   let from = await originalOf(packId);
-  let isNew = false;
+  let isNew = !!from?.isPicked;
   let why = '';
   if (!from) {
     why = await orStop(whyNoFile(packId, pack));

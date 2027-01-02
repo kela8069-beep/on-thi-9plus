@@ -4,17 +4,19 @@
 
 import { readChoices, readTrueFalse } from './answer-key.js';
 import { PART_ORDER } from './exam-format.js';
+import { straighten } from './key-columns.js';
+import { ESSAY, matchRows, questionOf, rowsOf, startOf } from './key-rows.js';
 import { signsOf, tidy } from './key-signs.js';
 import { answerIn, cleanNumber, isTorn } from './key-solutions.js';
 import { tableReader } from './key-tables.js';
-import { examNumber, isShare, partByHeading, partOfHeading, sectionOf } from './paper-parts.js';
+import { PART_SIGN, examNumber, headingIndex, isEssayHead, isRestOfNote, isShare, kindsNamed, partByHeading, partOfHeading, sectionOf } from './paper-parts.js';
 
 const LEAD = /^(câu|hỏi|số|stt|tt|đáp|án|đ\/a|đa|chọn|trả|lời|kết|quả|mã|đề|thi|phần|:|\|)$/i;
 const isLead = (t) => LEAD.test(t) || /^[a-d][).:]?$/.test(t);
 const KEY_HEADING = /^(bảng\s+)?(đáp án|hướng dẫn|lời giải|key)|^[-–—_.\s]*hết[-–—_.\s]*$/i;
 const SOLVING = /^\s*(?:lời\s+giải|hướng\s+dẫn|giải(?!\p{L}))/iu;
 const IN_QUESTION = /^(lời giải|hướng dẫn giải|đáp án\s*[:=.])/i;     // under a question these open its own solution, not the key of the paper
-const HEADING = /^(?:(?:(?:hướng dẫn\s+|lời\s+)?giải|(?:bảng\s+)?đáp án)(?:\s+chi tiết)?\s*[:.–—-]?\s*)?phần\s*(i{1,3}|[123])(?![\p{L}\d])[\s.:)–-]*/iu;
+const HEADING = new RegExp(`^(?:(?:(?:hướng dẫn\\s+|lời\\s+)?giải|(?:bảng\\s+)?đáp án)(?:\\s+chi tiết)?\\s*[:.–—-]?\\s*)?phần\\s*${PART_SIGN}[\\s.:)–-]*`, 'iu');
 const PAPER_CODE = /mã\s+đề(?:\s+thi)?\s*[:.]?\s*(\d{3,4})(?!\d)/i;
 const PAPER_LABEL = /(?:mã(?:\s+đề)?(?:\s+thi)?(?:\s+số)?\s*[:.]?\s*(\d{3,4})|^(?:đáp án\s+)?đề(?:\s+thi)?(?:\s+số)?\s*[:.]?\s*(\d{3}))(?!\d)/i;
 const PAPER_NUMBER = /^đề\s+(?:thi\s+)?(?:số\s+)?0?(\d{1,2})\s*[.:]?$/i;
@@ -35,10 +37,15 @@ const fourTruths = (t) => {
   return /^[ĐDS]{4}$/.test(s) ? [...s].map((c) => c !== 'S') : null;
 };
 
+// In a collection the note of a question says where it comes from: "Câu 1. [Sở GD&ĐT Hà Nội, mã đề 1206, Câu 4]", "Nguồn: …". That code is no name of this paper, but the one in "ĐÁP ÁN (MÃ ĐỀ 101)" is.
+const NOTE = /\[[^\]]*(?:\]|$)|\([^()]*(?:\)|$)|^[^[\]]*\]/g;
+const SOURCE = /^(?:nguồn|trích|theo)(?!\p{L})/iu;
+const withoutNotes = (text) => (SOURCE.test(text) || QUESTION.test(text) ? '' : text.replace(NOTE, (note) => (/\p{L}/u.test(note.replace(PAPER_LABEL, '')) ? ' ' : note)));
+
 // The code printed on the paper itself, as "101", or "#1" for "Đề số 1".
 export function paperCode(lines) {
   const first = lines.findIndex((l) => /^câu\s*1\s*[.:)]/i.test(l.text));
-  const code = lines.slice(0, 60).map((l) => PAPER_CODE.exec(l.text)?.[1]).find(Boolean);
+  const code = lines.slice(0, 60).map((l, i) => PAPER_CODE.exec(i < first ? l.text : withoutNotes(l.text))?.[1]).find(Boolean);
   if (code) return String(Number(code));
   const number = lines.slice(0, Math.max(0, first)).map((l) => PAPER_NUMBER.exec(l.text)?.[1] || examNumber(l.text)).find(Boolean);
   return number ? `#${Number(number)}` : null;
@@ -46,7 +53,8 @@ export function paperCode(lines) {
 
 // Collects the answers. sure: 2 from a table or a list, 1 from the words of a solution. Two different ones make a doubt, the surer one stays.
 // places: where the answer stands in the key. gaps: where an answer stands that could not be read, name -> [place, …].
-function answerBook(parts) {
+// placeOf(part, n): the place of a question in the app when more than its kind and number are needed to tell, see key-rows.js. null: there is none, undefined: the two are enough.
+function answerBook(parts, placeOf = () => undefined) {
   const found = { choice: new Map(), truefalse: new Map(), short: new Map() };
   const doubts = new Set();
   const places = new Map();
@@ -54,7 +62,7 @@ function answerBook(parts) {
   let statements = new Map();
   const before = { choice: 0, truefalse: parts.choice.count, short: parts.choice.count + parts.truefalse.count };
   // Parts II and III may start again from 1 or carry on from the part before.
-  const atOf = (part, n) => [n, n - before[part]].find((m) => m >= 1 && m <= parts[part]?.count);
+  const atOf = (part, n) => { const own = placeOf(part, n); return own === undefined ? [n, n - before[part]].find((m) => m >= 1 && m <= parts[part]?.count) : own; };
   const keep = (map, name, boxes) => { const real = boxes.filter((b) => b?.sheet !== undefined); if (real.length) map.set(name, [...(map.get(name) || []), ...real]); };
   const book = {
     before, doubts, places, gaps,
@@ -95,7 +103,7 @@ const placeAfter = (line, x, next = Infinity) => ({ sheet: line.sheet, x0: x, x1
 const NOTHING = /(?:đáp\s*án|đáp\s*số|trả\s*lời|kết\s*quả|đs|kq)\s*(?:là\s*)?[:=.]?\s*[.;,]?\s*$/iu;
 // "Đáp án: ." with nothing readable after it, or "Câu 3:" alone on its line: the place of the number. lines: of one solution.
 function gapIn(lines) {
-  const drawn = lines.filter(({ line }) => !line.isRow && line.sheet !== undefined);
+  const drawn = lines.filter(({ line }) => !line.isRow && line.sheet !== undefined && line.items.length);
   if (!drawn.length) return null;
   const { line, text } = drawn.findLast((l) => NOTHING.test(tidy(l.text))) || drawn[0];
   if (lines.length === 1 && !text.trim()) { const last = line.items.at(-1); return placeAfter(line, last.x + last.w); }
@@ -108,13 +116,29 @@ function gapIn(lines) {
 // Returns { choice: [...], truefalse: [...], short: [...] } with null where nothing was found,
 // doubts: names like "choice-3" where the paper says two different things, codes: paper codes seen in a shared key.
 // places, gaps: name -> boxes on the drawn pages, see answerBook.
-// isKey: the lines are an answer file, not an exam.
-export function findAnswers(lines, parts, code = null, isKey = false) {
+// isKey: the lines are an answer file, not an exam. rows: of the exam, when its parts come back, see key-rows.js.
+export function findAnswers(all, parts, code = null, isKey = false, rows = null) {
+  const lines = straighten(all);
+  if (!rows) return goThrough(lines, parts, code, isKey);
+  // The first time only shows where the rows of the key begin.
+  const own = rowsOf(goThrough(lines, parts, code, isKey, rows).numbers);
+  const found = matchRows(own, rows);
+  const begins = { on: new Map(), inside: new Map() };
+  own.forEach(({ line, isInside }, i) => { const map = begins[isInside ? 'inside' : 'on']; map.set(line, [...(map.get(line) || []), found[i]]); });
+  return goThrough(lines, parts, code, isKey, rows, begins);
+}
+
+const kindOf = (row) => { const kinds = new Set([...row.items.values()].map((q) => q.part)); return kinds.size === 1 ? [...kinds][0] : null; };
+
+// begins: line -> the rows of the exam that are answered from there on. numbers, in what it returns: every question that is answered or solved here, see rowsOf.
+function goThrough(lines, parts, code, isKey, rows = null, begins = null) {
   const used = PART_ORDER.filter((p) => parts[p].count);
   const single = used.length === 1 ? used[0] : null;     // a paper with one kind of question needs no headings
-  const book = answerBook(parts);
+  let row;                 // of the exam: null for one it does not have, undefined when that is not known
+  const book = answerBook(parts, (kind, n) => { const q = rows && questionOf(rows, row, kind, n); return q ? q.at : rows ? q : undefined; });
   const codes = new Set();
   const ask = lines.some((l) => QUESTION.test(l.text)) ? QUESTION : NUMBERED;
+  const headings = new Set(lines.flatMap(({ text }) => { const sign = text.length < 160 && !isEssayHead(text) && HEADING.exec(text)?.[1]; return sign ? [headingIndex(sign)] : []; }).filter((i) => i !== null));
   let inKey = isKey;       // past a heading such as "ĐÁP ÁN"
   let isSolved = isKey;    // past the questions of the exam itself
   let asked = 0;
@@ -126,9 +150,35 @@ export function findAnswers(lines, parts, code = null, isKey = false) {
   let last = 0;
   // The question whose solution is being read: { n, lines: [{ line, text }], isEntry, isAsked }. isEntry: its answer stands beside its number. isAsked: the lines begin with the question itself.
   let current = null;
-  const tables = tableReader({ book, parts, used, code, where: () => ({ part, inKey }), onCode: (c) => codes.add(c) });
+  let isLeft = false;      // inside a part that the exam does not have, such as its essay questions
+  let section = null;      // the number of the last heading, from 0
+  let opened = null;       // that heading, until the first number under it
+  let here = null;         // the line that is being read
+  const numbers = [];
+  const note = (n, start = '') => {
+    const old = numbers.at(-1);
+    if (old?.n === n && old.spot === here) { old.start ||= start; return; }
+    numbers.push({ n, section, start, spot: here, line: opened || here });
+    opened = null;
+  };
+  // Side by side on one line: 1 2 3 4 | 1 2 3 4 5 6.
+  const pass = (n) => { const inside = begins?.inside.get(here); if (inside?.length && n <= passed) row = inside.shift(); passed = n; note(n); };
+  let passed = 0;
+  const answers = {
+    put(kind, n, ...rest) { pass(n); book.put(kind, n, ...rest); },
+    miss(kind, n, ...rest) { pass(n); book.miss(kind, n, ...rest); },
+    state(n, ...rest) { if (n !== passed) pass(n); book.state(n, ...rest); },
+  };
+  const tables = tableReader({ book: answers, parts, used, code, where: () => ({ part, inKey }), onCode: (c) => codes.add(c) });
 
-  const partOf = (n) => part ?? (n > book.before.short ? 'short' : !isHeaded && round ? used[Math.min(round, used.length - 1)] : null);
+  const partOf = (n) => (row ? row.items.get(n)?.part ?? null : part ?? (n > book.before.short ? 'short' : !isHeaded && round ? used[Math.min(round, used.length - 1)] : null));
+  // What a heading says counts more than its number. In a paper without multiple choice "PHẦN I" and "PHẦN II" are its two parts.
+  function partUnder(index, text) {
+    const told = kindsNamed(text);
+    if (told.length === 1 && parts[told[0]].count) return told[0];
+    if (headings.size === used.length && headings.has(index)) return used[[...headings].sort((a, b) => a - b).indexOf(index)];
+    return index > 2 ? null : PART_ORDER[partOfHeading(index, parts)];
+  }
   function close() {
     if (current) {
       const own = partOf(current.n);
@@ -147,34 +197,42 @@ export function findAnswers(lines, parts, code = null, isKey = false) {
 
   for (const [at, line] of lines.entries()) {
     let { text } = line;
+    here = line;
+    if (begins?.on.has(line)) { close(); [row] = begins.on.get(line); if (row) { part = kindOf(row); isLeft = false; } }
+    passed = 0;
     if (text.length < 130 && PAGE_LINE.test(text)) continue;
     if (current && isShare(text, ` ${current.lines.map((l) => l.text).join(' ')}`, lines[at + 1]?.text)) { current.lines.push({ line, text }); continue; }
-    let row = signsOf(line);
+    let signs = signsOf(line);
     // "ĐÁP ÁN VÀ LỜI GIẢI" opens the key. "Đáp án B C A" is a row of it.
-    if (KEY_HEADING.test(text) && text.length < 70 && !/[CFt]/.test(row.shape) && !(current && IN_QUESTION.test(text))) {
+    if (KEY_HEADING.test(text) && text.length < 70 && !/[CFt]/.test(signs.shape) && !((current || isLeft) && IN_QUESTION.test(text)) && !isEssayHead(text)) {
       inKey = true;
       isSolved = true;
-      if (!tables.isOpen()) { turnTo(single); [isHeaded, round, last] = [false, 0, 0]; }
+      if (!tables.isOpen()) { turnTo(row ? kindOf(row) : single); [isHeaded, isLeft, round, last, section] = [false, false, 0, 0, null]; }
     }
 
-    const heading = text.length < 160 && HEADING.exec(text);
-    const isWordy = /w/.test(row.shape) || (!row.labels.length && /^N?(tt)?$/.test(row.shape));     // not "Câu | Ý | Đúng | Sai"
-    const section = heading || !isWordy || ask.test(text) ? null : sectionOf(text)?.kind || (!current && text.length < 70 && !/[NCF]/.test(row.shape.slice(1)) && partByHeading(text));
-    if (heading || (section && section !== 'essay')) {
+    const isNote = isRestOfNote(text, lines[at - 1]?.text);
+    if (!isNote && isEssayHead(text)) { turnTo(null); [isLeft, section, opened] = [true, ESSAY, line]; continue; }
+    const heading = !isNote && text.length < 160 && HEADING.exec(text);
+    const index = heading ? headingIndex(heading[1]) : null;
+    const isWordy = /w/.test(signs.shape) || (!signs.labels.length && /^N?(tt)?$/.test(signs.shape));     // not "Câu | Ý | Đúng | Sai"
+    const kind = index !== null || isNote || !isWordy || ask.test(text) ? null : sectionOf(text)?.kind || (!current && text.length < 70 && !/[NCF]/.test(signs.shape.slice(1)) && partByHeading(text));
+    if (index !== null || (kind && kind !== 'essay')) {
       const isSeveral = heading && HEADING.test(text.slice(heading[0].length));     // "PHẦN I | PHẦN II | PHẦN III" above one wide table
-      turnTo(isSeveral ? single : heading ? PART_ORDER[partOfHeading((Number(heading[1]) || heading[1].length) - 1, parts)] : section);
-      isHeaded = true;
-      if (!heading || isSeveral) continue;
+      const next = isSeveral ? single : index !== null ? partUnder(index, text) : kind;
+      turnTo(row ? kindOf(row) : next);
+      [isHeaded, isLeft, section, opened] = [true, next === null && !isSeveral, isSeveral ? null : index, line];
+      if (index === null || isSeveral) continue;
       // "PHẦN I. 1.B 2.A 3.C": the answers can follow on the same line, or in the next cells.
       text = text.slice(heading[0].length);
       if (!text) continue;
-      row = signsOf(line.isRow && HEADING.test(line.items[0].str) ? { ...line, items: line.items.slice(1) } : textLines(text)[0]);
-      if (!otherPaper && tables.read(row)) continue;
+      signs = signsOf(line.isRow && HEADING.test(line.items[0].str) ? { ...line, items: line.items.slice(1) } : textLines(text)[0]);
+      if (!otherPaper && (rows ? row !== null : !isLeft) && tables.read(signs)) continue;
       if (!ask.test(text)) continue;
     }
+    if (row === null || (isLeft && !rows)) continue;
 
-    const isTable = /^K{2,}$/.test(row.shape) || (tables.isOpen() && row.shape.length > 4);
-    const label = !isTable && (code?.startsWith('#') ? PAPER_NUMBER : PAPER_LABEL).exec(text);
+    const isTable = /^K{2,}$/.test(signs.shape) || (tables.isOpen() && signs.shape.length > 4);
+    const label = !isTable && (code?.startsWith('#') ? PAPER_NUMBER : PAPER_LABEL).exec(withoutNotes(text));
     if (label) {
       const name = `${code?.startsWith('#') ? '#' : ''}${Number(label[1] || label[2])}`;
       if (!code?.startsWith('#')) codes.add(name);
@@ -184,16 +242,17 @@ export function findAnswers(lines, parts, code = null, isKey = false) {
       book.turn();
       text = text.replace(label[0], '').replace(/^[\s:.\-–]+/, '');
       if (!text.trim()) continue;
-      [row] = [signsOf(textLines(text)[0])];
+      signs = signsOf(textLines(text)[0]);
     }
     if (otherPaper) continue;
 
-    const question = ask.exec(text);
+    const question = !isNote && ask.exec(text);
     const n = question && Number(question[1]);
     if (question && (ask === QUESTION || n === last + 1 || n === 1)) {
       close();
-      const isRead = tables.read(row);
-      if (isRead === 'table' || (isRead && !/^N(C|F|t{4}|[NMK])$/.test(row.shape))) continue;
+      const isRead = tables.read(signs);
+      if (isRead === 'table' || (isRead && !/^N(C|F|t{4}|[NMK])$/.test(signs.shape))) continue;
+      note(n, isRead ? '' : startOf([text, ...lines.slice(at + 1, at + 4).map((l) => l.text)].join(' ')));
       if (n <= last) round += 1;
       last = n;
       if (!isRead) tables.close();
@@ -204,12 +263,12 @@ export function findAnswers(lines, parts, code = null, isKey = false) {
       continue;
     }
     // What stands under a question belongs to its solution, unless it is a table or a list with numbers of its own.
-    const mayBeRow = !current || (/[NK]/.test(row.shape) && ((current.isEntry && !current.lines.length) || isKeyRow(line, row)));
-    if (mayBeRow && tables.read(row)) { if (current) close(); continue; }
+    const mayBeRow = !current || (/[NK]/.test(signs.shape) && ((current.isEntry && !current.lines.length) || isKeyRow(line, signs)));
+    if (mayBeRow && tables.read(signs)) { if (current) close(); continue; }
     if (current) { current.lines.push({ line, text }); if (text.length > LONG) inKey = false; }
   }
   close();
-  return { choice: book.list('choice'), truefalse: book.list('truefalse'), short: book.list('short'), doubts: book.doubts, codes: [...codes], places: book.places, gaps: book.gaps };
+  return { choice: book.list('choice'), truefalse: book.list('truefalse'), short: book.list('short'), doubts: book.doubts, codes: [...codes], places: book.places, gaps: book.gaps, numbers };
 }
 
 // For questions collected from several papers: each is read alone, with what stands under it. list: [{ part, n, lines }], n: its number inside the part.
@@ -251,9 +310,9 @@ function pairsIn(tokens, isValue) {
 }
 
 // Text typed or pasted by the user: everything findAnswers knows, tables that lost their shape, and bare rows such as "BACD", "ĐSĐĐ ĐSĐS" or "4,8; 540".
-export function readTyped(text, parts, code = null) {
+export function readTyped(text, parts, code = null, rows = null) {
   const clean = text.normalize('NFC');
-  const result = findAnswers(textLines(`ĐÁP ÁN\n${clean}`), parts, code);
+  const result = findAnswers(textLines(`ĐÁP ÁN\n${clean}`), parts, code, false, rows);
   if (result.codes.length > 1) return result;
   const isEmpty = (part) => result[part].every((v) => v === null);
   const fill = (part, values) => { if (isEmpty(part)) values.slice(0, parts[part].count).forEach((v, i) => { result[part][i] = v; }); };
@@ -267,9 +326,8 @@ export function readTyped(text, parts, code = null) {
       if (at) result[part][at - 1] ??= part === 'choice' ? v : part === 'truefalse' ? fourTruths(v) : cleanNumber(v);
     }
   }
-  const rows = clean.split('\n').map((t) => t.replace(/^\s*phần\s*(i{1,3}|[123])\s*[.:)\-–]*/i, '').trim()).filter(Boolean);
   const bare = { choice: '', truefalse: '', short: [] };
-  for (const row of rows) {
+  for (const row of clean.split('\n').map((t) => t.replace(/^\s*phần\s*(i{1,3}|[123])\s*[.:)\-–]*/i, '').trim()).filter(Boolean)) {
     if (/^[abcd?\s,.;-]+$/i.test(row) && /[abcd]/i.test(row)) bare.choice += row;
     else if (/^[đds?\s,.;-]+$/i.test(row)) bare.truefalse += ` ${row}`;
     else if (/^[-−–]?\d+(?:[.,]\d+)?(?:\s*(?:[;\n]|\s)\s*(?:[-−–]?\d+(?:[.,]\d+)?|\?))*\s*;?$/.test(row)) bare.short.push(row);

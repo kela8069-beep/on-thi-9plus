@@ -14,17 +14,18 @@ const nameOf = (files) => files.map((f) => `${f.name}|${f.size}|${f.lastModified
 const KEY = '|key';
 const isKey = ({ id }) => id.endsWith(KEY);
 
-// range, seen: as readPaper takes them. places: id of each question -> { page, y }, where it begins on the paper.
-export const keepOriginal = (id, files, { range = {}, seen = null, places = {} } = {}) => quietly(async () => {
+// range, seen: as readPaper takes them. places: id of each question -> { page, y }, where it begins on the paper. isPicked: the user chose this file later on, so nothing in it was compared with the exam.
+export const keepOriginal = (id, files, { range = {}, seen = null, places = {}, isPicked = false } = {}) => quietly(async () => {
   const size = files.reduce((sum, f) => sum + f.size, 0);
   if (size > ONE) return;
   const name = nameOf(files);
   const contents = await run('readonly', (_, data) => data.getKey(name)) === undefined ? await packFiles(files) : null;
-  await run('readwrite', (about, data) => { about.put({ id, name, size, range, seen, places, at: Date.now() }, id); if (contents) data.put(contents, name); });
+  await run('readwrite', (about, data) => { about.put({ id, name, size, range, seen, places, ...(isPicked && { isPicked }), at: Date.now() }, id); if (contents) data.put(contents, name); });
   await tidyOriginals();
 });
 
-// { files, range, seen, places }, or null
+export const isKept = (id) => quietly(async () => await run('readonly', (about) => about.getKey(id)) !== undefined);
+// { files, range, seen, places, isPicked }, or null
 export const originalOf = (id) => quietly(async () => {
   const found = await run('readonly', (about) => about.get(id));
   const files = found && unpackFiles(await run('readonly', (_, data) => data.get(found.name)));
@@ -35,6 +36,7 @@ export const originalOf = (id) => quietly(async () => {
 export const keepKey = (id, files, { seen = null, ...about } = {}) => keepOriginal(id + KEY, files, { range: about, seen });
 // { files, range: { number, pages }, seen }, or null
 export const keptKey = (id) => originalOf(id + KEY);
+export const hasKey = (id) => isKept(id + KEY);
 
 // The files of another exam that stood in the same file, for an exam without files of its own. The titles of such exams differ only in their number: "Bộ 15 đề, đề 5".
 const setOf = (title) => { const [, before, after] = /^(.*đề )\d+(.*)$/i.exec(title) || []; return before && before + after; };

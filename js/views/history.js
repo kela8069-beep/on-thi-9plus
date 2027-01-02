@@ -5,7 +5,7 @@ import { localDate, addDays, showDate } from '../dates.js';
 import { esc, num, options, pageHead, signed } from '../html.js';
 import { icon } from '../icons.js';
 import { beginExam } from '../begin-exam.js';
-import { WORK_KINDS, byMonth, examScores, hasScore, minutesOf, pickRows, withTries } from '../history.js';
+import { WORK_KINDS, byMonth, examScores, hasScore, isOfExam, minutesOf, pickRows, withTries } from '../history.js';
 import { countedWork, getOff } from '../off.js';
 import { showOpenRuns } from '../open-box.js';
 import { isSolved } from '../pack.js';
@@ -26,11 +26,11 @@ export async function historyView(root, params) {
   const dayName = (on) => (on === today ? 'Hôm nay' : on === addDays(today, -1) ? 'Hôm qua' : showDate(on));
 
   const row = ({ attempt: a, no, change }) => {
-    const pack = a.kind === 'practice' ? null : packs.get(a.packId);
+    const pack = isOfExam(a) ? packs.get(a.packId) : null;
     const minutes = minutesOf(a);
     const right = a.answers.filter((x) => x.points === x.max).length;
     const facts = [
-      SUBJECTS[a.subject].name, WORK_KINDS[a.kind].toLowerCase(), a.answers.length ? `đúng trọn ${right}/${a.answers.length} câu` : '',
+      SUBJECTS[a.subject].name, a.untimed ? 'không tính giờ' : WORK_KINDS[a.kind].toLowerCase(), a.answers.length ? `đúng trọn ${right}/${a.answers.length} câu` : '',
       a.waiting?.length ? `${a.waiting.length} câu chờ đáp án` : '', a.out ? `${a.out.length} câu không tính điểm` : '', minutes ? `${minutes} phút` : '', a.sample ? 'đề mẫu' : '',
     ].filter(Boolean).join(', ');
     const again = no > 1 ? `Lần ${no}${change === null ? '' : change === 0 ? ', bằng lần trước' : `, ${signed(change)} điểm so với lần trước`}.` : '';

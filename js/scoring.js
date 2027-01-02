@@ -9,7 +9,7 @@ export function normalizeShort(value) {
 }
 
 export function isBlank(question, answer) {
-  if (question.part === 'truefalse') return !answer || answer.every((a) => a === null || a === undefined);
+  if (question.part === 'truefalse') return !Array.isArray(answer) || answer.every((a) => a === null || a === undefined);
   return answer === null || answer === undefined || answer === '';
 }
 

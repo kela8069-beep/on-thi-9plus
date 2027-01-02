@@ -1,5 +1,8 @@
 // How a paper marks its questions: "Câu 5.", "Câu 5 (NB):", "Câu hỏi 5", "Câu 5 Cho …", "Câu 5" alone on its line, "Bài 5." or only "5.".
 // All of them are written as "Câu 5. …" in the text of the line, so the rest of the app has one form to look for.
+import { tableLines } from './key-columns.js';
+import { isRestOfNote } from './paper-parts.js';
+
 const PLAIN = /^c[âa]u\s*(\d{1,2})(?!\d)\s*[.:)\]([](?!\s*mỗi câu)/i;
 const LOOSE = /^c[âaăầấã]u\s*(?:hỏi\s*)?(?:số\s*)?(?:[.:]\s*)?(\d{1,2})(?!\d)\s*([^\p{L}\p{N}\s]*)\s*/iu;
 const EARLY = /^c\S?u\s*[.:]/i;        // "Câu . 5 cho …": the sign stands before the number
@@ -12,6 +15,8 @@ const OPENS = /^[\p{Lu}\p{N}“"([]/u;
 const ALONE = { cau: /^c[âaăầấã]u\s*(?:hỏi\s*)?(?:số\s*)?(\d{1,2})\s*[.:)]?$/iu, bai: /^bài\s*(?:tập\s*)?(?:số\s*)?(\d{1,2})\s*[.:)]?$/iu };
 const NEAR = 5;              // so many lines under a number that stands alone its question begins: labels of a figure can come in between
 const TALL = 5;              // heights of a line; so much free space under the number holds a picture
+// "Câu 1 B Câu 2 A Câu 3 C": a row of answers and no question.
+const ANSWERS = /^(?:câu\s*\d{1,2}\s*[.:)]?\s*(?:[A-D]|[ĐS]{4}|(?:(?:đúng|sai|[đs])[\s,;–-]+){3}(?:đúng|sai|[đs])|[-−–]?\d+(?:[.,]\d+)?)(?:[\s,;]+|$)){2,}$/iu;
 
 // lines: all lines of the paper. "cau", "bai" or "so".
 export function styleOf(lines) {
@@ -95,9 +100,13 @@ function countedLines(pages) {
 // Finds the lines where a question starts, looking at the whole paper at once.
 // pages: the lines of each page. Gives { style, heads }: for each page a map from the place of the line to the number of the question.
 export function findHeads(pages) {
-  const style = styleOf(pages.flat());
+  const all = pages.flat();
+  const tables = tableLines(all);
+  const style = styleOf(tables.size ? all.filter((l) => !tables.has(l)) : all);
   if (style === 'so') return { style, heads: countedLines(pages) };
-  const list = pages.flatMap((lines, page) => lines.flatMap(({ text, isSeen, own }, at) => {
+  const list = pages.flatMap((lines, page) => lines.flatMap((line, at) => {
+    const { text, isSeen, own } = line;
+    if (tables.has(line) || ANSWERS.test(text) || isRestOfNote(text, lines[at - 1]?.text)) return [];
     if (style === 'cau' && PLAIN.test(text)) return [{ page, at, n: Number(PLAIN.exec(text)[1]), isSure: !isSeen && !own }];      // a number that was only seen can be misread
     const alone = ALONE[style].exec(text);
     if (alone) return hasQuestion(lines, at, style) ? [{ page, at, n: Number(alone[1]) }] : [];

@@ -8,6 +8,7 @@ import { chip, icon } from '../icons.js';
 import { TIME_ERROR, limitField, readLimit } from '../exam-time.js';
 import { importFile } from '../backup.js';
 import { beginExam } from '../begin-exam.js';
+import { originalPage } from '../file-pages.js';
 import { showOpenRuns } from '../open-box.js';
 import { runPage, withoutExam } from '../open-runs.js';
 import { LEVELS, getLevels, keyOf, rateExam } from '../level.js';
@@ -78,18 +79,20 @@ export async function practice(root, params, refresh) {
           ${limitField}
           <button class="btn">Bắt đầu</button>
         </form><p class="hint" id="found" aria-live="polite"></p></section>` : ''}
-    ${exams.length ? `<section><h2>Thi thử bấm giờ</h2>${allExams.length > 1 ? `<div class="filters">
+    ${exams.length ? `<section><h2>Làm cả đề</h2>${allExams.length > 1 ? `<div class="filters">
         <label class="field">Loại đề<select id="kind">${options(kinds, kind[0])}</select></label>
         <label class="field">Xếp theo<select id="sort">${options(Object.entries(SORTS), sort)}</select></label>
         <label class="field">Tìm theo tên<input type="search" id="find" placeholder="VD: Bắc Ninh" autocomplete="off"></label></div>` : ''}<p class="hint" id="no-exam" aria-live="polite"></p><p class="hint">${isSchool(subject) ? '' : 'Đề 8+ khó ngang đề thi thật, 7+ dễ hơn, 9+ khó hơn. '}Mức của đề và câu là ước tính.</p><ul class="cards" id="exams">${exams.map((p) => {
         const tries = attempts.filter((a) => a.packId === p.id && a.kind !== 'practice');
+        const loose = attempts.filter((a) => a.packId === p.id && a.untimed).length;
+        const work = [tries.length && `đã làm ${tries.length} lần`, loose && (tries.length ? `${loose} lần không tính giờ` : `đã làm ${loose} lần không tính giờ`)].filter(Boolean).join(', ');
         const best = tries.filter(hasScore).map(outOfTen).sort((a, b) => b - a)[0];
         const rated = rating.get(p.id);
         return `<li>${levelMark(rated?.name)}<h3>${esc(p.title)}</h3>${best === undefined ? '' : `<p class="best">${num(best)}<small>cao nhất</small></p>`}
-          <div><p>${p.questions.length} câu, ${minutesFor(subject, p.questions)} phút${isFullExam(subject, p.questions) ? '' : ', chưa đủ đề'}${tries.length ? `, <a href="#/lich-su?de=${encodeURIComponent(p.id)}">đã làm ${tries.length} lần</a>` : ''}${p.source && p.source !== p.title ? `. Nguồn: ${esc(p.source)}` : ''}</p>
+          <div><p>${p.questions.length} câu, ${minutesFor(subject, p.questions)} phút${isFullExam(subject, p.questions) ? '' : ', chưa đủ đề'}${work ? `, <a href="#/lich-su?de=${encodeURIComponent(p.id)}">${work}</a>` : ''}${p.source && p.source !== p.title ? `. Nguồn: ${esc(p.source)}` : ''}</p>
           ${looksMisfiled(p) ? `<p class="warn">Có thể không phải đề ${SUBJECTS[subject].name}. <a href="#/nhap-de?id=${encodeURIComponent(p.id)}">Đổi môn</a></p>` : ''}<p>${isSolved(p, off) ? '' : `Chờ đáp án ${p.questions.filter((q) => q.unsolved && !off.has(keyOf(p.id, q.id))).length} câu. `}${rated ? `${num(rated.hardPoints)} điểm ở câu 8+ và 9+, làm hết khoảng ${rated.minutes} phút${p.questions.some((q) => q.guessed) ? '. App ước tính' : ''}` : 'Chưa xếp độ khó'}</p></div>
           <div class="row">${isSolved(p, off) ? `<button class="btn quiet small" data-exam="${esc(p.id)}">Vào thi</button>` : `<a class="btn quiet small" href="#/nhap-de?id=${encodeURIComponent(p.id)}">Điền đáp án</a>`}<a class="btn text small" href="#/chon-cau?id=${encodeURIComponent(p.id)}">Chọn câu</a>${isSolved(p, off) && p.questions.every((q) => q.inImage) ? `<a class="btn text small" href="#/nhap-de?id=${encodeURIComponent(p.id)}">Sửa</a>` : ''}
-            <span class="tools"><button class="btn text small" data-share="${esc(p.id)}" aria-label="Chia sẻ" title="Chia sẻ">${icon('share')}</button><button class="btn text small" data-remove="${esc(p.id)}" aria-label="Xóa" title="Xóa">${icon('trash')}</button></span></div></li>`;
+            <span class="tools"><a class="btn text small" href="${originalPage(p.id)}">${icon('file')}File gốc</a><button class="btn text small" data-share="${esc(p.id)}" aria-label="Chia sẻ" title="Chia sẻ">${icon('share')}</button><button class="btn text small" data-remove="${esc(p.id)}" aria-label="Xóa" title="Xóa">${icon('trash')}</button></span></div></li>`;
       }).join('')}</ul></section>`
       : isSchool(subject) ? `<div class="blank"><h3>Chưa có đề ${SUBJECTS[subject].name}</h3><p>Nhập đề giữa kì, cuối kì từ file PDF, Word hoặc ảnh. App tách câu, chấm và đưa câu sai vào sổ như các môn khác. Điểm môn này không tính vào tổng điểm thi tốt nghiệp.</p>
         <div class="row"><a class="btn" href="#/nhap-de?mon=${subject}">Nhập đề</a></div></div>`

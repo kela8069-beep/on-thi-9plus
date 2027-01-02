@@ -3,6 +3,7 @@
 import { hasNote } from './card.js';
 import * as db from './db.js';
 import { ask } from './html.js';
+import { ownLevel } from './level.js';
 
 const START = 'gone/';
 export const isGoneId = (id) => typeof id === 'string' && id.startsWith(START);
@@ -15,7 +16,9 @@ const without = (history, other) => history.filter((h) => !other.some((x) => x.o
 export function goneFrom(card, before) {
   const own = (card.history || []).filter((h) => !h.inRun);
   const history = [...without(before?.value?.history || [], own), ...own];
-  return history.length && !card.sample ? { id: START + card.id, value: { subject: card.subject, createdOn: card.createdOn, history }, at: Date.now() } : null;
+  // What kind of question it was, for the effort score
+  const kind = { topic: card.topic, part: (card.question || card).part, level: card.level || (card.question ? ownLevel(card.question) : null) };
+  return history.length && !card.sample ? { id: START + card.id, value: { subject: card.subject, ...kind, createdOn: card.createdOn, history }, at: Date.now() } : null;
 }
 
 // The kept reviews in the form of cards that hold nothing else. cards: the book. What is back in it with its reviews counts there.

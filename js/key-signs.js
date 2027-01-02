@@ -56,7 +56,7 @@ function scan(text) {
 export const tidy = (text) => text.normalize('NFC').replace(/[\u00d0\u0189]/g, 'Đ').replace(/[\u00f0\u0256]/g, 'đ');
 
 // The words of a line. A PDF cuts words into pieces, and pieces that touch belong together.
-function wordsOf(line) {
+export function wordsOf(line) {
   const words = [];
   let end = null;
   for (const { x, w, h, str } of line.items) {
@@ -90,7 +90,7 @@ const CELL = /^(?:[NKMCFxabcdt]|N[abcd]|N(?:C|F|[NKM])|N?(?:[abcd]t)+|(?:N(?:C|F
 // The signs of one cell. Words in it are left out: a unit, the text of a statement, a reason.
 function cellSigns({ x, w, str, top, bottom, isPicture }, sheet) {
   const place = { x: x + w / 2, box: { sheet, x0: x, x1: x + w, y0: top, y1: bottom } };
-  const all = scan(tidy(str).replace(POINTS, ' ').replace(/^(\s*[-−–]?\s*\d+),\s(\d{1,3}\s*)$/, '$1,$2')).map((s) => ({ ...s, ...place }));
+  const all = scan(tidy(str).replace(POINTS, ' ').replace(/^\s*[≈≃=]\s*/, '').replace(/^(\s*[-−–]?\s*\d+),\s(\d{1,3}\s*)$/, '$1,$2')).map((s) => ({ ...s, ...place }));
   const labels = all.filter((s) => !s.form);
   const own = all.filter((s) => s.form);
   const forms = own.map((s) => s.form).join('');

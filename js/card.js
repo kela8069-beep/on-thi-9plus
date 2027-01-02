@@ -56,8 +56,12 @@ export function wrongAnswers(attempts) {
   [...attempts].sort((a, b) => a.finishedAt - b.finishedAt).forEach((a) => a.answers.forEach((x) => { if (x.points < x.max) found.set(x.cardId || `${x.packId}/${x.questionId}`, x.answer); }));
   return found;
 }
-// undefined when it is not known
-export const wrongOf = (card, found) => (card.wrong ? card.wrong.answer : found?.get(card.id));
+// undefined when it is not known, or when it belongs to another kind of question: the exam was corrected after the user had worked on it.
+export function wrongOf(card, found) {
+  const answer = card.wrong ? card.wrong.answer : found?.get(card.id);
+  const fits = !card.question || answer === null || Array.isArray(answer) === (card.question.part === 'truefalse');
+  return fits ? answer : undefined;
+}
 export const saidLine = (card, answer) => {
   const said = card.question ? (answer === undefined ? '' : saidText(card.question, answer)) : cleanText(card.mine);
   return said ? `<p class="said">Bạn đã trả lời: <strong>${rich(said)}</strong></p>` : '';

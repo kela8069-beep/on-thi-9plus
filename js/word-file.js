@@ -496,7 +496,7 @@ async function paint(ctx, blocks, pictures, top, width, height, scale, sheetWidt
   ctx.drawImage(image, 0, 0);
 }
 
-// Returns { count, page(n), close() }: page(n) gives the lines of a page and draws it on demand. unread: pictures that could not be shown.
+// Returns { count, sizeOf(n), page(n), close() }: page(n) gives the lines of a page and draws it on demand. unread: pictures that could not be shown.
 // isBare: the file holds only pictures, such as screenshots of questions. Then tops tells where they begin on the page.
 export async function openWord(file, pageWidth) {
   const word = await new WordFile(await unzip(file)).open();
@@ -522,11 +522,13 @@ export async function openWord(file, pageWidth) {
       page.bottom = r.bottom;
     }
     const pad = 20;
+    const sizeOf = (n) => ({ width: pageWidth, height: Math.round((pages[n - 1].bottom - pages[n - 1].top + pad * 2) * scale) });
     const isBare = word.pictures.size > 0 && sheet.textContent.replace(/[^\p{L}]/gu, '').length < 80 && !/c[âa]u\s*\d/i.test(sheet.textContent);
     return {
       count: pages.length,
       unread: word.unread,
       isBare,
+      sizeOf,
       page(n) {
         const { blocks, top, left, bottom } = pages[n - 1];
         const origin = { left, top: top - pad };
@@ -537,8 +539,7 @@ export async function openWord(file, pageWidth) {
             .filter((r) => r.width > sheetWidth * 0.4 && r.height > 40).map((r) => Math.round((r.top - origin.top) * scale)).sort((a, b) => a - b),
           formulas: () => blocks.flatMap((b, i) => formulasIn(b, words[i], origin, scale)),
           rows: () => blocks.filter((b) => b.localName === 'table').flatMap((b) => rowsIn(b, origin, scale)),
-          width: pageWidth,
-          height: Math.round((bottom - top + pad * 2) * scale),
+          ...sizeOf(n),
           async draw(ctx) {
             ctx.save();
             const height = Math.round((bottom - top + pad) * scale);

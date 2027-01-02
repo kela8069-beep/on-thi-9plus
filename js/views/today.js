@@ -1,11 +1,13 @@
 import * as db from '../db.js';
 import { chosenIds, isChosen, isChosenByUser, mainIds, schoolIds } from '../chosen.js';
-import { SUBJECTS, subjectNames } from '../exam-format.js';
+import { SUBJECTS, subjectNames, topicName } from '../exam-format.js';
 import { nextExams } from './next-exams.js';
 import { addDays, daysBetween, localDate, showDate } from '../dates.js';
 import { getGone } from '../gone.js';
 import { esc, num } from '../html.js';
 import { chip, icon } from '../icons.js';
+import { dayPlan } from '../day-plan.js';
+import { effortOf } from '../effort.js';
 import { showBanner } from '../open-box.js';
 import { openRuns } from '../open-runs.js';
 import { aboutUnfinished } from '../unfinished.js';
@@ -15,6 +17,7 @@ import { getStars } from '../star.js';
 import { averageScore } from '../stats.js';
 import { hasReason } from '../card.js';
 import { reviewQueue } from '../review-queue.js';
+import { ALL_TOPICS } from '../runs.js';
 import { dayGrid } from '../day-grid.js';
 import { bindTips, dial, spark } from '../small-charts.js';
 import { scoreDays, streakOf, studyDays, totalNow } from '../progress.js';
@@ -24,6 +27,8 @@ import { savedStoreList } from '../store.js';
 import { placeList, refreshNews, savedNews, unseenPapers } from '../news.js';
 import { byInterest, joinCopies } from '../paper-source.js';
 import { paperRow } from './news.js';
+import { effortNote, effortPanel } from './effort-panel.js';
+import { planLines, planReason, tomorrowPanel } from './plan-panel.js';
 import { lossPanel, scorePanel, sharePanel } from './home-charts.js';
 
 export async function today(root) {
@@ -43,6 +48,7 @@ export async function today(root) {
   const moved = sum.change ? `${sum.change > 0 ? 'Tăng' : 'Giảm'} ${num(Math.abs(sum.change))} ${sum.since ? `từ ${showDate(sum.since)}` : 'trong 7 ngày'}` : '';
   const left = daysBetween(day, examDate);
   const studied = studyDays(allAttempts, worked);
+  const effort = effortOf({ attempts: allAttempts, cards: worked, stars, levels });
   const streak = streakOf(studied, day);
   const doneToday = studied.get(day) || 0;
   const freshInk = doneToday > 0 && inkedOn !== day;     // the first look at today's square after studying
@@ -63,6 +69,13 @@ export async function today(root) {
   }
 
   const empty = !allPacks.some((p) => !isDaily(p)) && !allAttempts.length && !allCards.length;
+  // The plan of a day takes an exam that was started before that day as done, so beginning one does not change it.
+  const planFor = (on) => dayPlan({ on, subjects, packs, attempts, cards, gone: gone.filter(isChosen), off, stars, levels, store, target, examDate, limit, effort,
+    open: open.filter((r) => r.packId && localDate(new Date(r.startedAt)) < on).map((r) => r.packId) });
+  const plan = empty || left < 1 ? { items: [] } : planFor(day);
+  const begun = ({ kind, subject, topic }) => open.find((r) => r.subject === subject && localDate(new Date(r.startedAt)) === day && (kind === 'exam' ? r.packId : r.title === (topic ? topicName(subject, topic) : ALL_TOPICS)));
+  tasks.push(...planLines(plan, line, begun));
+  const tomorrow = effort.days.has(day) && left > 1 ? tomorrowPanel(planFor(addDays(day, 1))) : '';
   const reasonsMissing = cards.filter((c) => !hasReason(c) && !c.mastered).length;
   const since = lastBackup || [...allAttempts.map((a) => a.on), ...allCards.map((c) => c.createdOn)].sort()[0];
   const backupOld = since && daysBetween(since, day) >= 14;
@@ -78,7 +91,7 @@ export async function today(root) {
     <header class="cover"><div id="resume"></div>
       <h1>${left > 0 ? `Còn <b>${left}</b> ngày` : left === 0 ? 'Hôm nay thi' : 'Đã qua ngày thi'}</h1>
       <p>Thi tốt nghiệp ngày ${showDate(examDate)}. <a href="#/cai-dat">Sửa</a></p>
-      ${left > 0 ? `${dayGrid(studied, day, examDate, freshInk)}<p class="streak">${icon('flame')}<span>${streakText}</span></p>` : ''}
+      ${left > 0 ? `${dayGrid(studied, day, examDate, freshInk)}<p class="streak">${icon('flame')}<span>${streakText}</span>${effortNote(effort, day)}</p>` : ''}
     </header>
     <section class="panel gauges" aria-label="Điểm trung bình từng môn"><p class="hint">Điểm trung bình, mục tiêu ${num(target)} mỗi môn</p>
       <dl class="scores n${subjects.length}" style="--n:${subjects.length}">${subjects.map((s) => {
@@ -91,7 +104,7 @@ export async function today(root) {
     </section>
     <div class="todo">
       <div id="fresh" role="status"></div>
-      <section class="panel now"><h2>Hôm nay</h2>
+      <section class="panel now"><h2>Hôm nay</h2>${planReason(plan) ? `<p class="hint">${planReason(plan)}</p>` : ''}
         ${tasks.length ? '' : empty ? `<h3>Bắt đầu từ bài gần nhất của bạn</h3>
           <p>Chấm một đề giấy vừa làm, rồi chụp lại những câu sai. Từ ngày mai app sẽ nhắc bạn làm lại.</p>
           <div class="row"><a class="btn" href="#/them-loi">Thêm câu sai</a><a class="btn quiet" href="#/cham-bai">Chấm bài làm giấy</a><a class="btn quiet" href="#/nhap-de">Nhập đề</a></div>`
@@ -106,6 +119,8 @@ export async function today(root) {
       }).join('')}</ul></section>` : ''}
     </div>
     <div class="side">
+      ${effortPanel(effort, day)}
+      ${tomorrow}
       ${scorePanel(attempts, subjects, target)}
       ${sharePanel(allAttempts, worked, subjects, schoolIds(), day)}
       <section class="panel" id="news" hidden></section>
@@ -113,7 +128,14 @@ export async function today(root) {
   </main>`;
 
   root.querySelectorAll('.plot').forEach(bindTips);
-  nextExams(root.querySelector('#next'), { packs, attempts, cards: [...cards, ...gone], off, stars, levels, today: day, target, examDate, subjects, open: open.filter((r) => r.kind === 'exam').map((r) => r.packId), store });
+  const next = nextExams(root.querySelector('#next'), { packs, attempts, cards: [...cards, ...gone], off, stars, levels, today: day, target, examDate, subjects, open: open.filter((r) => r.packId).map((r) => r.packId), store });
+
+  root.querySelectorAll('[data-plan]').forEach((button) => button.addEventListener('click', async () => {
+    const { kind, subject, topic = '', level, count, done } = plan.items[button.dataset.plan];
+    const name = button.textContent;
+    if (kind === 'exam') await next.exam(subject, button); else await next.practise(subject, topic, count - done, level);
+    Object.assign(button, { disabled: false, textContent: name });      // an exam from the store says there that it is on its way
+  }));
 
   const drawNews = async (news) => {
     const fresh = await unseenPapers(news);
