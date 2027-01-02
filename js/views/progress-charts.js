@@ -45,6 +45,6 @@ export function mistakesPanel(cards, subjects) {
     <p class="hint">Sửa được là lần làm lại gần nhất đã đúng. Đúng ${STEPS.length} lần liền thì thành câu đã thuộc.</p>
     <p class="keys">${STATES.map(([id, name]) => `<span><i class="${id}"></i>${name}</span>`).join('')}</p>
     <ul class="bars">${rows.map((r) => `<li><div class="bar"><div class="label"><span>${SUBJECTS[r.s].name}</span><strong>${num(r.learned + r.better)}/${num(r.all)}</strong></div>
-      <div class="stack">${STATES.filter(([id]) => r[id]).map(([id]) => `<i class="${id}" style="flex-grow:${r[id]}"></i>`).join('')}</div>
+      <div class="stacked">${STATES.filter(([id]) => r[id]).map(([id]) => `<i class="${id}" style="flex-grow:${r[id]}"></i>`).join('')}</div>
       <small>${STATES.filter(([id]) => r[id]).map(([id, name]) => `${name.toLowerCase()} ${num(r[id])}`).join(', ').replace(/^./, (c) => c.toUpperCase())}</small></div></li>`).join('')}</ul></section>`;
 }

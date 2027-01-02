@@ -561,11 +561,11 @@ legend { padding: 0; }
 .pace .due { position: absolute; top: -3px; bottom: -3px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--ink); box-shadow: 0 0 0 2px var(--surface); }
 .keys { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--soft); font-size: 13px; }
 .keys i { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border-radius: 4px; vertical-align: -1px; }
-.stack { display: flex; gap: 2px; height: 10px; margin-top: 6px; border-radius: 5px; overflow: hidden; }
-.stack i { flex: 1 1 0; min-width: 4px; }
-.stack .learned, .keys .learned { background: var(--violet); }
-.stack .better, .keys .better { background: var(--half); }
-.stack .left, .keys .left { background: var(--sunk); }
+.stacked { display: flex; gap: 2px; height: 10px; margin-top: 6px; border-radius: 5px; overflow: hidden; }
+.stacked i { flex: 1 1 0; min-width: 4px; }
+.stacked .learned, .keys .learned { background: var(--violet); }
+.stacked .better, .keys .better { background: var(--half); }
+.stacked .left, .keys .left { background: var(--sunk); }
 .by-level { table-layout: fixed; }                                  /* the bars have one length, so they can be compared */
 .by-level th:first-child { width: 17%; }
 .by-level .track { height: 6px; }

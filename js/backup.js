@@ -4,6 +4,7 @@ import { localDate } from './dates.js';
 import { download } from './html.js';
 import { cleanSubjects, isChosen } from './chosen.js';
 import { SUBJECTS } from './exam-format.js';
+import { isGone } from './gone.js';
 import { isFlag } from './flags.js';
 import { getLevels, isLevel } from './level.js';
 import { checkPack } from './pack.js';
@@ -35,7 +36,7 @@ async function importBackup(data) {
 
   const theirs = new Map((data.settings || []).filter((s) => s?.id).map((s) => [s.id, s]));
   const settings = ['examDate', 'target', 'dailyLimit', 'subjects'].map((id) => theirs.get(id)).filter((s) => s && (s.id !== 'subjects' || cleanSubjects(s.value).length) && isNewer(s, settingsHere.get(s.id), 'at'));
-  settings.push(...[...theirs.values()].filter((s) => isFlag(s) && isNewer(s, settingsHere.get(s.id), 'at')));
+  settings.push(...[...theirs.values()].filter((s) => (isFlag(s) || isGone(s)) && isNewer(s, settingsHere.get(s.id), 'at')));
   const levels = theirs.get('levels');
   const chosen = Object.fromEntries(Object.entries(levels?.value || {}).filter(([, v]) => isLevel(v)));
   if (Object.keys(chosen).length) {

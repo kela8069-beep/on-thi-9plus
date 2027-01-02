@@ -2,6 +2,7 @@ import { shownSubjects, subjectOf } from '../chosen.js';
 import * as db from '../db.js';
 import { PARTS, PART_ORDER, REASONS, SUBJECTS, topicName } from '../exam-format.js';
 import { localDate, showDate } from '../dates.js';
+import { getGone } from '../gone.js';
 import { esc, num, pageHead, pickSubject, typeset } from '../html.js';
 import { icon } from '../icons.js';
 import { LEVELS, getLevels, keyOf, showTime } from '../level.js';
@@ -51,7 +52,7 @@ export async function topics(root, params) {
   const easyLost = lostAt([1, 2]);
   const hardLost = lostAt([3, 4]);
   const leaning = Math.sign(Math.round((hardLost - easyLost) * 100));
-  const rank = rankFor(subject, { attempts, cards, stars, levels, today: day });
+  const rank = rankFor(subject, { attempts, cards: [...cards, ...await getGone(allCards)], stars, levels, today: day });
   const tough = own.filter((p) => p.subject === subject).flatMap((p) => p.questions.map((q) => ({ ...rank.of(keyOf(p.id, q.id), q), q })))
     .filter((r) => r.isHard).sort((a, b) => b.score - a.score);
   const kindsMissed = (topic) => PART_ORDER.filter((part) => rank.often({ topic, part }).both).map((part) => PARTS[part]).join(', ');

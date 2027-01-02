@@ -47,7 +47,7 @@ export function noteField(card) {
 const typing = new Map();       // box -> { timer, now }, now() saves what was typed in it
 document.addEventListener('visibilitychange', () => { if (document.hidden) [...typing.values()].forEach(({ now }) => now()); });
 
-// changed(card): what else the page does once something was saved.
+// changed(card): what else the page does once something was saved. Gives a function that resolves when all that was written so far is saved.
 export function bindNotes(root, changed = () => {}) {
   let last = Promise.resolve();
   // One after the other, and always on the card as it is by then: a star or another device may have changed it. change gives the new values.
@@ -101,4 +101,5 @@ export function bindNotes(root, changed = () => {}) {
     const box = at !== undefined && boxOf(e);
     if (box) savePictures(box, (pictures) => pictures.filter((_, i) => i !== Number(at)));
   });
+  return () => { [...typing.values()].forEach(({ now }) => now()); return last; };
 }

@@ -6,6 +6,7 @@ import { ask, askForm, esc, options, pageHead, toast, typeset } from '../html.js
 import { chip } from '../icons.js';
 import { cardBack, cardFront, cardTitle, hasNote, hasReason, isWaiting, lotsOf, noteLine, noteText, saidLine, wrongAnswers, wrongOf } from '../card.js';
 import { LEVELS, getLevels, levelOf } from '../level.js';
+import { deleteCards, getGone } from '../gone.js';
 import { bindLevelFields, levelField } from '../level-field.js';
 import { countedCards, countedWork, getOff, offNote } from '../off.js';
 import { rankCards, reviewQueue } from '../review-queue.js';
@@ -29,9 +30,9 @@ async function deleteLots(cards, today) {
   form.addEventListener('change', count);
   count();
   const data = await answer;
-  const ids = data ? idsIn(data) : [];
-  if (ids.length) await db.commit({ remove: { cards: ids } });
-  return ids.length;
+  const ids = new Set(data ? idsIn(data) : []);
+  if (ids.size) await deleteCards(cards.filter((c) => ids.has(c.id)));
+  return ids.size;
 }
 
 const partOf = (c) => (Object.hasOwn(PARTS, c.part || '') ? c.part : PART_ORDER[0]);
@@ -70,7 +71,8 @@ export async function mistakes(root, params, refresh) {
   const shown = inView[view].filter((c) => !reason || view === 'chua' || c.reason === reason)
     .map((c) => ({ c, on: c.dueOn && c.dueOn < day ? day : c.dueOn || '9999', score: rank(c).score }))
     .sort((a, b) => a.on.localeCompare(b.on) || b.score - a.score).map(({ c }) => c);
-  const due = reviewQueue({ cards: cards.filter(isChosen), attempts, today: day, examDate, limit, stars, levels }).now.length;
+  const gone = (await getGone(allCards)).filter(isChosen);
+  const due = reviewQueue({ cards: cards.filter(isChosen), gone, attempts, today: day, examDate, limit, stars, levels }).now.length;
   const waiting = cards.filter(isWaiting).length;
   const notes = whole.filter((c) => hasNote(c) && (!subject || c.subject === subject)).length;
 
@@ -131,7 +133,7 @@ export async function mistakes(root, params, refresh) {
       typeset(body);
       body.querySelector('[data-remove]').addEventListener('click', async () => {
         if (!(await ask('Xóa câu này khỏi sổ lỗi sai?', 'Xóa câu', true))) return;
-        await db.remove('cards', card.id);
+        await deleteCards([card]);
         toast('Đã xóa câu này khỏi sổ lỗi sai.');
         refresh();
       });

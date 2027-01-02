@@ -13,6 +13,7 @@ import { besideOf, onHighlight } from '../js/margin-marks.js';
 import { layOver } from '../js/same-paper.js';
 import { cleanText } from '../js/clean-text.js';
 import { cardFrom, hasReason, isWaiting, lotsOf, wrongAnswers, wrongOf } from '../js/card.js';
+import { asCards, goneFrom, isGone } from '../js/gone.js';
 import { planSync } from '../js/sync-plan.js';
 import { blobSha } from '../js/git-hub.js';
 import { byMonth, examScores, pickRows, withTries } from '../js/history.js';
@@ -466,6 +467,7 @@ is('level of a question on its own', [guessLevelAlone('toan', 'choice'), guessLe
   is('15 a day, often missed and weak topics first', [q().now.length, q().later.length, q().now.slice(0, 2).map((c) => c.id)], [15, 5, ['hard', 'weak']]);
   is('a star comes first in the reviews', q({ stars: new Set(['7']) }).now[0].id, '7');
   is('reviews already done count', q({ cards: [...cards, make('done', { dueOn: '2027-01-06', history: [{ on: '2027-01-03', correct: true }] })] }).now.length, 14);
+  is('a deleted question counts as well, and brings no other one', q({ gone: asCards([goneFrom(make('away', { history: [{ on: '2027-01-03', correct: true }] }))], cards) }).now.length, 14);
   is('a bigger share when the exam is near', q({ today: '2027-06-10' }).now.length, 20);
   const t = reminderTimes('20:00', exam, new Date('2027-01-03T21:00:00'));
   is('reminder starts tomorrow when the hour has passed', [t.start, t.end], ['20270104T200000', '20270104T202000']);
@@ -485,6 +487,30 @@ is('level of a question on its own', [guessLevelAlone('toan', 'choice'), guessLe
 }
 
 is('streak of study days', (() => { const d = studyDays([{ on: '2027-01-01', kind: 'paper', answers: [] }, { on: '2027-01-02', kind: 'practice', answers: [{ points: 1, max: 1 }] }, { on: '2026-12-31', kind: 'practice', sample: true, answers: [{ points: 1, max: 1 }] }], [{ history: [{ on: '2027-01-03', correct: true }] }]); return [streakOf(d, '2027-01-03'), streakOf(d, '2027-01-04'), streakOf(d, '2027-01-05'), d.get('2027-01-02')]; })(), [3, 3, 0, 1]);
+
+// Two rules for the layout of one class name: the later one breaks every page that was made for the first.
+{
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(await (await fetch('../style.css')).text());
+  const names = [...sheet.cssRules].filter((r) => r.selectorText && r.style.display).flatMap((r) => r.selectorText.split(',')).map((s) => s.trim()).filter((s) => /^\.[\w-]+$/.test(s));
+  is('each class name is laid out once', [names.length > 30, names.filter((s, i) => names.indexOf(s) !== i)], [true, []]);
+}
+
+// Reviews of questions that were deleted from the mistake book
+{
+  const on = (day, correct = true, more = {}) => ({ on: day, correct, ...more });
+  const card = { id: 'p/1', subject: 'hoa', topic: 'este', createdOn: '2027-01-01', history: [on('2027-01-02', false), on('2027-01-03', false, { inRun: true }), on('2027-01-05')] };
+  const kept = goneFrom(card);
+  const days = (cards) => cards.map((c) => [c.id, c.subject, c.history.map((h) => h.on)]);
+  is('deleted: its reviews stay', [isGone(kept), days(asCards([kept], []))], [true, [['p/1', 'hoa', ['2027-01-02', '2027-01-05']]]]);
+  is('deleted: nothing to keep', [goneFrom({ ...card, history: [] }), goneFrom({ ...card, history: [card.history[1]] }), goneFrom({ ...card, sample: true })], [null, null, null]);
+  is('deleted and put back: nothing counts twice', [asCards([kept], [card]), days(asCards([kept], [{ ...card, history: [on('2027-01-05')] }]))], [[], [['p/1', 'hoa', ['2027-01-02']]]]);
+  is('deleted twice: the days add up', days(asCards([goneFrom({ ...card, history: [on('2027-01-05'), on('2027-01-09')] }, kept)], [])), [['p/1', 'hoa', ['2027-01-02', '2027-01-05', '2027-01-09']]]);
+  is('deleted: the day is still a day of work', [streakOf(studyDays([], asCards([kept], [])), '2027-01-05'), workDays([], asCards([kept], [])).map((d) => [d.reviews, d.right])], [1, [[1, 1], [1, 0]]]);
+  const missed = { id: 'a', kind: 'exam', subject: 'hoa', on: '2027-01-01', finishedAt: 1, answers: [{ packId: 'p', questionId: '1', topic: 'este', part: 'choice', points: 0, max: 0.25 }] };
+  const isHard = (cards) => rankFor('hoa', { attempts: [missed], cards, today: '2027-01-06' }).of('p/1', { topic: 'este', part: 'choice' }).isHard;
+  is('deleted after a right review: not a hard question any more', [isHard([]), isHard([card]), isHard(asCards([kept], []))], [true, false, false]);
+}
 
 // Exam parts from the numbers printed on the paper
 {

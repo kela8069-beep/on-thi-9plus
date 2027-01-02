@@ -2,6 +2,7 @@ import { mainIds, shownSubjects, subjectOf } from '../chosen.js';
 import * as db from '../db.js';
 import { localDate } from '../dates.js';
 import { PARTS, PART_ORDER, SUBJECTS, isFullExam, isSchool, minutesFor } from '../exam-format.js';
+import { getGone } from '../gone.js';
 import { ask, esc, num, options, pageHead, pickSubject, toast } from '../html.js';
 import { chip, icon } from '../icons.js';
 import { TIME_ERROR, limitField, readLimit } from '../exam-time.js';
@@ -47,7 +48,7 @@ export async function practice(root, params, refresh) {
     const score = (p) => rating.get(p.id)?.score ?? (sort === 'de' ? Infinity : -Infinity);
     exams.sort((a, b) => (score(a) === score(b) ? 0 : sort === 'de' ? score(a) - score(b) : score(b) - score(a)));
   }
-  const rank = rankFor(subject, { attempts, cards, stars, levels, today: localDate() });
+  const rank = rankFor(subject, { attempts, cards: [...cards, ...await getGone(allCards)], stars, levels, today: localDate() });
   const context = { levels, rank };
   // What the personal choices hold, or how to get some.
   const aboutChoice = { star: () => '', mine: (found) => {

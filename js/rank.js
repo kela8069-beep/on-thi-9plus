@@ -71,7 +71,7 @@ function habitsOf(answers) {
   };
 }
 
-// The ranking of one subject. cards: for the reviews and the questions the user added. stars: keys of the questions with a star.
+// The ranking of one subject. cards: for the reviews and the questions the user added, with those of gone.js. stars: keys of the questions with a star.
 export function rankFor(subject, { attempts, cards = [], stars = new Set(), levels = {}, today }) {
   const given = new Map();      // key of the question -> the user's answers to it, the oldest first
   const add = (key, answer) => { if (given.has(key)) given.get(key).push(answer); else given.set(key, [answer]); };

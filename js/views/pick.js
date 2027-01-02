@@ -2,6 +2,7 @@
 import * as db from '../db.js';
 import { localDate } from '../dates.js';
 import { PARTS, SUBJECTS, topicName } from '../exam-format.js';
+import { getGone } from '../gone.js';
 import { esc, figure, pageHead, rich, toast, typeset } from '../html.js';
 import { leaveTo } from '../places.js';
 import { TIME_ERROR, limitField, readLimit } from '../exam-time.js';
@@ -21,7 +22,7 @@ export async function pickView(root, params) {
   const last = new Map();
   [...saved].sort((a, b) => a.finishedAt - b.finishedAt).forEach((a) => a.answers.forEach((x) => { if (x.packId === pack.id) last.set(x.questionId, x.points === x.max ? 'right' : 'wrong'); }));
   saved.forEach((a) => a.waiting?.forEach((x) => { if (x.packId === pack.id) last.set(x.questionId, 'waiting'); }));
-  const rank = rankFor(pack.subject, { attempts, cards, stars, levels, today: localDate() });
+  const rank = rankFor(pack.subject, { attempts, cards: [...cards, ...await getGone(allCards)], stars, levels, today: localDate() });
   const rows = pack.questions.map((q, i) => {
     const key = keyOf(pack.id, q.id);
     const { isHard, isLikely, starred } = rank.of(key, q);

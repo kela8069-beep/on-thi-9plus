@@ -1,5 +1,6 @@
 import * as db from '../db.js';
 import { PARTS, PART_ORDER, SUBJECTS, isSchool, topicName } from '../exam-format.js';
+import { takeOut } from '../gone.js';
 import { ask, esc, num, pageHead, toast, typeset } from '../html.js';
 import { hasNote, isOnlyStar, noteLine, packCard, starCard } from '../card.js';
 import { localDate, showDate } from '../dates.js';
@@ -131,11 +132,11 @@ export async function result(root, params) {
     if (!button) return;
     e.preventDefault();       // inside a summary the tap would also open it
     const a = list[Number(button.dataset.book)];
+    await noted();
     const card = await db.get('cards', a.key);
     if (card) {
-      if (hasNote(card) && !(await ask('Câu này có ghi chú của bạn. Xóa khỏi sổ lỗi sai thì ghi chú cũng mất.', 'Xóa khỏi sổ', true))) return;
+      if (!(await takeOut(card))) return;
       takenOut.set(a.key, card);
-      await db.remove('cards', a.key);
       toast('Đã xóa khỏi sổ lỗi sai. Điểm của bài vẫn giữ nguyên.');
     } else {
       await db.put('cards', { ...(takenOut.get(a.key) || missedCard(a)), updatedAt: Date.now() });
@@ -143,7 +144,7 @@ export async function result(root, params) {
     }
     await repaint(a.key);
   });
-  bindNotes(root, (card) => { cardOf.set(card.id, card); list.filter((a) => a.key === card.id).forEach(paintLine); });
+  const noted = bindNotes(root, (card) => { cardOf.set(card.id, card); list.filter((a) => a.key === card.id).forEach(paintLine); });
   // With a star a right answer comes back for review like an unsure one. Without the star that review is not needed any more.
   bindStars(root, stars, async (key, on) => {
     const answer = list.find((a) => a.key === key);

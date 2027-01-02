@@ -3,6 +3,7 @@ import { chosenIds, isChosen, isChosenByUser, mainIds, schoolIds } from '../chos
 import { SUBJECTS, subjectNames } from '../exam-format.js';
 import { nextExams } from './next-exams.js';
 import { addDays, daysBetween, localDate, showDate } from '../dates.js';
+import { getGone } from '../gone.js';
 import { esc, num } from '../html.js';
 import { chip, icon } from '../icons.js';
 import { showBanner } from '../open-box.js';
@@ -33,13 +34,15 @@ export async function today(root) {
   const allAttempts = countedWork(saved, off);
   const [packs, attempts, cards] = [allPacks, allAttempts, countedCards(allCards, off)].map((list) => list.filter(isChosen));
   const subjects = mainIds();
-  const { now: due, later, done, final } = reviewQueue({ cards, attempts, today: day, examDate, limit, stars, levels });
+  const gone = await getGone(allCards);
+  const worked = [...allCards, ...gone];
+  const { now: due, later, done, final } = reviewQueue({ cards, gone: gone.filter(isChosen), attempts, today: day, examDate, limit, stars, levels });
   const scored = scoreDays(attempts, subjects);
   const sum = totalNow(scored, day, subjects);
   const trend = scored.filter((d) => d.total !== null).slice(-20).map((d) => d.total);
   const moved = sum.change ? `${sum.change > 0 ? 'Tăng' : 'Giảm'} ${num(Math.abs(sum.change))} ${sum.since ? `từ ${showDate(sum.since)}` : 'trong 7 ngày'}` : '';
   const left = daysBetween(day, examDate);
-  const studied = studyDays(allAttempts, allCards);
+  const studied = studyDays(allAttempts, worked);
   const streak = streakOf(studied, day);
   const doneToday = studied.get(day) || 0;
   const freshInk = doneToday > 0 && inkedOn !== day;     // the first look at today's square after studying
@@ -104,13 +107,13 @@ export async function today(root) {
     </div>
     <div class="side">
       ${scorePanel(attempts, subjects, target)}
-      ${sharePanel(allAttempts, allCards, subjects, schoolIds(), day)}
+      ${sharePanel(allAttempts, worked, subjects, schoolIds(), day)}
       <section class="panel" id="news" hidden></section>
     </div>
   </main>`;
 
   root.querySelectorAll('.plot').forEach(bindTips);
-  nextExams(root.querySelector('#next'), { packs, attempts, cards, off, stars, levels, today: day, target, examDate, subjects, open: open.filter((r) => r.kind === 'exam').map((r) => r.packId), store });
+  nextExams(root.querySelector('#next'), { packs, attempts, cards: [...cards, ...gone], off, stars, levels, today: day, target, examDate, subjects, open: open.filter((r) => r.kind === 'exam').map((r) => r.packId), store });
 
   const drawNews = async (news) => {
     const fresh = await unseenPapers(news);

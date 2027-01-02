@@ -7,6 +7,7 @@
 import * as db from './db.js';
 import { isDaily } from './daily.js';
 import { SUBJECTS, isSchool } from './exam-format.js';
+import { isGone, isGoneId } from './gone.js';
 import { isFlag, isFlagId } from './flags.js';
 import { SyncError, blobSha, findRepo, gitHub } from './git-hub.js';
 import { isOpenRun, joinRuns, openRecords, placeOf, tellOpenRuns } from './open-runs.js';
@@ -29,7 +30,7 @@ const BETWEEN_LOOKS = 45000;
 const LOOK_AGAIN = 10000;            // coming back to the app sooner than this does not look again
 const TRIES = 4;
 
-const isShareable = (s) => SETTINGS.includes(s?.id) || isFlag(s);
+const isShareable = (s) => SETTINGS.includes(s?.id) || isFlag(s) || isGone(s);
 const stampOf = { packs: (p) => p.updatedAt || 0, attempts: (a) => a.updatedAt || a.finishedAt || 0, cards: (c) => c.updatedAt || 0, settings: (s) => s.at || 0, runs: (r) => r.at };
 const isShared = { packs: (p) => p.updatedAt > 0 && !isDaily(p), attempts: () => true, cards: () => true, settings: (s) => isShareable(s) && s.at > 0 };
 // The subjects for school tests have files of their own. A device with an older app does not know them, and would write the shared files without their records.
@@ -39,7 +40,7 @@ const isCardFile = (path) => path.endsWith('cau-sai.json');
 // The files with many records each. Exams and pictures have a file of their own.
 const isGroup = (path) => /^(cai-dat|de|dang-lam|(mon-truong\/)?(cau-sai|bai-lam\/[\w-]+))\.json$/.test(path);
 const groupStore = (path) => ({ [PACK_LIST]: 'packs', [RUN_LIST]: 'runs', 'cai-dat.json': 'settings' })[path] || (isCardFile(path) ? 'cards' : 'attempts');
-const KNOWS = 4;      // what this version reads: after an update from a version that knew less, all files are read again
+const KNOWS = 5;      // what this version reads: after an update from a version that knew less, all files are read again
 const pathOf = { packs: () => PACK_LIST, attempts: (a) => `${folderOf(a)}bai-lam/${/^\d{4}-\d\d/.exec(a.on || '')?.[0] || 'khac'}.json`, cards: (c) => `${folderOf(c)}cau-sai.json`, settings: () => 'cai-dat.json' };
 const storeOf = (key) => key.slice(0, key.indexOf('/'));
 const idOf = (key) => key.slice(key.indexOf('/') + 1);
@@ -364,7 +365,7 @@ export async function startSync(changed) {
   const sendRest = async () => { for (let n = 0; n < 3 && (markOf(CHANGES) || markOf(ANSWERS)); n += 1) if (!(await look())) return; };
   db.onWrite((store, ids) => {
     const isAnswer = store === 'settings' && ids.some(isOpenRun);
-    const isChange = store !== 'settings' || ids.some((id) => SETTINGS.includes(id) || isFlagId(id));
+    const isChange = store !== 'settings' || ids.some((id) => SETTINGS.includes(id) || isFlagId(id) || isGoneId(id));
     if (isAnswer) {
       mark(ANSWERS);
       answerTimer ||= setTimeout(() => { answerTimer = null; sent = Date.now(); look(); }, Math.max(AFTER_ANSWER, sent + BETWEEN_ANSWERS - Date.now()));

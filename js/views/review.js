@@ -4,6 +4,7 @@ import * as db from '../db.js';
 import { getLevels } from '../level.js';
 import { SUBJECTS, topicName } from '../exam-format.js';
 import { localDate, showDate } from '../dates.js';
+import { getGone, takeOut } from '../gone.js';
 import { esc, toast, typeset } from '../html.js';
 import { chip } from '../icons.js';
 import { cardBack, cardFront, saidLine, wrongAnswers, wrongOf } from '../card.js';
@@ -21,9 +22,10 @@ export async function review(root, params, refresh) {
   const day = localDate();
   const [cards, allAttempts, examDate, limit, stars, levels, off] = await Promise.all([db.all('cards'), db.all('attempts'), db.getSetting('examDate'), db.getSetting('dailyLimit'), getStars(), getLevels(), getOff()]);
   const attempts = countedWork(allAttempts, off);
-  const { now, later } = reviewQueue({ cards: countedCards(cards.filter(isChosen), off), attempts, today: day, examDate, limit, stars, levels });
+  const gone = (await getGone(cards)).filter(isChosen);
+  const { now, later } = reviewQueue({ cards: countedCards(cards.filter(isChosen), off), gone, attempts, today: day, examDate, limit, stars, levels });
   bindStars(root, stars);
-  bindNotes(root);
+  const noted = bindNotes(root);
   const extra = params.has('them');     // more than today's share, on request
   const queue = extra ? [...now, ...later].slice(0, limit) : now;
   const waiting = now.length + later.length - queue.length;
@@ -31,6 +33,8 @@ export async function review(root, params, refresh) {
   const found = wrongAnswers(attempts);
   const before = (card) => saidLine(card, wrongOf(card, found)).replace('Bạn đã trả lời', 'Lần trước bạn trả lời sai');
   const marks = [];     // true or false for each card done
+  const missed = new Set();      // ids of the ones that went wrong,
+  const deleted = new Set();     // and of those taken out of the book on this page
   let asked = null;     // id of the card on screen while it waits for an answer
   const steps = () => `<ol class="steps" aria-hidden="true">${Array.from({ length: total }, (_, i) => `<li class="${marks[i] === undefined ? (i === marks.length ? 'now' : '') : marks[i] ? 'right' : 'wrong'}"></li>`).join('')}</ol>`;
 
@@ -41,9 +45,12 @@ export async function review(root, params, refresh) {
       return;
     }
     const right = marks.filter(Boolean).length;
-    const streak = streakOf(studyDays(attempts, await db.all('cards')), day);
+    const back = [...missed].filter((id) => !deleted.has(id)).length;
+    const told = [right === total && 'Đúng hết.', back && `${back} câu sai sẽ quay lại vào ngày mai.`, deleted.size && `Đã xóa ${deleted.size} câu khỏi sổ.`, waiting && `Còn ${waiting} câu để các ngày sau.`];
+    const book = await db.all('cards');
+    const streak = streakOf(studyDays(attempts, [...book, ...await getGone(book)]), day);
     root.innerHTML = `<main class="inner narrow">${steps()}<div class="panel mark"><p class="big"><span>${right}/${total}</span>${circled(true)}</p><div><h1>Đã ôn xong</h1>
-      <p>${right === total ? 'Đúng hết.' : `${total - right} câu sai sẽ quay lại vào ngày mai.`}${waiting ? ` Còn ${waiting} câu để các ngày sau.` : ''}</p>${streak > 1 ? `<p class="praise">${streak} ngày học liên tiếp.</p>` : ''}</div></div>
+      <p>${told.filter(Boolean).join(' ')}</p>${streak > 1 ? `<p class="praise">${streak} ngày học liên tiếp.</p>` : ''}</div></div>
       <div class="row"><a class="btn" href="#/">Về hôm nay</a>${waiting ? '<a class="btn quiet" href="#/on-lai?them=1" id="more">Ôn thêm</a>' : ''}</div></main>`;
     // From an extra round to the next one the address stays the same, so the link alone would do nothing.
     if (extra) root.querySelector('#more')?.addEventListener('click', (e) => { e.preventDefault(); refresh(); });
@@ -70,25 +77,60 @@ export async function review(root, params, refresh) {
       await db.put('cards', updated);
       asked = null;
       marks.push(!!correct);
+      if (!correct) missed.add(card.id);
       root.querySelector('.steps').outerHTML = steps();
       return updated;
     };
 
-    // After a wrong answer: what to write down for the next time
-    const stay = (updated) => `${noteField(updated)}<button class="btn" id="go">${queue.length ? 'Câu tiếp' : 'Xong'}</button>`;
-    const bindGo = (after) => after.querySelector('#go').addEventListener('click', next, { once: true });
+    const verdict = (correct, text = '') => `<p class="verdict ${correct ? 'right' : 'wrong'}">${correct ? tick(true) : cross(true)}<span>${text}<span id="when"></span></span><b class="stamp" id="stamp">Đã thuộc</b></p>`;
+    const ending = `<div id="note"></div><div class="row"><button class="btn" id="go">${queue.length ? 'Câu tiếp' : 'Xong'}</button><button class="btn quiet" id="book"></button></div>`;
+    // For a question that is done: when it comes back, what to write down after a wrong answer, and the way out of the book. Pressed again, the button puts it back.
+    function bindEnding(after, correct, saved) {
+      const $ = (s) => after.querySelector(s);
+      let [isIn, isBusy] = [true, false];
+      const draw = () => {
+        $('#when').textContent = !isIn ? 'Đã xóa khỏi sổ.' : saved.mastered ? 'Làm đúng đủ các lần ôn.' : `Gặp lại ngày ${showDate(saved.dueOn)}.`;
+        $('#stamp').hidden = !isIn || !saved.mastered;
+        $('#note').innerHTML = isIn && !correct ? noteField(saved) : '';
+        $('#book').textContent = isIn ? 'Xóa khỏi sổ' : 'Cho vào sổ';
+      };
+      async function move() {
+        await noted();
+        if (isIn) {
+          saved = (await db.get('cards', saved.id)) || saved;       // with the note written meanwhile
+          if (!(await takeOut(saved))) return;
+          deleted.add(saved.id);
+        } else {
+          saved = { ...saved, updatedAt: Date.now() };
+          await db.put('cards', saved);
+          deleted.delete(saved.id);
+        }
+        isIn = !isIn;
+        draw();
+        toast(isIn ? 'Đã cho lại vào sổ lỗi sai.' : 'Đã xóa khỏi sổ lỗi sai.');
+      }
+      $('#go').addEventListener('click', next, { once: true });
+      $('#book').addEventListener('click', async () => {
+        if (isBusy) return;
+        isBusy = true;
+        try { await move(); } finally { isBusy = false; }
+      });
+      draw();
+    }
 
     root.querySelector('#show').addEventListener('click', async () => {
       const after = root.querySelector('#after');
       if (!card.question) {
-        after.innerHTML = `${before(card)}${cardBack(card)}<div id="ask-right"><p><strong>Bạn làm có đúng không?</strong></p><div class="row"><button class="btn" data-ok="1">Đúng</button><button class="btn quiet" data-ok="">Vẫn sai</button></div></div>`;
+        after.innerHTML = `${before(card)}${cardBack(card)}<div id="ask-right"><p><strong>Bạn làm có đúng không?</strong></p><div class="row"><button class="btn" data-ok="1">Đúng</button><button class="btn quiet" data-ok="">Vẫn sai</button><button class="btn quiet" data-ok="1" data-out>Đúng, xóa khỏi sổ</button></div></div>`;
         after.querySelectorAll('[data-ok]').forEach((b) => b.addEventListener('click', async () => {
           after.querySelectorAll('[data-ok]').forEach((x) => { x.disabled = true; });
-          const updated = await record(!!b.dataset.ok);
-          if (updated.mastered) toast('Câu này đã thuộc.');
-          if (b.dataset.ok) { next(); return; }
-          after.querySelector('#ask-right').outerHTML = `<p class="verdict wrong">${cross(true)}<span>Gặp lại ngày ${showDate(updated.dueOn)}.</span></p>${stay(updated)}`;
-          bindGo(after);
+          const [correct, isOut] = [!!b.dataset.ok, b.hasAttribute('data-out')];
+          const updated = await record(correct);
+          if (updated.mastered && !isOut) toast('Câu này đã thuộc.');
+          if (correct && !isOut) { next(); return; }
+          after.querySelector('#ask-right').outerHTML = `${verdict(correct)}${ending}`;
+          bindEnding(after, correct, updated);
+          if (isOut) after.querySelector('#book').click();
         }));
       } else {
         const answer = readAnswer(form, card.question);
@@ -97,8 +139,8 @@ export async function review(root, params, refresh) {
         const { correct } = scoreQuestion(card.subject, card.question, answer);
         const updated = await record(correct);
         form.remove();
-        after.innerHTML = `<p class="verdict ${correct ? 'right' : 'wrong'}">${correct ? tick(true) : cross(true)}<span>${correct ? 'Đúng' : 'Chưa đúng'}. ${updated.mastered ? 'Làm đúng đủ các lần ôn.' : `Gặp lại ngày ${showDate(updated.dueOn)}.`}</span>${updated.mastered ? '<b class="stamp">Đã thuộc</b>' : ''}</p>${before(card)}${cardBack(card, answer)}${correct ? `<button class="btn" id="go">${queue.length ? 'Câu tiếp' : 'Xong'}</button>` : stay(updated)}`;
-        bindGo(after);
+        after.innerHTML = `${verdict(correct, correct ? 'Đúng. ' : 'Chưa đúng. ')}${before(card)}${cardBack(card, answer)}${ending}`;
+        bindEnding(after, correct, updated);
       }
       typeset(after);
     });
